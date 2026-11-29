@@ -1,0 +1,50 @@
+# Render blueprint: the Maatram API + its PostgreSQL database.
+# Render dashboard -> New -> Blueprint -> pick this repository.
+databases:
+  - name: maatram-db
+    plan: free
+    databaseName: maatram
+    user: maatram
+
+services:
+  - type: web
+    name: maatram-api
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/auth/config
+    envVars:
+      - key: DB_HOST
+        fromDatabase: { name: maatram-db, property: host }
+      - key: DB_PORT
+        fromDatabase: { name: maatram-db, property: port }
+      - key: DB_NAME
+        fromDatabase: { name: maatram-db, property: database }
+      - key: DB_USERNAME
+        fromDatabase: { name: maatram-db, property: user }
+      - key: DB_PASSWORD
+        fromDatabase: { name: maatram-db, property: password }
+      - key: JWT_SECRET
+        generateValue: true
+      - key: MAATRAM_SEED_DIR
+        value: /etc/secrets
+      - key: SEED_STUDENTS
+        value: "true"
+      - key: SEED_DEMO
+        value: "true"
+      # Filled in by you on Render (never committed):
+      - key: OFFICE_EMAIL
+        sync: false
+      - key: OFFICE_PASSWORD
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: MAIL_HOST
+        sync: false
+      - key: MAIL_PORT
+        sync: false
+      - key: MAIL_USERNAME
+        sync: false
+      - key: MAIL_PASSWORD
+        sync: false
+      - key: MAIL_FROM
+        sync: false

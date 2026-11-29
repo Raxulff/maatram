@@ -1,0 +1,232 @@
+package org.maatram.service;
+
+import org.maatram.allocation.Allocator;
+import org.maatram.allocation.Allocator.Candidate;
+import org.maatram.model.*;
+import org.maatram.repository.*;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+
+@Service
+public class AllocationService {
+    private static final int NO_SHOW_WINDOW_DAYS = 183; // ~6 months
+
+    private final EventRepository events;
+    private final EventApplicationRepository applications;
+    private final StudentProfileRepository profiles;
+    private final ContributionRepository contributions;
+    private final AttendanceRepository attendance;
+    private final UserRepository users;
+    private final AuditLogRepository audit;
+    private final NotificationRepository notifications;
+    private final Allocator.Config config;
+
+    public AllocationService(EventRepository events, EventApplicationRepository applications,
+                             StudentProfileRepository profiles, ContributionRepository contributions,
+                             AttendanceRepository attendance, UserRepository users, AuditLogRepository audit,
+                             NotificationRepository notifications,
+                             @Value("${maatram.allocation.contribution-weight:1.0}") double contributionWeight,
+                             @Value("${maatram.allocation.no-show-weight:1.0}") double noShowWeight) {
+        this.events = events; this.applications = applications; this.profiles = profiles;
+        this.contributions = contributions; this.attendance = attendance; this.users = users;
+        this.audit = audit; this.notifications = notifications;
+        this.config = new Allocator.Config(contributionWeight, noShowWeight);
+    }
+
+    private static ResponseStatusException err(HttpStatus s, String m) { return new ResponseStatusException(s, m); }
+    private Event event(Long id) { return events.findById(id).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Event not found")); }
+    private static String requireReason(String reason) {
+        if (reason == null || reason.isBlank()) throw err(HttpStatus.BAD_REQUEST, "A reason is required for every override");
+        return reason.trim();
+    }
+    private void notifyUser(User u, String type, Event e, String msg) {
+        notifications.save(new Notification(u.getId(), type, e.getId(), msg));
+    }
+    private void log(Long actor, String action, Event e, String before, String after, String reason) {
+        audit.save(new AuditLog(actor, action, "event", e.getId(), before, after, reason));
+    }
+
+    // ---------------- run allocation ----------------
+
+    @Transactional
+    public Map<String, Object> run(User actor, Long eventId) {
+        return runInternal(event(eventId), actor.getId());
+    }
+
+    /** At apply_deadline: close, allocate, mark ALLOCATED. */
+    @Scheduled(fixedDelayString = "${maatram.deadline-scan-ms:30000}")
+    @Transactional
+    public void closeExpiredAndAllocate() {
+        for (Event e : events.findByStatusAndApplyDeadlineLessThanEqual(EventStatus.PUBLISHED, Instant.now()))
+            runInternal(e, null);
+    }
+
+    private Map<String, Object> runInternal(Event e, Long actorId) {
+        final boolean wasAllocated = e.getStatus() == EventStatus.ALLOCATED;
+        int changes = 0;
+        if (e.getStatus() == EventStatus.PUBLISHED) {
+            e.setStatus(EventStatus.APPLICATIONS_CLOSED);
+            events.save(e);
+            log(actorId, actorId == null ? "APPLICATIONS_CLOSED_AUTO" : "APPLICATIONS_CLOSED", e, "PUBLISHED", "APPLICATIONS_CLOSED", null);
+        }
+        if (e.getStatus() != EventStatus.APPLICATIONS_CLOSED && e.getStatus() != EventStatus.ALLOCATED)
+            throw err(HttpStatus.CONFLICT, "Allocation cannot run while the event is " + e.getStatus());
+
+        List<EventApplication> all = applications.findByEvent(e);
+        // Manual entries are never overwritten; manual SELECTED consume capacity.
+        long manualSelected = all.stream().filter(a -> a.getSource() == ApplicationSource.MANUAL
+                && a.getStatus() == ApplicationStatus.SELECTED).count();
+        int slots = (int) Math.max(0, e.getCapacity() - manualSelected);
+
+        Map<Long, EventApplication> pool = new LinkedHashMap<>();
+        List<Candidate> candidates = new ArrayList<>();
+        Instant now = Instant.now();
+        Instant windowStart = now.minus(NO_SHOW_WINDOW_DAYS, ChronoUnit.DAYS);
+        int ineligible = 0;
+        for (EventApplication a : all) {
+            if (a.getSource() != ApplicationSource.ALGORITHM || a.getResponse() != ApplicationResponse.ACCEPTED) continue;
+            if (!EnumSet.of(ApplicationStatus.APPLIED, ApplicationStatus.SELECTED, ApplicationStatus.WAITLISTED,
+                    ApplicationStatus.NOT_SELECTED).contains(a.getStatus())) continue;
+            boolean verified = profiles.findByUser(a.getStudent()).map(p -> p.getStatus() == ProfileStatus.VERIFIED).orElse(false);
+            if (!verified) { // only verified students are eligible
+                if (setStatus(a, ApplicationStatus.NOT_SELECTED, null, e)) changes++;
+                ineligible++;
+                continue;
+            }
+            User s = a.getStudent();
+            int verifiedCount = (int) contributions.countByStudentAndStatus(s, ContributionStatus.VERIFIED);
+            int noShows = (int) attendance.countByStudentAndStatusAndMarkedAtAfter(s, AttendanceStatus.ABSENT, windowStart);
+            Instant last = attendance.findFirstByStudentAndStatusInOrderByMarkedAtDesc(s,
+                    List.of(AttendanceStatus.PRESENT, AttendanceStatus.LATE)).map(Attendance::getMarkedAt).orElse(null);
+            pool.put(a.getId(), a);
+            candidates.add(new Candidate(a.getId(), verifiedCount, noShows, last, a.getAppliedAt(),
+                    a.getEagerness() == null ? 1 : a.getEagerness().ordinal()));
+        }
+
+        var results = Allocator.allocate(candidates, slots, e.getBuffer(), config, now, new Random(e.getId()));   // fixed seed: re-running with the same applicants never reshuffles
+        int sel = 0, wl = 0, ns = 0;
+        for (var r : results) {
+            EventApplication a = pool.get(r.id());
+            ApplicationStatus st = switch (r.outcome()) {
+                case SELECTED -> { sel++; yield ApplicationStatus.SELECTED; }
+                case WAITLISTED -> { wl++; yield ApplicationStatus.WAITLISTED; }
+                case NOT_SELECTED -> { ns++; yield ApplicationStatus.NOT_SELECTED; }
+            };
+            if (setStatus(a, st, r.rank(), e)) changes++;
+        }
+        e.setStatus(EventStatus.ALLOCATED);
+        events.save(e);
+        // a re-run that changed nothing is not worth a history entry
+        if (!wasAllocated || changes > 0) log(actorId, "ALLOCATION_RUN", e, null,
+                "selected=" + sel + " waitlisted=" + wl + " notSelected=" + ns + " ineligible=" + ineligible
+                        + " manualSelected=" + manualSelected + " slots=" + slots, null);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("status", e.getStatus()); out.put("selected", sel); out.put("waitlisted", wl);
+        out.put("notSelected", ns + ineligible); out.put("manualSelected", manualSelected);
+        out.put("changed", changes); out.put("firstRun", !wasAllocated);
+        return out;
+    }
+
+    /** Applies the status, notifying the student only when the result actually changed. */
+    private boolean setStatus(EventApplication a, ApplicationStatus st, Integer rank, Event e) {
+        boolean changed = a.getStatus() != st;
+        a.setStatus(st); a.setPriorityRank(rank); a.setSource(ApplicationSource.ALGORITHM);
+        applications.save(a);
+        if (!changed) return false;
+        String msg = switch (st) {
+            case SELECTED -> "You have been selected for " + e.getTitle() + ".";
+            case WAITLISTED -> "You are on the waitlist for " + e.getTitle() + ". We'll tell you if a spot opens.";
+            default -> "You were not selected for " + e.getTitle() + " this time.";
+        };
+        notifyUser(a.getStudent(), "ALLOCATION_" + st, e, msg);
+        return true;
+    }
+
+    // ---------------- manual override ----------------
+
+    @Transactional
+    public EventApplication manualAdd(User actor, Long eventId, Long studentId, String email, String reason) {
+        reason = requireReason(reason);
+        Event e = event(eventId);
+        if (!EnumSet.of(EventStatus.APPLICATIONS_CLOSED, EventStatus.ALLOCATED, EventStatus.ONGOING).contains(e.getStatus()))
+            throw err(HttpStatus.CONFLICT, "Manual add is only possible after applications close");
+        User student = studentId != null ? users.findById(studentId).orElse(null)
+                : email != null ? users.findByEmail(email.trim().toLowerCase()).orElse(null) : null;
+        if (student == null || student.getRole() != Role.STUDENT) throw err(HttpStatus.NOT_FOUND, "Student not found");
+        boolean verified = profiles.findByUser(student).map(p -> p.getStatus() == ProfileStatus.VERIFIED).orElse(false);
+        if (!verified) throw err(HttpStatus.CONFLICT, "Student profile is not verified");
+
+        EventApplication a = applications.findByEventAndStudent(e, student).orElse(null);
+        String before = a == null ? null : a.getStatus().name();
+        if (a == null) { a = new EventApplication(); a.setEvent(e); a.setStudent(student); }
+        else if (a.getStatus() == ApplicationStatus.SELECTED) throw err(HttpStatus.CONFLICT, "Student is already selected");
+        a.setResponse(ApplicationResponse.ACCEPTED); a.setStatus(ApplicationStatus.SELECTED);
+        a.setSource(ApplicationSource.MANUAL); a.setPriorityRank(null);
+        a = applications.save(a);
+        log(actor.getId(), "MANUAL_ADD", e, "student=" + student.getId() + " " + before, "student=" + student.getId() + " SELECTED", reason);
+        notifyUser(student, "MANUAL_ADD", e, "You have been added to " + e.getTitle() + ".");
+        return a;
+    }
+
+    @Transactional
+    public EventApplication remove(User actor, Long applicationId, String reason) {
+        reason = requireReason(reason);
+        EventApplication a = applications.findById(applicationId).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Application not found"));
+        Event e = a.getEvent();
+        if (a.getStatus() == ApplicationStatus.REMOVED) throw err(HttpStatus.CONFLICT, "Already removed");
+        if (e.getStatus() == EventStatus.COMPLETED) throw err(HttpStatus.CONFLICT, "Event is completed");
+        boolean wasSelected = a.getStatus() == ApplicationStatus.SELECTED;
+        String before = a.getStatus().name();
+        a.setStatus(ApplicationStatus.REMOVED); a.setSource(ApplicationSource.MANUAL);
+        a = applications.save(a);
+        log(actor.getId(), "MANUAL_REMOVE", e, "student=" + a.getStudent().getId() + " " + before,
+                "student=" + a.getStudent().getId() + " REMOVED", reason);
+        notifyUser(a.getStudent(), "REMOVED", e, "You have been removed from " + e.getTitle() + ".");
+        if (wasSelected) promoteNext(e, "Spot freed: student " + a.getStudent().getId() + " removed");
+        return a;
+    }
+
+    // ---------------- decline after allocation + promotion ----------------
+
+    /** Student withdraws after allocation. A freed SELECTED spot is filled from the waitlist. */
+    @Transactional
+    public void declineAfterAllocation(User student, EventApplication a) {
+        Event e = a.getEvent();
+        if (e.getStatus() != EventStatus.ALLOCATED) throw err(HttpStatus.CONFLICT, "Applications are closed for this event");
+        ApplicationStatus before = a.getStatus();
+        if (before != ApplicationStatus.SELECTED && before != ApplicationStatus.WAITLISTED)
+            throw err(HttpStatus.CONFLICT, "Your application can no longer be changed");
+        a.setResponse(ApplicationResponse.DECLINED); a.setStatus(ApplicationStatus.WITHDRAWN);
+        applications.save(a);
+        log(student.getId(), "STUDENT_DECLINED", e, "student=" + student.getId() + " " + before,
+                "student=" + student.getId() + " WITHDRAWN", "Declined by student");
+        if (before == ApplicationStatus.SELECTED) promoteNext(e, "Spot freed: student " + student.getId() + " declined");
+    }
+
+    /** Promotes the top-ranked WAITLISTED student, if any, and notifies them. */
+    Optional<EventApplication> promoteNext(Event e, String why) {
+        if (e.getStatus() != EventStatus.ALLOCATED && e.getStatus() != EventStatus.ONGOING) return Optional.empty();
+        var next = applications.findFirstByEventAndStatusOrderByPriorityRankAsc(e, ApplicationStatus.WAITLISTED);
+        next.ifPresent(a -> {
+            a.setStatus(ApplicationStatus.SELECTED);
+            applications.save(a);
+            log(null, "WAITLIST_PROMOTED", e, "student=" + a.getStudent().getId() + " WAITLISTED",
+                    "student=" + a.getStudent().getId() + " SELECTED", why);
+            notifyUser(a.getStudent(), "PROMOTED", e, "A spot opened up: you are now selected for " + e.getTitle() + ".");
+        });
+        return next;
+    }
+
+    // ---------------- audit view ----------------
+
+    public List<AuditLog> auditFor(Long eventId) {
+        return audit.findByEntityAndEntityIdOrderByIdDesc("event", event(eventId).getId());
+    }
+}

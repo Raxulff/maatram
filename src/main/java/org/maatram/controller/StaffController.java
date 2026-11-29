@@ -1,0 +1,230 @@
+package org.maatram.controller;
+
+import org.maatram.model.*;
+import org.maatram.repository.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.Authentication;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+import java.util.*;
+
+/** Official accounts (Office approves them) and the student directory used by Zone in-charge, Anchor and Office. */
+@RestController
+@RequestMapping("/api/office")
+public class StaffController {
+    public record WelfareRequest(String note) {}
+    public record StudentUpdate(String name, String college, String branch, String degree, VerificationMode verificationMode, String reason) {}
+
+    private final UserRepository users;
+    private final StudentProfileRepository profiles;
+    private final ContributionRepository contributions;
+    private final AuditLogRepository audit;
+    @org.springframework.beans.factory.annotation.Autowired private CollegeRepository collegeRepo;
+    @org.springframework.beans.factory.annotation.Autowired private EventRepository eventRepo;
+    private final org.maatram.service.AuthService authService;
+
+    public StaffController(UserRepository users, StudentProfileRepository profiles, ContributionRepository contributions, AuditLogRepository audit, org.maatram.service.AuthService authService) {
+        this.authService = authService; this.users = users; this.profiles = profiles; this.contributions = contributions; this.audit = audit;
+    }
+    private User actor(Authentication auth) { return users.findByEmail(auth.getName()).orElseThrow(); }
+    private static ResponseStatusException err(HttpStatus s, String m) { return new ResponseStatusException(s, m); }
+    private static String norm(String v) { return v == null ? "" : v.trim().replaceAll("\\s+", " ").toLowerCase(); }
+
+    // ---------- official accounts: created and managed by the Office only ----------
+
+    public record CreateOfficial(String email, String password, String role, String college, String zone) {}
+    public record PasswordReset(String password) {}
+
+    private static String slug(String v) { return norm(v).replaceAll("[^a-z0-9]+", ""); }
+
+    @GetMapping("/staff")
+    @PreAuthorize("hasRole('MODERATOR')")
+    public List<Map<String, Object>> staff() {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (User u : users.findAll()) if (u.getRole() != Role.STUDENT) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", u.getId()); m.put("email", u.getEmail()); m.put("role", u.getRole());
+            m.put("college", u.getCollege()); m.put("zone", u.getZone()); m.put("active", u.getStaffStatus() == null); out.add(m);
+        }
+        return out;
+    }
+
+    @PostMapping("/staff")
+    @Transactional
+    @PreAuthorize("hasRole('MODERATOR')")
+    public Map<String, Object> create(Authentication auth, @RequestBody CreateOfficial r) {
+        String email = r.email() == null ? "" : r.email().trim().toLowerCase();
+        if (!email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) throw err(HttpStatus.BAD_REQUEST, "Enter a valid login email");
+        if (r.password() == null || r.password().length() < 8 || r.password().length() > 72) throw err(HttpStatus.BAD_REQUEST, "Password must be 8 to 72 characters");
+        Role role;
+        switch (r.role() == null ? "" : r.role().trim().toUpperCase()) {
+            case "ANCHOR" -> role = Role.ANCHOR;
+            case "ZONE_INCHARGE" -> role = Role.ZONE_INCHARGE;
+            case "MODERATOR" -> role = Role.MODERATOR;
+            default -> throw err(HttpStatus.BAD_REQUEST, "Role must be Moderator, Anchor or Zone in-charge");
+        }
+        if (users.findByEmail(email).isPresent()) throw err(HttpStatus.CONFLICT, "That login email is already in use");
+        User u = new User(email);
+        if (role == Role.ANCHOR) {
+            if (r.college() == null || r.college().isBlank()) throw err(HttpStatus.BAD_REQUEST, "Enter the college this anchor manages");
+            for (User x : users.findAll()) if (x.getRole() == Role.ANCHOR && slug(x.getCollege()).equals(slug(r.college())))
+                throw err(HttpStatus.CONFLICT, "This college already has an anchor");
+            u.setCollege(r.college().trim());
+        } else if (role == Role.ZONE_INCHARGE) {
+            if (r.zone() == null || r.zone().isBlank()) throw err(HttpStatus.BAD_REQUEST, "Enter the zone (for example Zone 1)");
+            for (User x : users.findAll()) if (x.getRole() == Role.ZONE_INCHARGE && slug(x.getZone()).equals(slug(r.zone())))
+                throw err(HttpStatus.CONFLICT, "This zone already has an in-charge");
+            u.setZone(r.zone().trim());
+        }
+        u.setRole(role); u.setPasswordHash(authService.hash(r.password()));
+        users.save(u);
+        audit.save(new AuditLog(actor(auth).getId(), "CREATE_OFFICIAL", "USER", u.getId(), null, role.name(), email));
+        return Map.of("id", u.getId(), "email", email, "role", role);
+    }
+
+    @PostMapping("/staff/{id}/password")
+    @Transactional
+    @PreAuthorize("hasRole('MODERATOR')")
+    public Map<String, Object> resetPassword(Authentication auth, @PathVariable Long id, @RequestBody PasswordReset r) {
+        User u = official(id);
+        if (r.password() == null || r.password().length() < 8 || r.password().length() > 72) throw err(HttpStatus.BAD_REQUEST, "Password must be 8 to 72 characters");
+        u.setPasswordHash(authService.hash(r.password())); users.save(u);
+        audit.save(new AuditLog(actor(auth).getId(), "RESET_OFFICIAL_PASSWORD", "USER", u.getId(), null, null, u.getEmail()));
+        return Map.of("id", u.getId(), "reset", true);
+    }
+
+    @PostMapping("/staff/{id}/active")
+    @Transactional
+    @PreAuthorize("hasRole('MODERATOR')")
+    public Map<String, Object> setActive(Authentication auth, @PathVariable Long id, @RequestParam boolean value) {
+        User u = official(id);
+        if (u.getId().equals(actor(auth).getId())) throw err(HttpStatus.BAD_REQUEST, "You cannot disable your own account");
+        u.setStaffStatus(value ? null : "REJECTED"); users.save(u);
+        audit.save(new AuditLog(actor(auth).getId(), value ? "ENABLE_OFFICIAL" : "DISABLE_OFFICIAL", "USER", u.getId(), null, null, u.getEmail()));
+        return Map.of("id", u.getId(), "active", value);
+    }
+
+    private User official(Long id) {
+        User u = users.findById(id).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Official not found"));
+        if (u.getRole() == Role.STUDENT) throw err(HttpStatus.BAD_REQUEST, "Only officials are managed here");
+        return u;
+    }
+
+    // ---------- student directory ----------
+
+    private boolean visible(User actor, StudentProfile p) {
+        return switch (actor.getRole()) {
+            case MODERATOR -> true;
+            case ZONE_INCHARGE -> norm(zoneOfCollege(p.getCollege())).equals(norm(actor.getZone()));
+            case ANCHOR -> norm(p.getCollege()).equals(norm(actor.getCollege()));
+            default -> false;
+        };
+    }
+
+    private String zoneOfCollege(String college) {
+        return collegeRepo.findAll().stream().filter(c -> norm(c.getName()).equals(norm(college))).map(College::getZone).findFirst().orElse("");
+    }
+
+    /** The first page an anchor or zone in-charge sees: their area, its numbers and who to contact. */
+    @GetMapping("/home")
+    @PreAuthorize("hasAnyRole('MODERATOR','ZONE_INCHARGE','ANCHOR')")
+    public Map<String, Object> home(Authentication auth) {
+        User me = actor(auth);
+        Map<String, Object> out = new LinkedHashMap<>();
+        long students = 0, verified = 0, pending = 0;
+        Set<String> myColleges = new TreeSet<>();
+        for (StudentProfile p : profiles.findAll()) {
+            if (!visible(me, p)) continue;
+            students++; if (p.getStatus() == ProfileStatus.VERIFIED) verified++; if (p.getStatus() == ProfileStatus.PENDING) pending++;
+        }
+        long waitingContributions = 0;
+        for (Contribution c : contributions.findByStatus(ContributionStatus.PENDING))
+            if (profiles.findByUser(c.getStudent()).map(p -> visible(me, p)).orElse(false)) waitingContributions++;
+        out.put("students", students); out.put("verified", verified); out.put("pendingProfiles", pending); out.put("pendingContributions", waitingContributions);
+        String zone = me.getRole() == Role.ANCHOR ? zoneOfCollege(me.getCollege()) : me.getZone();
+        out.put("zone", zone); out.put("college", me.getCollege());
+        List<Map<String, Object>> contacts = new ArrayList<>();
+        for (User u : users.findAll()) {
+            if (u.getStaffStatus() != null || u.getId().equals(me.getId())) continue;
+            boolean show = (me.getRole() == Role.ANCHOR && u.getRole() == Role.ZONE_INCHARGE && norm(u.getZone()).equals(norm(zone)))
+                    || (me.getRole() == Role.ZONE_INCHARGE && u.getRole() == Role.ANCHOR && norm(zoneOfCollege(u.getCollege())).equals(norm(zone)));
+            if (!show) continue;
+            Map<String, Object> c = new LinkedHashMap<>();
+            c.put("role", u.getRole()); c.put("name", u.getOfficialName()); c.put("email", u.getEmail()); c.put("college", u.getCollege()); c.put("zone", u.getZone());
+            contacts.add(c);
+        }
+        contacts.sort(Comparator.comparing(c -> String.valueOf(c.get("college"))));
+        out.put("contacts", contacts);
+        if (me.getRole() == Role.ZONE_INCHARGE)
+            for (College c : collegeRepo.findAll()) if (norm(c.getZone()).equals(norm(zone))) myColleges.add(c.getName());
+        out.put("colleges", myColleges);
+        long upcoming = eventRepo.findAll().stream().filter(e -> (e.getStatus() == EventStatus.PUBLISHED || e.getStatus() == EventStatus.ALLOCATED || e.getStatus() == EventStatus.ONGOING)
+                && org.maatram.service.EventZones.forZone(e.getZone(), zone)).count();
+        out.put("activeEvents", upcoming);
+        return out;
+    }
+
+    @GetMapping("/students")
+    @PreAuthorize("hasAnyRole('MODERATOR','ZONE_INCHARGE','ANCHOR')")
+    public List<Map<String, Object>> students(Authentication auth, @RequestParam(required = false) String search,
+                                              @RequestParam(required = false) String college) {
+        User actor = actor(auth);
+        List<Map<String, Object>> out = new ArrayList<>();
+        // student data is shown only in response to a search
+        if ((search == null || search.isBlank()) && (college == null || college.isBlank())) return out;
+        for (StudentProfile p : profiles.findAll()) {
+            if (!visible(actor, p)) continue;
+            String hay = (p.getName() + " " + p.getUser().getEmail() + " " + p.getCollege() + " " + p.getBranch() + " " + p.getDegree()).toLowerCase();
+            // every word typed must appear somewhere, in any order and case, so "kumar asha" or "asha vels" still find the student
+            boolean all = true;
+            if (search != null) for (String w : search.trim().toLowerCase().split("\s+")) if (!w.isEmpty() && !hay.contains(w)) { all = false; break; }
+            if (!all) continue;
+            if (college != null && !college.isBlank() && !norm(p.getCollege()).contains(norm(college))) continue;
+            long verified = contributions.findByStudent(p.getUser()).stream().filter(c -> c.getStatus() == ContributionStatus.VERIFIED).count();
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", p.getId()); m.put("email", p.getUser().getEmail()); m.put("name", p.getName()); m.put("college", p.getCollege());
+            m.put("branch", p.getBranch()); m.put("degree", p.getDegree());
+            m.put("batch", p.getBatchStart() == null ? null : p.getBatchStart() + "-" + p.getBatchEnd()); m.put("phone", p.getPhone()); m.put("verificationMode", p.getVerificationMode());
+            m.put("volunteeringType", p.getVolunteeringType()); m.put("volunteeringDetails", p.getVolunteeringDetails());
+            m.put("status", p.getStatus()); m.put("verifiedContributions", verified);
+            m.put("welfareNote", p.getWelfareNote());
+            out.add(m);
+        }
+        return out;
+    }
+
+    /** Zone in-charge / Office: record welfare information about a student. */
+    @PutMapping("/students/{id}/welfare")
+    @Transactional
+    @PreAuthorize("hasAnyRole('MODERATOR','ZONE_INCHARGE')")
+    public Map<String, Object> welfare(Authentication auth, @PathVariable Long id, @RequestBody WelfareRequest r) {
+        StudentProfile p = profiles.findById(id).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Student not found"));
+        String before = p.getWelfareNote();
+        String note = r.note() == null ? null : r.note().trim();
+        if (note != null && note.length() > 2000) throw err(HttpStatus.BAD_REQUEST, "Note is too long");
+        p.setWelfareNote(note == null || note.isEmpty() ? null : note); profiles.save(p);
+        audit.save(new AuditLog(actor(auth).getId(), "WELFARE_NOTE", "STUDENT_PROFILE", p.getId(), before, p.getWelfareNote(), "Welfare update"));
+        return Map.of("id", p.getId(), "welfareNote", p.getWelfareNote() == null ? "" : p.getWelfareNote());
+    }
+
+    /** Zone in-charge / Office: correct a student's data; every change needs a reason and is audited. */
+    @PutMapping("/students/{id}")
+    @Transactional
+    @PreAuthorize("hasAnyRole('MODERATOR','ZONE_INCHARGE')")
+    public Map<String, Object> update(Authentication auth, @PathVariable Long id, @RequestBody StudentUpdate r) {
+        StudentProfile p = profiles.findById(id).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Student not found"));
+        if (r.reason() == null || r.reason().isBlank()) throw err(HttpStatus.BAD_REQUEST, "A reason is required");
+        String before = p.getName() + " | " + p.getCollege() + " | " + p.getBranch() + " | " + p.getDegree() + " | " + p.getVerificationMode();
+        if (r.name() != null && !r.name().isBlank()) p.setName(r.name().trim());
+        if (r.college() != null && !r.college().isBlank()) p.setCollege(r.college().trim());
+        if (r.branch() != null && !r.branch().isBlank()) p.setBranch(r.branch().trim());
+        if (r.degree() != null && !r.degree().isBlank()) p.setDegree(r.degree().trim());
+        if (r.verificationMode() != null) p.setVerificationMode(r.verificationMode());
+        profiles.save(p);
+        String after = p.getName() + " | " + p.getCollege() + " | " + p.getBranch() + " | " + p.getDegree() + " | " + p.getVerificationMode();
+        audit.save(new AuditLog(actor(auth).getId(), "EDIT_STUDENT", "STUDENT_PROFILE", p.getId(), before, after, r.reason().trim()));
+        return Map.of("id", p.getId(), "updated", true);
+    }
+}

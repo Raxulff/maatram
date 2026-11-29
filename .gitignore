@@ -1,0 +1,12 @@
+.env
+
+data/
+
+seed/
+exports/
+node_modules/
+dist/
+target/
+.vercel/
+.github.zip
+*.log

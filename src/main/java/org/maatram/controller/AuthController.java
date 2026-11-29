@@ -1,0 +1,43 @@
+package org.maatram.controller;
+
+import jakarta.validation.Valid;
+import org.maatram.dto.AuthDtos.*;
+import org.maatram.service.AuthService;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import java.util.Map;
+
+@RestController
+@RequestMapping("/api/auth")
+public class AuthController {
+    private final AuthService auth;
+    public AuthController(AuthService auth) { this.auth=auth; }
+
+    @PostMapping("/otp/request")
+    public ResponseEntity<Map<String,Object>> requestOtp(@Valid @RequestBody OtpRequest request) {
+        return ResponseEntity.ok(auth.requestOtp(request.email()));
+    }
+    @PostMapping("/otp/verify")
+    public ResponseEntity<AuthResponse> verifyOtp(@Valid @RequestBody OtpVerify request) {
+        return ResponseEntity.ok(auth.verifyOtp(request.email(),request.code()));
+    }
+    @PostMapping("/google")
+    public ResponseEntity<AuthResponse> verifyGoogle(@Valid @RequestBody GoogleVerify request) {
+        return ResponseEntity.ok(auth.verifyGoogle(request.idToken()));
+    }
+    @PostMapping("/login")
+    public ResponseEntity<AuthResponse> login(@Valid @RequestBody PasswordLogin request) {
+        return ResponseEntity.ok(auth.loginWithPassword(request.email(),request.password(),request.portal()));
+    }
+    @PostMapping("/register")
+    public ResponseEntity<AuthResponse> register(@Valid @RequestBody PasswordSet request) {
+        return ResponseEntity.ok(auth.register(request.email(),request.code(),request.password()));
+    }
+    @PostMapping("/password/reset")
+    public ResponseEntity<Map<String,Object>> reset(@Valid @RequestBody PasswordSet request) {
+        auth.resetPassword(request.email(),request.code(),request.password());
+        return ResponseEntity.ok(Map.of("reset",true));
+    }
+    @GetMapping("/config")
+    public Map<String,Object> config() { return auth.publicConfig(); }
+}

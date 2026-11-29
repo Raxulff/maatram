@@ -1,0 +1,309 @@
+package org.maatram.service;
+
+import org.maatram.dto.EventDtos.*;
+import org.maatram.model.*;
+import org.maatram.repository.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import java.time.Instant;
+import java.util.*;
+
+@Service
+public class EventService {
+    private final EventRepository events;
+    private final EventApplicationRepository applications;
+    private final StudentProfileRepository profiles;
+    private final AuditLogRepository audit;
+    private final AllocationService allocation;
+    private final EventInstructionRepository instructions;
+    private final Notifier notifier;
+    @org.springframework.beans.factory.annotation.Autowired private CollegeRepository collegeRepo;
+    @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private SpocService spocService;
+
+    private static String normZone(String v) { return v == null ? "" : v.trim().replaceAll("\\s+", " ").toLowerCase(); }
+    /** The zone of the student's college, or null when the college is not in the list. */
+    private String zoneOf(User student) {
+        return profiles.findByUser(student).flatMap(p -> collegeRepo.findAll().stream()
+                .filter(c -> normZone(c.getName()).equals(normZone(p.getCollege()))).map(College::getZone).findFirst()).orElse(null);
+    }
+    /** An event with no zones is for everyone; a student whose college has no zone sees everything. */
+    static boolean forZone(Event e, String zone) { return EventZones.forZone(e.getZone(), zone); }
+    @org.springframework.beans.factory.annotation.Autowired private EventRoleRepository eventRoles;
+    @org.springframework.beans.factory.annotation.Autowired private AttendanceRepository attendanceRepo;
+
+    public EventService(EventRepository events, EventApplicationRepository applications,
+                        StudentProfileRepository profiles, AuditLogRepository audit, AllocationService allocation,
+                        EventInstructionRepository instructions, Notifier notifier) {
+        this.notifier = notifier;
+        this.instructions = instructions;
+        this.events = events; this.applications = applications; this.profiles = profiles; this.audit = audit;
+        this.allocation = allocation;
+    }
+
+    private static ResponseStatusException err(HttpStatus s, String m) { return new ResponseStatusException(s, m); }
+
+    public Event get(Long id) { return events.findById(id).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Event not found")); }
+
+    private void validate(EventRequest r) {
+        if (!r.endAt().isAfter(r.startAt())) throw err(HttpStatus.BAD_REQUEST, "endAt must be after startAt");
+        if (r.applyDeadline().isAfter(r.startAt())) throw err(HttpStatus.BAD_REQUEST, "applyDeadline must be on or before startAt");
+    }
+
+    private void apply(Event e, EventRequest r) {
+        e.setTitle(r.title().trim()); e.setDescription(r.description()); e.setVenue(r.venue().trim());
+        e.setZone(r.zone()); e.setStartAt(r.startAt()); e.setEndAt(r.endAt()); e.setApplyDeadline(r.applyDeadline());
+        String link = r.whatsappLink() == null ? null : r.whatsappLink().trim();
+        if (link != null && !link.isEmpty() && !link.matches("(?i)^https://\\S+$"))
+            throw err(HttpStatus.BAD_REQUEST, "WhatsApp link must start with https://");
+        e.setWhatsappLink(link == null || link.isEmpty() ? null : link);
+        String loc = r.locationLink() == null ? null : r.locationLink().trim();
+        if (loc != null && !loc.isEmpty() && (!loc.matches("(?i)^https?://\\S+$") || loc.length() > 1000))
+            throw err(HttpStatus.BAD_REQUEST, "The venue location link must start with http:// or https://");
+        e.setLocationLink(loc == null || loc.isEmpty() ? null : loc);
+        e.setCapacity(r.capacity()); e.setBuffer(r.buffer() == null ? 0 : r.buffer());
+    }
+
+    private String snap(Event e) { return e.getTitle() + " [" + e.getStatus() + "] cap=" + e.getCapacity() + " buf=" + e.getBuffer(); }
+
+    @Transactional
+    public Event create(User actor, EventRequest r) {
+        validate(r);
+        Event e = new Event();
+        apply(e, r);
+        e.setStatus(EventStatus.DRAFT);
+        e.setCreatedBy(actor.getId());
+        e = events.save(e);
+        audit.save(new AuditLog(actor.getId(), "EVENT_CREATED", "event", e.getId(), null, snap(e), null));
+        return e;
+    }
+
+    @Transactional
+    public Event update(User actor, Long id, EventRequest r) {
+        Event e = get(id);
+        EventStatus st = e.getStatus();
+        if (st == EventStatus.ONGOING || st == EventStatus.COMPLETED) throw err(HttpStatus.CONFLICT, "A running or completed event can no longer be edited");
+        validate(r);
+        String before = snap(e);
+        Integer cap = e.getCapacity(), buf = e.getBuffer(); Instant deadline = e.getApplyDeadline();
+        Instant oldStart = e.getStartAt(); String oldVenue = e.getVenue();
+        apply(e, r);
+        if (st != EventStatus.DRAFT && st != EventStatus.PUBLISHED) {          // seats and deadline are fixed once applications have closed
+            e.setCapacity(cap); e.setBuffer(buf); e.setApplyDeadline(deadline);
+        }
+        e = events.save(e);
+        audit.save(new AuditLog(actor.getId(), "EVENT_UPDATED", "event", e.getId(), before, snap(e), null));
+        if (st != EventStatus.DRAFT && (!oldStart.equals(e.getStartAt()) || !oldVenue.equals(e.getVenue())))
+            notifyApplicants(e, EnumSet.of(ApplicationStatus.APPLIED, ApplicationStatus.SELECTED, ApplicationStatus.WAITLISTED),
+                    "EVENT_UPDATED", "Details changed for " + e.getTitle() + ": please check the date and venue.");
+        return e;
+    }
+
+    private void notifyApplicants(Event e, Set<ApplicationStatus> statuses, String type, String message) {
+        for (EventApplication a : applications.findByEvent(e))
+            if (statuses.contains(a.getStatus())) notifier.to(a.getStudent(), type, e.getId(), message);
+    }
+
+    /** Deletes an event that has not started. Everyone who applied is told it was cancelled. */
+    @Transactional
+    public void delete(User actor, Long id) {
+        Event e = get(id);
+        if (e.getStatus() == EventStatus.ONGOING || e.getStatus() == EventStatus.COMPLETED)
+            throw err(HttpStatus.CONFLICT, "A running or completed event keeps its history and cannot be deleted");
+        if (e.getStatus() != EventStatus.DRAFT)
+            notifyApplicants(e, EnumSet.of(ApplicationStatus.APPLIED, ApplicationStatus.SELECTED, ApplicationStatus.WAITLISTED),
+                    "EVENT_CANCELLED", e.getTitle() + " has been cancelled.");
+        String before = snap(e);
+        attendanceRepo.deleteAll(attendanceRepo.findByEvent(e));
+        eventRoles.deleteAll(eventRoles.findByEvent(e));
+        instructions.deleteAll(instructions.findByEventOrderByIdAsc(e));
+        applications.deleteAll(applications.findByEvent(e));
+        events.delete(e);
+        audit.save(new AuditLog(actor.getId(), "EVENT_DELETED", "event", id, before, null, null));
+    }
+
+    /** A new DRAFT with the same details, ready to adjust and publish. */
+    @Transactional
+    public Event duplicate(User actor, Long id) {
+        Event src = get(id);
+        Event e = new Event();
+        e.setTitle("Copy of " + src.getTitle()); e.setDescription(src.getDescription()); e.setVenue(src.getVenue());
+        e.setLocationLink(src.getLocationLink()); e.setZone(src.getZone());
+        e.setStartAt(src.getStartAt()); e.setEndAt(src.getEndAt()); e.setApplyDeadline(src.getApplyDeadline());
+        e.setCapacity(src.getCapacity()); e.setBuffer(src.getBuffer()); e.setWhatsappLink(src.getWhatsappLink());
+        e.setStatus(EventStatus.DRAFT); e.setCreatedBy(actor.getId());
+        e = events.save(e);
+        for (EventInstruction i : instructions.findByEventOrderByIdAsc(src)) {
+            EventInstruction c = new EventInstruction(); c.setEvent(e); c.setType(i.getType()); c.setUrlOrText(i.getUrlOrText()); instructions.save(c);
+        }
+        audit.save(new AuditLog(actor.getId(), "EVENT_DUPLICATED", "event", e.getId(), "from #" + src.getId(), snap(e), null));
+        return e;
+    }
+
+    /** A message to the people attached to an event: SELECTED, WAITLISTED or everyone who accepted. */
+    @Transactional
+    public int announce(User actor, Long id, String audience, String message) {
+        Event e = get(id);
+        String m = message == null ? "" : message.trim();
+        if (m.isEmpty()) throw err(HttpStatus.BAD_REQUEST, "Write the message first");
+        if (m.length() > 500) throw err(HttpStatus.BAD_REQUEST, "The message can be at most 500 characters");
+        Set<ApplicationStatus> who = switch (audience == null ? "" : audience.toUpperCase()) {
+            case "SELECTED" -> EnumSet.of(ApplicationStatus.SELECTED);
+            case "WAITLISTED" -> EnumSet.of(ApplicationStatus.WAITLISTED);
+            case "ALL" -> EnumSet.of(ApplicationStatus.APPLIED, ApplicationStatus.SELECTED, ApplicationStatus.WAITLISTED);
+            default -> throw err(HttpStatus.BAD_REQUEST, "Audience must be SELECTED, WAITLISTED or ALL");
+        };
+        int n = 0;
+        for (EventApplication a : applications.findByEvent(e))
+            if (who.contains(a.getStatus())) { notifier.to(a.getStudent(), "EVENT_ANNOUNCEMENT", e.getId(), e.getTitle() + ": " + m); n++; }
+        audit.save(new AuditLog(actor.getId(), "EVENT_ANNOUNCEMENT", "event", e.getId(), null, audience + " (" + n + ")", m));
+        return n;
+    }
+
+    @Transactional
+    public Event publish(User actor, Long id) {
+        Event e = get(id);
+        if (e.getStatus() != EventStatus.DRAFT) throw err(HttpStatus.CONFLICT, "Only DRAFT events can be published");
+        if (!e.getApplyDeadline().isAfter(Instant.now())) throw err(HttpStatus.BAD_REQUEST, "applyDeadline is already in the past");
+        String before = snap(e);
+        e.setStatus(EventStatus.PUBLISHED);
+        e = events.save(e);
+        audit.save(new AuditLog(actor.getId(), "EVENT_PUBLISHED", "event", e.getId(), before, snap(e), null));
+        notifier.verifiedStudents(e, "EVENT_PUBLISHED", "New event: " + e.getTitle() + ". Apply before " + java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a", java.util.Locale.ENGLISH).withZone(java.time.ZoneId.of("Asia/Kolkata")).format(e.getApplyDeadline()) + " IST.");
+        return e;
+    }
+
+    /** PUBLISHED -> APPLICATIONS_CLOSED. P3 will chain allocation after this step. */
+    @Transactional
+    public Event closeApplications(User actor, Long id) {
+        Event e = get(id);
+        if (e.getStatus() != EventStatus.PUBLISHED) throw err(HttpStatus.CONFLICT, "Only PUBLISHED events can be closed");
+        return close(e, actor == null ? null : actor.getId());
+    }
+
+    private Event close(Event e, Long actorId) {
+        String before = snap(e);
+        e.setStatus(EventStatus.APPLICATIONS_CLOSED);
+        e = events.save(e);
+        audit.save(new AuditLog(actorId, actorId == null ? "APPLICATIONS_CLOSED_AUTO" : "APPLICATIONS_CLOSED", "event", e.getId(), before, snap(e), null));
+        return e;
+    }
+
+    public List<Map<String, Object>> applicationsFor(Long eventId) {
+        Event e = get(eventId);
+        Set<Long> spocs = spocService.spocUserIds(e);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (EventApplication a : applications.findByEvent(e)) {
+            var p = profiles.findByUser(a.getStudent()).orElse(null);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", a.getId()); m.put("studentId", a.getStudent().getId()); m.put("email", a.getStudent().getEmail());
+            m.put("name", p == null ? null : p.getName()); m.put("college", p == null ? null : p.getCollege());
+            m.put("response", a.getResponse()); m.put("status", a.getStatus()); m.put("source", a.getSource());
+            m.put("appliedAt", a.getAppliedAt()); m.put("eagerness", a.getEagerness());
+            m.put("rank", a.getPriorityRank()); m.put("spoc", spocs.contains(a.getStudent().getId()));
+            out.add(m);
+        }
+        return out;
+    }
+
+    // ---------- student side ----------
+
+    private void requireVerified(User student) {
+        var p = profiles.findByUser(student).orElseThrow(() -> err(HttpStatus.FORBIDDEN, "Complete onboarding first"));
+        if (p.getStatus() != ProfileStatus.VERIFIED) throw err(HttpStatus.FORBIDDEN, "Your profile must be verified to view events");
+    }
+
+    private StudentEventView view(Event e, EventApplication a) {
+        return new StudentEventView(e.getId(), e.getTitle(), e.getDescription(), e.getVenue(), e.getZone(), e.getLocationLink(), e.getStartAt(),
+                e.getEndAt(), e.getApplyDeadline(), e.getStatus().name(),
+                a == null ? null : a.getResponse().name(), a == null ? null : a.getStatus().name(),
+                a == null || a.getEagerness() == null ? null : a.getEagerness().name());
+    }
+
+    public List<StudentEventView> listForStudent(User student) {
+        requireVerified(student);
+        Map<Long, EventApplication> mine = new HashMap<>();
+        for (EventApplication a : applications.findByStudent(student)) mine.put(a.getEvent().getId(), a);
+        String zone = zoneOf(student);
+        List<Event> visible = new ArrayList<>(events.findByStatusOrderByStartAtAsc(EventStatus.PUBLISHED).stream().filter(e -> forZone(e, zone)).toList());
+        // After closing, a student keeps seeing events they applied to so they can read their result.
+        for (EventApplication a : mine.values())
+            if (a.getEvent().getStatus() != EventStatus.PUBLISHED && a.getEvent().getStatus() != EventStatus.DRAFT) visible.add(a.getEvent());
+        visible.sort(Comparator.comparing(Event::getStartAt));
+        List<StudentEventView> out = new ArrayList<>();
+        for (Event e : visible) out.add(view(e, mine.get(e.getId())));
+        return out;
+    }
+
+    @Transactional
+    public StudentEventView respond(User student, Long eventId, ApplicationResponse response, Eagerness eagerness) {
+        requireVerified(student);
+        Event e = get(eventId);
+        if (e.getStatus() == EventStatus.PUBLISHED && !forZone(e, zoneOf(student)))
+            throw err(HttpStatus.FORBIDDEN, "This event is for students of other zones");
+        if (e.getStatus() == EventStatus.ALLOCATED) {
+            EventApplication existing = applications.findByEventAndStudent(e, student)
+                    .orElseThrow(() -> err(HttpStatus.CONFLICT, "Applications are closed for this event"));
+            if (response != ApplicationResponse.DECLINED) throw err(HttpStatus.CONFLICT, "Applications are closed for this event");
+            allocation.declineAfterAllocation(student, existing);
+            return view(e, existing);
+        }
+        if (e.getStatus() != EventStatus.PUBLISHED || !e.getApplyDeadline().isAfter(Instant.now()))
+            throw err(HttpStatus.CONFLICT, "Applications are closed for this event");
+        EventApplication a = applications.findByEventAndStudent(e, student).orElse(null);
+        if (a == null) {
+            a = new EventApplication();
+            a.setEvent(e); a.setStudent(student);
+        } else if (a.getStatus() != ApplicationStatus.APPLIED && a.getStatus() != ApplicationStatus.WITHDRAWN) {
+            throw err(HttpStatus.CONFLICT, "Your application can no longer be changed");
+        }
+        boolean onlyEagernessChanged = a.getId() != null && a.getResponse() == ApplicationResponse.ACCEPTED && response == ApplicationResponse.ACCEPTED;
+        a.setResponse(response);
+        a.setStatus(response == ApplicationResponse.ACCEPTED ? ApplicationStatus.APPLIED : ApplicationStatus.WITHDRAWN);
+        a.setEagerness(response == ApplicationResponse.ACCEPTED ? (eagerness == null ? Eagerness.MEDIUM : eagerness) : null);
+        if (!onlyEagernessChanged) a.setAppliedAt(Instant.now());          // changing only how eager you are keeps your place in the queue
+        a = applications.save(a);
+        return view(e, a);
+    }
+
+    // ---------- instructions (P4) ----------
+
+    private static final java.util.Set<EventStatus> DETAIL_STATUSES =
+            java.util.EnumSet.of(EventStatus.ALLOCATED, EventStatus.ONGOING, EventStatus.COMPLETED);
+
+    public List<EventInstruction> instructionsFor(Long eventId) { return instructions.findByEventOrderByIdAsc(get(eventId)); }
+
+    @Transactional
+    public EventInstruction addInstruction(User actor, Long eventId, InstructionRequest r) {
+        Event e = get(eventId);
+        if (e.getStatus() == EventStatus.COMPLETED) throw err(HttpStatus.CONFLICT, "This event is completed, so instructions can no longer be changed");
+        String v = r.urlOrText().trim();
+        if (r.type() == EventInstruction.Type.NOTE && v.length() > 2000) throw err(HttpStatus.BAD_REQUEST, "A note can be at most 2000 characters");
+        if (r.type() == EventInstruction.Type.VIDEO && !v.matches("(?i)^https?://\\S+$"))
+            throw err(HttpStatus.BAD_REQUEST, "A video instruction needs an http(s) link");
+        EventInstruction i = new EventInstruction();
+        i.setEvent(e); i.setType(r.type()); i.setUrlOrText(v);
+        i = instructions.save(i);
+        audit.save(new AuditLog(actor.getId(), "INSTRUCTION_ADDED", "event", e.getId(), null, r.type() + " #" + i.getId(), null));
+        return i;
+    }
+
+    @Transactional
+    public void deleteInstruction(User actor, Long eventId, Long instructionId) {
+        EventInstruction i = instructions.findById(instructionId).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Instruction not found"));
+        if (!i.getEvent().getId().equals(eventId)) throw err(HttpStatus.NOT_FOUND, "Instruction not found");
+        if (i.getEvent().getStatus() == EventStatus.COMPLETED) throw err(HttpStatus.CONFLICT, "This event is completed, so instructions can no longer be changed");
+        instructions.delete(i);
+        audit.save(new AuditLog(actor.getId(), "INSTRUCTION_DELETED", "event", eventId, "#" + instructionId, null, null));
+    }
+
+    /** WhatsApp link and instructions: SELECTED students only, once the event is allocated. Everyone else gets 403. */
+    public EventDetails detailsForStudent(User student, Long eventId) {
+        Event e = get(eventId);
+        EventApplication a = applications.findByEventAndStudent(e, student).orElse(null);
+        if (a == null || a.getStatus() != ApplicationStatus.SELECTED || !DETAIL_STATUSES.contains(e.getStatus()))
+            throw err(HttpStatus.FORBIDDEN, "Only selected students can see this");
+        return new EventDetails(e.getWhatsappLink(), instructions.findByEventOrderByIdAsc(e));
+    }
+}

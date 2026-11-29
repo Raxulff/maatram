@@ -1,0 +1,14 @@
+node_modules
+dist
+target
+data
+seed
+exports
+docs
+.env
+.git
+.github
+.github.zip
+.claude
+.vscode
+src/test
