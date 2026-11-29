@@ -10,6 +10,7 @@ FROM eclipse-temurin:17-jre
 WORKDIR /app
 RUN useradd -r -u 10001 maatram
 COPY --from=build /app/app.jar app.jar
+COPY deploy/seed /app/seed
 COPY docker-entrypoint.sh /app/docker-entrypoint.sh
 RUN chmod +x /app/docker-entrypoint.sh
 USER maatram

@@ -1,0 +1,55 @@
+role,email,password,college,zone
+MODERATOR,office@maatram.org,$2a$10$kMH4hKrZ3luTQGZ8e3XNZewrPM2iAs1Dfkfvhj4clJ7VEWL2pMgOu,,
+ANCHOR,anchor.cit@maatram.org,$2a$10$efNwub0uYf.nBx7eWhuSbOKyFbECUMKIaiWDiFPxUZJ4TR0TPPHka,Chennai Institute of Technology,Zone 1
+ANCHOR,anchor.jnnie@maatram.org,$2a$10$mvEY3E/nb4h9y1wKwSnCj.YdCcTyigFIVJHY5zRtuLjpF5LnfusLq,J.N.N Institute of Engineering,Zone 1
+ANCHOR,anchor.rec@maatram.org,$2a$10$fRgWrmRinDNJmqPIGjvZlOu7u6z4mVhU.tej6mvkOsHAjKp6iNoXS,Rajalakshmi Engineering College,Zone 1
+ANCHOR,anchor.rit@maatram.org,$2a$10$Mskmjg58YqAOQ6imjJKjZelD9npeSBGfvE2HFOZ8zQPZLoLgAtxNe,Rajalakshmi Institute of Technology,Zone 1
+ANCHOR,anchor.ssec@maatram.org,$2a$10$zMOLz7FezMy/83TqyVVupuFM1X.Q9e7sSUdkMqbPbx4fk8OmxbZG2,Sri Sairam Engineering College,Zone 1
+ANCHOR,anchor.ssit@maatram.org,$2a$10$JnEw86qpXx4EF2d6WeJzruk7YZJRNk8/0ZsuhpQHuhLiGNfNFSFii,Sri Sairam Institute of Technology,Zone 1
+ANCHOR,anchor.ss@maatram.org,$2a$10$LChOAyA4su3sV1EZ6Rkm5.JjV3P1VpepiOP2X0RuUl4xnTxIJMIx6,SRM Arts and Science,Zone 1
+ANCHOR,anchor.seec@maatram.org,$2a$10$3oRT0EJgwM06phHipU1xF.Y/i5j9Qs5AUIC3RVpFTjrDvGkM0p8Ey,SRM Easwari Engineering College,Zone 1
+ANCHOR,anchor.vec@maatram.org,$2a$10$.ZWo8fHMK4dWGzs3FtSJ6eUV09ekIFanWYOyDLH5kfP.Go2Yvj1p.,Velammal Engineering College,Zone 1
+ANCHOR,anchor.aec@maatram.org,$2a$10$UV624HqS8Zswgk2Qu4AhkOeVfM6EK.nxmhzgkPxKDlQwFmpu6x/A6,Annapoorana Engineering College,Zone 2
+ANCHOR,anchor.jjcet@maatram.org,$2a$10$oGdjwMKx2lwr4XKyU6cjnOdVZmrwcCuTjJJAtAhcQUDVpDXyihOz2,J.J.College of Engineering and Technology,Zone 2
+ANCHOR,anchor.jit@maatram.org,$2a$10$PCFHJjWPk6SzcXjjFFNPueBBFS/8R9.fLNXlUo/01oGi/GDfXb.rm,Jeppiaar Institute of Technology,Zone 2
+ANCHOR,anchor.ksrcsw@maatram.org,$2a$10$SKjt3acUowWJ8jvai3j7Ze3.QdQxWpMIeSQqy2mg1Ru9IdLcXls.i,K.S.R. College of Arts and Science for Women,Zone 2
+ANCHOR,anchor.ksrct@maatram.org,$2a$10$qrvEcfT1MaQ8LtfYe0LjVuLOiaSDODZ.dhDULH1lFeyLcvxTNyTGy,K.S.Rangasamy College of Technology,Zone 2
+ANCHOR,anchor.kct@maatram.org,$2a$10$Q2YnNWcrT9qwGh0bz6qIIedSgVRWzHxmoa2lONGRyu2BbyYl5JHEK,KCG College of Technology,Zone 2
+ANCHOR,anchor.kit@maatram.org,$2a$10$anQsuHptyTTkxVxsLimKzuSoxbjhjIJAjLriKE0mSPeB.jcM492/W,Knowledge Institute of Technology,Zone 2
+ANCHOR,anchor.kcs@maatram.org,$2a$10$L7UZHwLQyXD1GvrCKmb6lOvELsHrf1egyD3bEjfk9FIrTSJ9BqSyq,KSR College of Arts and Science,Zone 2
+ANCHOR,anchor.lcsm@maatram.org,$2a$10$UZI49LpQvdT73mMUPbVZwefnZ.mJCuzSqyNmJ8VD5lCev3a29GqY2,Loyola College of Arts & Science - Mettala,Zone 2
+ANCHOR,anchor.mamcet@maatram.org,$2a$10$HPb.UHLzOO7GkGGi14Ry2ORb0D4OMKvq2nctyMFHW6y2bcfLFxsHi,M.A.M College of Engineering and Technology,Zone 2
+ANCHOR,anchor.mcs@maatram.org,$2a$10$B.uf3dNs5sJQbkUY7XI.Ie9s6VEAL3dT6w4RavjfwWCHXsaqTpz1K,Muthayammal College of Arts & Science,Zone 2
+ANCHOR,anchor.ncs@maatram.org,$2a$10$.AVmSkPe1Mb5Gyz3r5..WO6z/SDUKFs56aeYiovBmBVnFFfo/xzAW,Nandha College of Arts and Science,Zone 2
+ANCHOR,anchor.psvpec@maatram.org,$2a$10$CBYRJSBNxOuuNzNte7OzdOg5OyOF8iVwnlDHR3eVUIDEWNGETdx.m,Prince Shri Venkateshwara Padmavathy Engineering College,Zone 2
+ANCHOR,anchor.svct@maatram.org,$2a$10$IBMZYqwq/z2QwY67WjH0ROw8bhMsse2n9jeDPJ16SX2YkAeCMJJ7K,Sri Venkateswaraa College of Technology,Zone 2
+ANCHOR,anchor.stec@maatram.org,$2a$10$WYXZcpE8Qc2YIH3.xy03dedtlyYAuVNoR9y3FcIsnwPToqkmm.LRq,SRM TRP Engineering College,Zone 2
+ANCHOR,anchor.sjsce@maatram.org,$2a$10$4skZyj3n61LQ/19RF35p2eOwHCjdhEHogpvlMnB8jzA3bNZYIJ086,St Joseph's College of Engineering,Zone 2
+ANCHOR,anchor.sjsit@maatram.org,$2a$10$0NjxOIJdFAsmJ7z/iAC/FeY6UoVXIJyfnYRZsoTOwHuHXB3c2hOhK,St Joseph's Institute of Technology,Zone 2
+ANCHOR,anchor.dgrdcs@maatram.org,$2a$10$nWOM/QO8QnNW4SGazkH8dOWfym30aZhWS7tmj5saT3X1roag9n.bm,Dr.G. R. Damodaran College of Science,Zone 3
+ANCHOR,anchor.jec@maatram.org,$2a$10$Rt.qgU/6NTc8ZMmdypQMK.HBaZoyRRy6cvqr2eFRCBwtqYpiLQyoW,Jeppiaar Engineering College,Zone 3
+ANCHOR,anchor.ju@maatram.org,$2a$10$2.cdMTL4ZDT.Rm8oKrMtHOGSMMPfdEp2.l1wU1e16g3N0fjc6Rez2,Jeppiaar University,Zone 3
+ANCHOR,anchor.ksc@maatram.org,$2a$10$73gC4eCdwM0C4bR/ddQss.bp0K3Fg4j3mfJdUsziiv7UvZNC0Vkpu,Karpagam Arts and Science College,Zone 3
+ANCHOR,anchor.kce@maatram.org,$2a$10$P5/j2Q8STAPXk4T2ntT.K.VbDv5GhgiH30Ydy6LcYZ.4seM9BVTKq,Karpagam College of Engineering,Zone 3
+ANCHOR,anchor.kcls@maatram.org,$2a$10$HG5lM6Tm.ykYPscj5x.enuuvrk6ArfMAc4oMfVDcxuGcAhvlT/9xW,Kumaraguru College of Liberal Arts and Science,Zone 3
+ANCHOR,anchor.kct2@maatram.org,$2a$10$0m2Bgj5WHM0PzIWcjH.5xepzSH4ZVxfKmMetHNSF.w6tGrMYkZyd.,Kumaraguru College of Technology,Zone 3
+ANCHOR,anchor.skacs@maatram.org,$2a$10$yHpBKqViHuXqhTJ/SUXw9OWFoRfeeKB7ZEQe0/ZcJQMyZwp3Rw2O2,Sri Krishna Adithya College of Arts and Science,Zone 3
+ANCHOR,anchor.skcet@maatram.org,$2a$10$XRG3N4fKf7PouH6//OzpveZvKzu/9cEMVBwgmCmYFQwHpdNcNTvA2,Sri Krishna College of Engineering and Technology,Zone 3
+ANCHOR,anchor.skct@maatram.org,$2a$10$5hL8tmSSgKTWTEQ4bTih9u2IoSmqLVih.1Sp77C64kSX/CnEJhuie,Sri Krishna College of Technology,Zone 3
+ANCHOR,anchor.sistc@maatram.org,$2a$10$vl0miFPCOpNiJYdfHtBRoucZFiuIGWrE84JQlS9swIoY0MfHbuwVi,Sathyabama Institute of Science and Technology - Chennai,Zone 4
+ANCHOR,anchor.sists@maatram.org,$2a$10$K5mqh2KApAfTHsuOGcQjjepQ5hDKEpzO2Yiftwak0FJFZRyhsnttS,Sathyabama Institute of Science and Technology - Sriperumbudur,Zone 4
+ZONE_INCHARGE,zone1.incharge@maatram.org,$2a$10$CgB4F25ZpL62V0/TzXWObuvLPHP9BWi.NV65X3VhQMiGLHHb/CdKm,,Zone 1
+ZONE_INCHARGE,zone2.incharge@maatram.org,$2a$10$ZEaj9wJvcayDbaJTU/iRNetnf4EAJBoHVZPpcgrFxlnJDCDFQoGOy,,Zone 2
+ZONE_INCHARGE,zone3.incharge@maatram.org,$2a$10$zH3520K1sSJ6vmab2voAWOOTtX78PWyi8MkP8kMPCADTS.GLshfae,,Zone 3
+ZONE_INCHARGE,zone4.incharge@maatram.org,$2a$10$23RpXCgAZ/0EZlpLZW5lc.HtOr0z/FwFyMRm5XbOUDtdv33ip3uNK,,Zone 4
+MODERATOR,moderator01@maatram.org,$2a$10$ZPc806h/dgLSKn6vlcIjteeJAzIp3JdP6ys2y6Rj4pwWbCtMvsQAq,,
+MODERATOR,moderator02@maatram.org,$2a$10$fVNZcDLIQg0ufD.lL.Zh1uSsz7VyvZIeEId/x6FgLLKGX9veBRhSW,,
+MODERATOR,moderator03@maatram.org,$2a$10$LdvWG.x0WaYDZ3yXJt4tOuY7A.4Do0cSEsRuSF58coxFzNX7LneaS,,
+MODERATOR,moderator04@maatram.org,$2a$10$YPNFt7RimnCvuuPkjVo8dOjC1l.Aol2AlPfKBwPz3o2KovPRz8U5a,,
+MODERATOR,moderator05@maatram.org,$2a$10$gZMPOUbWYXP6Nm0btXzFROAydxq1utHRSDB4x52j9pfC0jEklLYry,,
+MODERATOR,moderator06@maatram.org,$2a$10$tW0s01ebzQN51cLwXQ1KguBwZWkqpgvylS4JxG9O4jbbnrRmIG0om,,
+MODERATOR,moderator07@maatram.org,$2a$10$1wx2IZvzmBQCTudFGzRa.eIr7SaXxWoCRamvazgbMkhK.3QskDsye,,
+MODERATOR,moderator08@maatram.org,$2a$10$9mWbcUC.DgjTqqE/9lJwt.lQVpS6Jp1yF2C2xXypCoyX3BQ8MEQu6,,
+MODERATOR,moderator09@maatram.org,$2a$10$EXgXDNbqdZC0PU0ri2jwNeNZimgySTZZvlOlBBTFc473rqcyzETDm,,
+MODERATOR,moderator10@maatram.org,$2a$10$6U6ax7KJZHMoOx88myBlVemzhzyjN3X/Gria3m3wQ2jvPH2YLm60K,,
+MODERATOR,moderator11@maatram.org,$2a$10$17PVptri/kSu9TklWJGUvuJzHmTMoSaKoU3xNikalSsg8PgGJm4Yq,,

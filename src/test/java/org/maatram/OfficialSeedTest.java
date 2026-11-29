@@ -30,7 +30,8 @@ class OfficialSeedTest {
                 "role,email,password,college,zone\n"
               + "ANCHOR,anchor.seedtest@maatram.org,Pw7kmnQr3x,Seed Test College,Zone 9\n"
               + "ANCHOR,anchor.second@maatram.org,Pw7kmnQr3y,seed  test college,Zone 9\n"
-              + "MODERATOR,moderator.seedtest@maatram.org,Pw7kmnQr3z,,\n");
+              + "MODERATOR,moderator.seedtest@maatram.org,Pw7kmnQr3z,,\n"
+              + "MODERATOR,hashed.seedtest@maatram.org," + new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder().encode("Hashed9pw") + ",,\n");
     }
 
     @Test
@@ -47,6 +48,13 @@ class OfficialSeedTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.user.role").value("ANCHOR")).andExpect(jsonPath("$.user.college").value("Seed Test College"));
         mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"moderator.seedtest@maatram.org\",\"password\":\"Pw7kmnQr3z\",\"portal\":\"ADMIN\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.user.role").value("MODERATOR"));
+    }
+
+    @Test
+    void aBcryptHashInTheSeedFileIsKeptSoTheOriginalPasswordSignsIn() throws Exception {
+        mvc.perform(post("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"hashed.seedtest@maatram.org\",\"password\":\"Hashed9pw\",\"portal\":\"ADMIN\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.user.role").value("MODERATOR"));
     }
 }

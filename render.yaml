@@ -26,16 +26,13 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: MAATRAM_SEED_DIR
-        value: /etc/secrets
+        value: /app/seed
       - key: SEED_STUDENTS
         value: "true"
       - key: SEED_DEMO
         value: "true"
-      # Filled in by you on Render (never committed):
-      - key: OFFICE_EMAIL
-        sync: false
-      - key: OFFICE_PASSWORD
-        sync: false
+      # Officials + office logins ship as bcrypt hashes in deploy/seed/officials.csv.
+      # Add MAIL_PASSWORD later under Environment to turn on the OTP emails.
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: MAIL_HOST
@@ -43,8 +40,6 @@ services:
       - key: MAIL_PORT
         sync: false
       - key: MAIL_USERNAME
-        sync: false
-      - key: MAIL_PASSWORD
         sync: false
       - key: MAIL_FROM
         sync: false

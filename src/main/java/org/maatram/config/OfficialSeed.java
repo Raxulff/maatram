@@ -53,7 +53,8 @@ public class OfficialSeed implements ApplicationRunner {
                 if (zone.isEmpty() || taken) continue;                         // one in-charge per zone
                 u.setRole(Role.ZONE_INCHARGE); u.setZone(zone);
             } else continue;
-            u.setPasswordHash(auth.hash(password));
+            // a bcrypt hash ($2a$/$2b$/$2y$) is stored as it is, so the hosted copy carries no plain passwords
+            u.setPasswordHash(password.matches("^\\$2[aby]\\$\\d\\d\\$.{53}$") ? password : auth.hash(password));
             all.add(users.save(u));
         }
     }
