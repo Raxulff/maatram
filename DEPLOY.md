@@ -20,7 +20,7 @@ Create an empty **private** repository on github.com, then in this folder:
    MAIL_USERNAME, MAIL_PASSWORD, MAIL_FROM. JWT_SECRET is generated for you.
 3. `maatram-api` -> **Environment -> Secret Files** -> add a file named
    `officials.csv` with the contents of `seed/officials.csv` (the officials' logins).
-4. Deploy. When `https://maatram-api.onrender.com/api/auth/config` opens, the API is up.
+4. Deploy. When `https://maatram-api-b83z.onrender.com/api/auth/config` opens, the API is up.
    If Render gave the service a different address, put that address in `vercel.json`.
 
 ## 3. Vercel: the website
