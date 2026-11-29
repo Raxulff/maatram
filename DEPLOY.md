@@ -9,7 +9,7 @@
 
 **Still to do (needs your own accounts)**
 1. Render -> maatram-api -> Environment -> add `MAIL_PASSWORD` (from `.env`) to turn on OTP emails.
-2. Google Cloud Console -> Credentials -> OAuth client -> Authorised JavaScript origins ->
+2. (Done 2026-11-29) Google Cloud Console -> Credentials -> OAuth client -> Authorised JavaScript origins ->
    add `https://maatram-ecru.vercel.app` so student Google sign-in works on the live site.
 3. Before real use, set `SEED_DEMO=false` on Render (it only matters for a fresh database).
 

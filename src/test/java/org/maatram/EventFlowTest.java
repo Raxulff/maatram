@@ -91,7 +91,18 @@ class EventFlowTest {
         mvc.perform(as(post("/api/student/events/" + id + "/respond").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"response\":\"DECLINED\"}"), ok)).andExpect(status().isOk()).andExpect(jsonPath("$.myStatus").value("WITHDRAWN"));
         mvc.perform(as(post("/api/student/events/" + id + "/respond").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"response\":\"ACCEPTED\"}"), ok)).andExpect(status().isOk());
+                .content("{\"response\":\"ACCEPTED\"}"), ok)).andExpect(status().isOk()).andExpect(jsonPath("$.editsLeft").value(0));
+
+        // sending the same answer again is not a change
+        mvc.perform(as(post("/api/student/events/" + id + "/respond").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"response\":\"ACCEPTED\",\"eagerness\":\"MEDIUM\"}"), ok)).andExpect(status().isOk());
+        // both changes used: a third change is refused, but declining is always allowed, and then it is final
+        mvc.perform(as(post("/api/student/events/" + id + "/respond").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"response\":\"ACCEPTED\",\"eagerness\":\"HIGH\"}"), ok)).andExpect(status().isConflict());
+        mvc.perform(as(post("/api/student/events/" + id + "/respond").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"response\":\"DECLINED\"}"), ok)).andExpect(status().isOk()).andExpect(jsonPath("$.myResponse").value("DECLINED"));
+        mvc.perform(as(post("/api/student/events/" + id + "/respond").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"response\":\"ACCEPTED\"}"), ok)).andExpect(status().isConflict());
 
         // moderator sees exactly one application
         mvc.perform(as(get("/api/office/events/" + id + "/applications"), mod)).andExpect(status().isOk())

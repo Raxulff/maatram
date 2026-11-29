@@ -218,8 +218,12 @@ public class EventService {
         return new StudentEventView(e.getId(), e.getTitle(), e.getDescription(), e.getVenue(), e.getZone(), e.getLocationLink(), e.getStartAt(),
                 e.getEndAt(), e.getApplyDeadline(), e.getStatus().name(),
                 a == null ? null : a.getResponse().name(), a == null ? null : a.getStatus().name(),
-                a == null || a.getEagerness() == null ? null : a.getEagerness().name());
+                a == null || a.getEagerness() == null ? null : a.getEagerness().name(),
+                a == null ? MAX_EDITS : Math.max(0, MAX_EDITS - a.getEditCount()));
     }
+
+    /** After the first answer a student may change it this many times; after that they can only decline. */
+    public static final int MAX_EDITS = 2;
 
     public List<StudentEventView> listForStudent(User student) {
         requireVerified(student);
@@ -258,10 +262,17 @@ public class EventService {
         } else if (a.getStatus() != ApplicationStatus.APPLIED && a.getStatus() != ApplicationStatus.WITHDRAWN) {
             throw err(HttpStatus.CONFLICT, "Your application can no longer be changed");
         }
+        Eagerness newEagerness = response == ApplicationResponse.ACCEPTED ? (eagerness == null ? Eagerness.MEDIUM : eagerness) : null;
+        if (a.getId() != null) {
+            if (a.getResponse() == response && a.getEagerness() == newEagerness) return view(e, a);   // nothing changed
+            if (a.getEditCount() >= MAX_EDITS && response != ApplicationResponse.DECLINED)
+                throw err(HttpStatus.CONFLICT, "You have already changed your answer " + MAX_EDITS + " times. You can still decline this event.");
+            a.setEditCount(a.getEditCount() + 1);
+        }
         boolean onlyEagernessChanged = a.getId() != null && a.getResponse() == ApplicationResponse.ACCEPTED && response == ApplicationResponse.ACCEPTED;
         a.setResponse(response);
         a.setStatus(response == ApplicationResponse.ACCEPTED ? ApplicationStatus.APPLIED : ApplicationStatus.WITHDRAWN);
-        a.setEagerness(response == ApplicationResponse.ACCEPTED ? (eagerness == null ? Eagerness.MEDIUM : eagerness) : null);
+        a.setEagerness(newEagerness);
         if (!onlyEagernessChanged) a.setAppliedAt(Instant.now());          // changing only how eager you are keeps your place in the queue
         a = applications.save(a);
         return view(e, a);

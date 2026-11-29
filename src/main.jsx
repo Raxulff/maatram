@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Routes, Route, Navigate, useNavigate } from "react-router-dom";
 import QRCode from "qrcode";
@@ -672,69 +672,139 @@ function Reports() {
   </>;
 }
 
+const dueText = d => new Date(d).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const eagerName = k => (EAGER.find(x => x[0] === k) || ["", "Medium"])[1];
+
+function evState(ev) {
+  if (ev.status === "PUBLISHED") return ev.myResponse === "ACCEPTED" ? ["accepted", `You accepted · ${eagerName(ev.myEagerness)}`] : ev.myResponse === "DECLINED" ? ["declined", "You declined"] : ["open", "Open"];
+  if (ev.status === "COMPLETED") return ["st-completed", "Completed"];
+  if (ev.status === "ONGOING" && ev.myStatus === "SELECTED") return ["selected", "Happening now"];
+  const m = { SELECTED: "Selected", WAITLISTED: "Waitlisted", NOT_SELECTED: "Not selected", WITHDRAWN: "You declined" };
+  return [(ev.myStatus || "info").toLowerCase(), m[ev.myStatus] || STATUS_TEXT[ev.status] || ev.status];
+}
+
 function StudentEvents({ spocFor = [] }) {
-  const [events,setEvents]=useState([]); const [notice,setNotice]=useState("");
-  async function load() {
-    try { setEvents(await api("/api/student/events")); } catch(err){ setNotice(err.message); }
-  }
-  useEffect(()=>{load();},[]);
-  async function respond(id,response,eagerness) {
-    setNotice("");
+  const [events, setEvents] = useState(null); const [notice, setNotice] = useState(""); const [openId, setOpenId] = useState(null);
+  async function load() { try { setEvents(await api("/api/student/events")); } catch (err) { setNotice(err.message); setEvents([]); } }
+  useEffect(() => { load(); }, []);
+  async function respond(id, response, eagerness) {
     try {
-      await api(`/api/student/events/${id}/respond`,{method:"POST",body:JSON.stringify({response,eagerness})});
-      if(response==="ACCEPTED") setNotice(`You're in! Eagerness: ${(EAGER.find(x=>x[0]===eagerness)||["", "Medium"])[1]}. The allocation picks fairly, so watch your notifications.`);
-      load();
-    }
-    catch(err){ setNotice(err.message); load(); }
+      const v = await api(`/api/student/events/${id}/respond`, { method: "POST", body: JSON.stringify({ response, eagerness }) });
+      setEvents(list => list.map(e => e.id === id ? { ...e, ...v } : e));
+      return { ok: true, v };
+    } catch (err) { load(); return { ok: false, msg: err.message }; }
   }
+  const current = events && events.find(e => e.id === openId);
+  const openCount = events ? events.filter(e => e.status === "PUBLISHED" && !e.myResponse).length : 0;
   return <section className="evPage">
     <header className="evHero">
-      <div><p className="evKicker">Opportunities</p><h2>Open events</h2>
-        <p>Accept an event you can join. If you are selected, the WhatsApp group and instructions appear on the card.</p></div>
-      <div className="evCount"><strong>{events.length}</strong><span>event{events.length === 1 ? "" : "s"}</span></div>
+      <div><p className="evKicker">Opportunities</p><h2>Events for you</h2>
+        <p>Tap an event to read everything about it, choose how eager you are, and accept.</p></div>
+      <div className="evCount"><strong>{openCount}</strong><span>waiting for you</span></div>
     </header>
     <Notice text={notice} onClose={() => setNotice("")}/>
-    {events.length === 0 ? <div className="evEmpty"><div className="evEmptyArt" aria-hidden="true">&#127775;</div><strong>No open events right now</strong><p>When the office publishes an event it will show up here, and you will get a notification.</p></div> :
+    {events === null ? <Skeleton/> : events.length === 0 ? <div className="evEmpty"><div className="evEmptyArt" aria-hidden="true">&#127775;</div><strong>No open events right now</strong><p>When the office publishes an event it will show up here, and you will get a notification.</p></div> :
       <div className="evGrid">{events.map(ev => {
-        const open = ev.status === "PUBLISHED";
-        const st = open ? (ev.myResponse === "ACCEPTED" ? "accepted" : ev.myResponse === "DECLINED" ? "declined" : "open") : (ev.myStatus || ev.status).toLowerCase();
-        return <article className={`evCard s-${st}`} key={ev.id}>
+        const [cls, label] = evState(ev);
+        return <article className={`evCard evTap s-${cls}`} key={ev.id} role="button" tabIndex={0} aria-label={`Open ${ev.title}`}
+          onClick={() => setOpenId(ev.id)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpenId(ev.id); } }}>
           <div className="evTop">
             <div className="evDate"><b>{dayOf(ev.startAt)}</b><span>{monOf(ev.startAt)}</span></div>
-            <div className="evHead">
-              <h3>{ev.title}</h3>
-              <div className="evChips">
-                <span className="evChip">&#128205; {ev.venue}</span>
-                {ev.zone && <span className="evChip">{ev.zone}</span>}
-                <span className="evChip">&#128339; {clock(ev.startAt)} - {clock(ev.endAt)}</span>
-                {safeUrl(ev.locationLink) && <a className="evChip map" href={ev.locationLink} target="_blank" rel="noopener noreferrer">View on map</a>}
-                {spocFor.includes(ev.title) && ev.myStatus === "SELECTED" && <span className="evChip spoc">&#9733; You are the SPOC for your college</span>}
-              </div>
-            </div>
-            {open && <span className={`evPill ${ev.myResponse ? ev.myResponse.toLowerCase() : "open"}`}>{ev.myResponse === "ACCEPTED" ? `You accepted · ${(EAGER.find(x => x[0] === ev.myEagerness) || ["", "Medium"])[1]}` : ev.myResponse === "DECLINED" ? "You declined" : "Open"}</span>}
-            {!open && <span className={`evPill ${ev.status === "COMPLETED" ? "st-completed" : (ev.myStatus || "").toLowerCase() || "info"}`}>{ev.status === "COMPLETED" ? "Completed" : ev.status === "ONGOING" && ev.myStatus === "SELECTED" ? "Happening now" : ev.myStatus === "SELECTED" ? "Selected" : ev.myStatus === "WAITLISTED" ? "Waitlisted" : ev.myStatus === "NOT_SELECTED" ? "Not selected" : STATUS_TEXT[ev.status] || ev.status}</span>}
+            <div className="evHead"><h3>{ev.title}</h3>
+              <div className="evChips"><span className="evChip">&#128205; {ev.venue}</span>{ev.zone && <span className="evChip">{ev.zone}</span>}
+                {spocFor.includes(ev.title) && ev.myStatus === "SELECTED" && <span className="evChip spoc">&#9733; SPOC</span>}</div></div>
+            <span className={`evPill ${cls}`}>{label}</span>
           </div>
-          <p className="evDay">{longDay(ev.startAt)}</p>
-          {ev.description && <p className="evDesc">{ev.description}</p>}
-          {open && <div className="evDeadline"><span>Apply by {fmt(ev.applyDeadline)}</span><b>{timeLeft(ev.applyDeadline)}</b></div>}
-          {ev.myStatus === "SELECTED" && ev.status !== "PUBLISHED" && <SelectedDetails id={ev.id}/>}
-          {ev.myStatus === "SELECTED" && ev.status === "ONGOING" && <QrCheckIn id={ev.id}/>}
-          <div className="evActions">
-            {open ? <div className="eagerBox">
-              <span className="eagerQ">{ev.myResponse === "ACCEPTED" ? "You're in. Change how eager you are any time:" : "Want to join? Tell us how eager you are:"}</span>
-              <div className="eagerRow" role="group" aria-label="How eager are you">
-                {EAGER.map(([k, label, hint], i) => <button type="button" key={k} title={hint} aria-pressed={ev.myResponse === "ACCEPTED" && ev.myEagerness === k}
-                  className={`eagerBtn e-${k.toLowerCase()} ${ev.myResponse === "ACCEPTED" && ev.myEagerness === k ? "on" : ""}`} onClick={() => respond(ev.id, "ACCEPTED", k)}>
-                  <span className="eagerBars" aria-hidden="true">{[0, 1, 2].map(n => <i key={n} className={n <= i ? "lit" : ""}/>)}</span>{label}</button>)}
-              </div>
-              {ev.myResponse === "ACCEPTED" ? <button type="button" className="eagerOut" onClick={() => respond(ev.id, "DECLINED")}>Withdraw</button>
-                : ev.myResponse !== "DECLINED" && <button type="button" className="eagerOut" onClick={() => respond(ev.id, "DECLINED")}>Not this time</button>}
-            </div> : (ev.status === "ALLOCATED" && (ev.myStatus === "SELECTED" || ev.myStatus === "WAITLISTED") &&
-              <button className="btn" onClick={async () => { if (await askConfirm("Give up your place? Someone on the waitlist will get it.", { title: "Give up my place", confirmText: "Give up", danger: true })) respond(ev.id, "DECLINED"); }}>Give up my place</button>)}
+          {ev.description && <p className="evDesc clamp">{ev.description}</p>}
+          <div className="evFoot">
+            {ev.status === "PUBLISHED" ? <span className="evLeft">Apply by {dueText(ev.applyDeadline)} · <b>{timeLeft(ev.applyDeadline)}</b></span> : <span className="evLeft">{longDay(ev.startAt)}</span>}
+            <span className="evGo">{ev.status === "PUBLISHED" && !ev.myResponse ? "View & accept" : "View details"} &rarr;</span>
           </div>
         </article>; })}
       </div>}
+    {current && <EventSheet key={current.id} ev={current} spoc={spocFor.includes(current.title) && current.myStatus === "SELECTED"} onClose={() => setOpenId(null)} respond={respond}/>}
   </section>;
+}
+
+function EventSheet({ ev, spoc, onClose, respond }) {
+  const [pick, setPick] = useState(ev.myResponse === "ACCEPTED" ? ev.myEagerness : null);
+  const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    const prev = document.body.style.overflow; document.body.style.overflow = "hidden";
+    const onKey = e => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey); if (ref.current) ref.current.focus();
+    return () => { document.body.style.overflow = prev; window.removeEventListener("keydown", onKey); };
+  }, []);
+  const open = ev.status === "PUBLISHED";
+  const accepted = ev.myResponse === "ACCEPTED", declined = ev.myResponse === "DECLINED";
+  const answered = !!ev.myResponse, left = ev.editsLeft ?? 2, locked = answered && left <= 0;
+  const [cls, label] = evState(ev);
+  const changing = accepted && pick && pick !== ev.myEagerness;
+  async function go(response, eagerness, okText) {
+    setBusy(true); setMsg(null);
+    const r = await respond(ev.id, response, eagerness);
+    setBusy(false); setMsg(r.ok ? { ok: true, text: okText } : { ok: false, text: r.msg });
+  }
+  async function accept() {
+    if (!pick) { setMsg({ ok: false, text: "First choose how eager you are." }); return; }
+    if (answered && left === 1 && !(await askConfirm("This is your last change. After it you can only decline this event.", { title: "Use your last change?", confirmText: "Yes, save" }))) return;
+    go("ACCEPTED", pick, accepted ? `Saved. Your eagerness is now ${eagerName(pick)}.` : `You're in! Eagerness: ${eagerName(pick)}. Seats are given fairly, so watch your notifications.`);
+  }
+  async function decline() {
+    const final = answered && left <= 1;
+    if (accepted && !(await askConfirm(final ? "You will not be able to accept this event again." : "You can accept again later while you still have a change left.", { title: "Decline this event?", confirmText: "Decline", danger: true }))) return;
+    go("DECLINED", undefined, "You declined this event.");
+  }
+  const editNote = !answered ? "After you accept, you can change your answer 2 times. After that you can only decline."
+    : locked ? (declined ? "You declined this event. Your answer is final." : "You have used both changes. You can still decline.")
+    : `You can change your answer ${left} more time${left === 1 ? "" : "s"}. After that you can only decline.`;
+  return <div className="sheetBack" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabIndex={-1} ref={ref}>
+      <header className="sheetHead">
+        <button type="button" className="sheetX" onClick={onClose} aria-label="Close">&#10005;</button>
+        <div className="sheetDate"><b>{dayOf(ev.startAt)}</b><span>{monOf(ev.startAt)}</span></div>
+        <div className="sheetTitle">
+          <span className={`evPill ${cls}`}>{label}</span>
+          <h2 id="sheetTitle">{ev.title}</h2>
+          <p>{longDay(ev.startAt)} · {clock(ev.startAt)} - {clock(ev.endAt)}</p>
+        </div>
+      </header>
+      <div className="sheetBody">
+        <div className="factGrid">
+          <div className="fact"><span>Venue</span><b>{ev.venue}</b>{safeUrl(ev.locationLink) && <a href={ev.locationLink} target="_blank" rel="noopener noreferrer">Open in maps &rarr;</a>}</div>
+          <div className="fact"><span>Time</span><b>{clock(ev.startAt)} - {clock(ev.endAt)}</b><small>{longDay(ev.startAt)}</small></div>
+          {ev.zone && <div className="fact"><span>Zone</span><b>{ev.zone}</b></div>}
+          {open && <div className="fact gold"><span>Apply by</span><b>{dueText(ev.applyDeadline)}</b><small>{timeLeft(ev.applyDeadline)}</small></div>}
+        </div>
+        <h3 className="sheetH">About this event</h3>
+        <p className="sheetDesc">{ev.description || "The office has not added a description yet."}</p>
+        {spoc && <p className="spocLine">&#9733; You are the SPOC for your college at this event.</p>}
+        {ev.myStatus === "SELECTED" && !open && <SelectedDetails id={ev.id}/>}
+        {ev.myStatus === "SELECTED" && ev.status === "ONGOING" && <QrCheckIn id={ev.id}/>}
+        {open && <div className="joinBox">
+          <div className="joinStep"><i>1</i><div><b>How eager are you?</b><span>Students who really want to come get a small priority, while seats stay fair for everyone.</span></div></div>
+          <div className="eagerRow big" role="radiogroup" aria-label="How eager are you">
+            {EAGER.map(([k, name, hint], i) => <button type="button" role="radio" key={k} aria-checked={pick === k} disabled={busy || locked}
+              className={`eagerBtn e-${k.toLowerCase()} ${pick === k ? "on" : ""}`} onClick={() => { setPick(k); setMsg(null); }}>
+              <span className="eagerBars" aria-hidden="true">{[0, 1, 2].map(n => <i key={n} className={n <= i ? "lit" : ""}/>)}</span>
+              <strong>{name}</strong><small>{hint}</small></button>)}
+          </div>
+          <div className="joinStep"><i>2</i><div><b>{accepted ? "You're in" : "Accept the event"}</b><span>{editNote}</span></div></div>
+          <div className="joinActions">
+            {declined && locked ? <span className="inBadge out">Declined · final</span>
+              : accepted && !changing ? <span className="inBadge">&#10003; Accepted · {eagerName(ev.myEagerness)}</span>
+              : <button type="button" className="joinBtn" disabled={busy || !pick || locked} onClick={accept}>{busy ? "Saving..." : accepted ? `Save change (${left} left)` : declined ? "Accept again" : "Accept & join"}</button>}
+            {(accepted || !answered) && <button type="button" className="declineBtn" disabled={busy} onClick={decline}>{accepted ? "Decline" : "Not this time"}</button>}
+          </div>
+          {msg && <p className={`joinMsg ${msg.ok ? "ok" : "bad"}`} role="status">{msg.text}</p>}
+        </div>}
+        {ev.status === "ALLOCATED" && (ev.myStatus === "SELECTED" || ev.myStatus === "WAITLISTED") &&
+          <div className="joinActions"><button type="button" className="declineBtn" disabled={busy} onClick={async () => { if (await askConfirm("Someone on the waitlist will get your place.", { title: "Give up my place?", confirmText: "Give up", danger: true })) go("DECLINED", undefined, "You gave up your place."); }}>Give up my place</button></div>}
+        {msg && !open && <p className={`joinMsg ${msg.ok ? "ok" : "bad"}`} role="status">{msg.text}</p>}
+      </div>
+    </div>
+  </div>;
 }
 
 const emptyEvent={title:"",description:"",venue:"",locationLink:"",startAt:"",endAt:"",applyDeadline:"",capacity:10,buffer:2,whatsappLink:""};

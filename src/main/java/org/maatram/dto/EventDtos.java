@@ -23,5 +23,5 @@ public class EventDtos {
     /** Student-facing view. Deliberately excludes whatsappLink (visible to SELECTED students only, P4). */
     public record StudentEventView(Long id, String title, String description, String venue, String zone, String locationLink,
                                    Instant startAt, Instant endAt, Instant applyDeadline, String status,
-                                   String myResponse, String myStatus, String myEagerness) {}
+                                   String myResponse, String myStatus, String myEagerness, int editsLeft) {}
 }

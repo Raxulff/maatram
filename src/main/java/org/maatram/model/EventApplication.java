@@ -17,6 +17,8 @@ public class EventApplication {
     @Column(nullable = false) private Instant appliedAt = Instant.now();
     private Integer priorityRank;
     @Enumerated(EnumType.STRING) private Eagerness eagerness;
+    /** How many times the student changed their answer after the first one (max EventService.MAX_EDITS). */
+    private Integer editCount;
     @Enumerated(EnumType.STRING) @Column(nullable = false)
     private ApplicationStatus status = ApplicationStatus.APPLIED;
     @Enumerated(EnumType.STRING) @Column(nullable = false)
@@ -28,6 +30,7 @@ public class EventApplication {
     public ApplicationResponse getResponse() { return response; } public void setResponse(ApplicationResponse v) { response = v; }
     public Instant getAppliedAt() { return appliedAt; } public void setAppliedAt(Instant v) { appliedAt = v; }
     public Eagerness getEagerness() { return eagerness; } public void setEagerness(Eagerness v) { eagerness = v; }
+    public int getEditCount() { return editCount == null ? 0 : editCount; } public void setEditCount(int v) { editCount = v; }
     public Integer getPriorityRank() { return priorityRank; } public void setPriorityRank(Integer v) { priorityRank = v; }
     public ApplicationStatus getStatus() { return status; } public void setStatus(ApplicationStatus v) { status = v; }
     public ApplicationSource getSource() { return source; } public void setSource(ApplicationSource v) { source = v; }
