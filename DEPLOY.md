@@ -1,5 +1,23 @@
 # Putting Maatram online
 
+**Live now**
+- Website: https://maatram-ecru.vercel.app  (officials: https://maatram-ecru.vercel.app/admin)
+- API: https://maatram-api-b83z.onrender.com  (Render, PostgreSQL `maatram-db`)
+- Code: https://github.com/Raxulff/maatram (private). Every push to `main` redeploys both.
+- Officials and the office sign in with their usual passwords; the hosted copy only holds
+  bcrypt hashes (`deploy/seed/officials.csv`), never the plain passwords.
+
+**Still to do (needs your own accounts)**
+1. Render -> maatram-api -> Environment -> add `MAIL_PASSWORD` (from `.env`) to turn on OTP emails.
+2. Google Cloud Console -> Credentials -> OAuth client -> Authorised JavaScript origins ->
+   add `https://maatram-ecru.vercel.app` so student Google sign-in works on the live site.
+3. Before real use, set `SEED_DEMO=false` on Render (it only matters for a fresh database).
+
+Commits must be authored by the GitHub account owner (Vercel Hobby blocks other authors);
+this repository's git config is already set to that.
+
+---
+
 The website goes on **Vercel**; the Java API and its PostgreSQL database go on **Render**
 (Vercel cannot run a Spring Boot server). Vercel forwards every `/api/...` call to Render,
 so people only ever see the Vercel address.
