@@ -30,9 +30,10 @@ public class Notifier {
                 to(u, type, null, message);
     }
 
+    @org.springframework.beans.factory.annotation.Autowired private CollegeIndex collegeIndex;
     /** Tells the zone in-charge(s) of the zone this college belongs to. */
     public void zoneInchargesOfCollege(String college, String type, String message) {
-        String zone = colleges.findAll().stream().filter(c -> norm(c.getName()).equals(norm(college))).map(College::getZone).findFirst().orElse(null);
+        String zone = collegeIndex.zoneOf(college);
         if (zone == null) return;
         for (User u : users.findAll())
             if (u.getRole() == Role.ZONE_INCHARGE && u.getStaffStatus() == null && norm(u.getZone()).equals(norm(zone)))

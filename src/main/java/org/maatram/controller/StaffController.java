@@ -123,9 +123,8 @@ public class StaffController {
         };
     }
 
-    private String zoneOfCollege(String college) {
-        return collegeRepo.findAll().stream().filter(c -> norm(c.getName()).equals(norm(college))).map(College::getZone).findFirst().orElse("");
-    }
+    @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.CollegeIndex collegeIndex;
+    private String zoneOfCollege(String college) { String z = collegeIndex.zoneOf(college); return z == null ? "" : z; }
 
     /** The first page an anchor or zone in-charge sees: their area, its numbers and who to contact. */
     @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.AvailabilityService availability;
@@ -138,14 +137,21 @@ public class StaffController {
         long students = 0, verified = 0, pending = 0;
         Set<String> myColleges = new TreeSet<>();
         List<User> verifiedUsers = new ArrayList<>();
+        Map<Long, StudentProfile> mineByUser = new HashMap<>();      // one pass over the students instead of one query per item
         for (StudentProfile p : profiles.findAll()) {
             if (!visible(me, p)) continue;
+            mineByUser.put(p.getUser().getId(), p);
             students++; if (p.getStatus() == ProfileStatus.VERIFIED) { verified++; verifiedUsers.add(p.getUser()); } if (p.getStatus() == ProfileStatus.PENDING) pending++;
         }
         out.put("availabilitySet", availability.countSet(verifiedUsers));
-        long waitingContributions = 0;
-        for (Contribution c : contributions.findByStatus(ContributionStatus.PENDING))
-            if (profiles.findByUser(c.getStudent()).map(p -> visible(me, p)).orElse(false)) waitingContributions++;
+        // students who cannot be planned for yet: no travel range or no free days ticked
+        List<Map<String, Object>> notReady = notReady(me);
+        out.put("notReady", notReady.size()); out.put("notReadyNames", notReady.stream().limit(12).map(m -> m.get("name")).toList());
+        long waitingContributions = 0;      // what this official decides: anchors the previous ones, zone in-charges the rest
+        for (Contribution c : contributions.findByStatus(ContributionStatus.PENDING)) {
+            boolean mine = me.getRole() == Role.MODERATOR || (me.getRole() == Role.ANCHOR ? c.getKind() == ContributionKind.PREVIOUS : c.getKind() != ContributionKind.PREVIOUS);
+            if (mine && mineByUser.containsKey(c.getStudent().getId())) waitingContributions++;
+        }
         out.put("students", students); out.put("verified", verified); out.put("pendingProfiles", pending); out.put("pendingContributions", waitingContributions);
         String zone = me.getRole() == Role.ANCHOR ? zoneOfCollege(me.getCollege()) : me.getZone();
         out.put("zone", zone); out.put("college", me.getCollege());
@@ -167,7 +173,68 @@ public class StaffController {
         long upcoming = eventRepo.findAll().stream().filter(e -> (e.getStatus() == EventStatus.PUBLISHED || e.getStatus() == EventStatus.ALLOCATED || e.getStatus() == EventStatus.ONGOING)
                 && org.maatram.service.EventZones.forZone(e.getZone(), zone)).count();
         out.put("activeEvents", upcoming);
+        // upcoming events and how many of this official's students said yes / got a seat
+        Set<Long> myStudents = mineByUser.keySet();
+        List<Map<String, Object>> evs = new ArrayList<>();
+        for (Event e : eventRepo.findAll()) {
+            if (!(e.getStatus() == EventStatus.PUBLISHED || e.getStatus() == EventStatus.APPLICATIONS_CLOSED || e.getStatus() == EventStatus.ALLOCATED || e.getStatus() == EventStatus.ONGOING)) continue;
+            if (!org.maatram.service.EventZones.forZone(e.getZone(), zone)) continue;
+            long accepted = 0, selected = 0, waitlisted = 0;
+            for (EventApplication a : applicationRepo.findByEvent(e)) {
+                if (!myStudents.contains(a.getStudent().getId())) continue;
+                if (a.getResponse() == ApplicationResponse.ACCEPTED) accepted++;
+                if (a.getStatus() == ApplicationStatus.SELECTED) selected++;
+                if (a.getStatus() == ApplicationStatus.WAITLISTED) waitlisted++;
+            }
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", e.getId()); m.put("title", e.getTitle()); m.put("startAt", e.getStartAt()); m.put("status", e.getStatus()); m.put("venue", e.getVenue());
+            m.put("accepted", accepted); m.put("selected", selected); m.put("waitlisted", waitlisted);
+            evs.add(m);
+        }
+        evs.sort(Comparator.comparing(m -> (java.time.Instant) m.get("startAt")));
+        out.put("upcomingEvents", evs);
         return out;
+    }
+
+    /** Verified students of this official without a travel range or without any free day ticked. */
+    private List<Map<String, Object>> notReady(User me) {
+        java.time.LocalDate today = org.maatram.service.AvailabilityService.today();
+        Map<Long, Availability> av = new HashMap<>();
+        for (Availability a : availabilityRepo.findAll()) av.put(a.getUser().getId(), a);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (StudentProfile p : profiles.findByStatus(ProfileStatus.VERIFIED)) {
+            if (!visible(me, p)) continue;
+            Availability a = av.get(p.getUser().getId());
+            boolean noRange = a == null || a.getTravelKm() == null, noDays = a == null || !a.hasUpcoming(today);
+            if (!noRange && !noDays) continue;
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("userId", p.getUser().getId()); m.put("name", p.getName()); m.put("noRange", noRange); m.put("noDays", noDays);
+            out.add(m);
+        }
+        out.sort(Comparator.comparing(m -> String.valueOf(m.get("name"))));
+        return out;
+    }
+
+    private static final Map<Long, java.time.Instant> lastReminder = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Anchor / zone in-charge: remind their students who are not ready yet to set their travel range and free days. */
+    @PostMapping("/remind-availability")
+    @PreAuthorize("hasAnyRole('MODERATOR','ZONE_INCHARGE','ANCHOR')")
+    public Map<String, Object> remind(Authentication auth) {
+        User me = actor(auth);
+        java.time.Instant last = lastReminder.get(me.getId());
+        if (last != null && last.isAfter(java.time.Instant.now().minus(java.time.Duration.ofHours(6))))
+            throw err(HttpStatus.TOO_MANY_REQUESTS, "You already sent a reminder in the last 6 hours");
+        int sent = 0;
+        for (Map<String, Object> m : notReady(me)) {
+            boolean noRange = (Boolean) m.get("noRange"), noDays = (Boolean) m.get("noDays");
+            String what = noRange && noDays ? "your travel range and the days you are free" : noRange ? "your travel range" : "the days you are free";
+            notificationRepo.save(new Notification((Long) m.get("userId"), "AVAILABILITY_REMINDER", null,
+                    "Reminder from your " + (me.getRole() == Role.ANCHOR ? "college anchor" : "zone in-charge") + ": set " + what + " in Availability, so you can be picked for events."));
+            sent++;
+        }
+        lastReminder.put(me.getId(), java.time.Instant.now());
+        audit.save(new AuditLog(me.getId(), "AVAILABILITY_REMINDER", "STUDENTS", null, null, String.valueOf(sent), "Reminder sent"));
+        return Map.of("sent", sent);
     }
 
     @GetMapping("/students")
@@ -201,6 +268,7 @@ public class StaffController {
     }
 
     @org.springframework.beans.factory.annotation.Autowired private EventApplicationRepository applicationRepo;
+    @org.springframework.beans.factory.annotation.Autowired private NotificationRepository notificationRepo;
     @org.springframework.beans.factory.annotation.Autowired private AvailabilityRepository availabilityRepo;
 
     /** One student's full profile for officials: details, travel range, free days, events and every contribution. */
@@ -214,7 +282,7 @@ public class StaffController {
         m.put("id", p.getId()); m.put("name", p.getName()); m.put("email", u.getEmail()); m.put("phone", p.getPhone());
         m.put("college", p.getCollege()); m.put("zone", zoneOfCollege(p.getCollege())); m.put("degree", p.getDegree()); m.put("branch", p.getBranch());
         m.put("batch", p.getBatchStart() == null ? null : p.getBatchStart() + "-" + p.getBatchEnd()); m.put("status", p.getStatus());
-        m.put("verifiedAt", p.getVerifiedAt()); m.put("verifiedBy", p.getVerifiedBy() == null ? null : users.findById(p.getVerifiedBy()).map(User::getEmail).orElse(null));
+        m.put("verifiedAt", p.getVerifiedAt());
         m.put("memberSince", u.getCreatedAt()); m.put("welfareNote", p.getWelfareNote());
         var av = availabilityRepo.findByUser(u).orElse(null);
         java.time.LocalDate today = org.maatram.service.AvailabilityService.today();

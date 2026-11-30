@@ -28,6 +28,23 @@ public class EventController {
         this.notifications = notifications;
     }
     private User current(Authentication auth) { return users.findByEmail(auth.getName()).orElseThrow(); }
+    @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.AllocationService allocationService;
+    @org.springframework.beans.factory.annotation.Autowired private org.maatram.repository.StudentProfileRepository profileRepo;
+
+    /** Who said yes to an event, in seat order (name and college only). Students see the events open to them. */
+    @GetMapping("/api/student/events/{id}/board")
+    @PreAuthorize("hasRole('STUDENT')")
+    public java.util.List<java.util.Map<String, Object>> board(Authentication auth, @PathVariable Long id) {
+        User me = current(auth);
+        boolean ok = service.listForStudent(me).stream().anyMatch(v -> v.id().equals(id));     // also checks the student is verified
+        if (!ok) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Event not found");
+        return allocationService.board(events.findById(id).orElseThrow(), me);
+    }
+    @GetMapping("/api/office/events/{id}/board")
+    @PreAuthorize("hasAnyRole('MODERATOR','ZONE_INCHARGE','ANCHOR')")
+    public java.util.List<java.util.Map<String, Object>> officeBoard(Authentication auth, @PathVariable Long id) {
+        return allocationService.board(events.findById(id).orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND)), null);
+    }
 
     // ---- Moderator ----
     @GetMapping("/api/office/events")

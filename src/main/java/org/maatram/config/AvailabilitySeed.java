@@ -29,28 +29,6 @@ public class AvailabilitySeed {
     private final AvailabilityRepository repo;
     @org.springframework.beans.factory.annotation.Autowired private org.maatram.repository.EventRepository events;
 
-    /** Rough positions of the partner colleges (demo homes are placed around them). */
-    static final Map<String, double[]> COLLEGE_POS = Map.ofEntries(
-        Map.entry("Chennai Institute of Technology", new double[]{12.993, 80.093}), Map.entry("J.N.N Institute of Engineering", new double[]{13.283, 80.040}),
-        Map.entry("Rajalakshmi Engineering College", new double[]{13.008, 80.004}), Map.entry("Rajalakshmi Institute of Technology", new double[]{13.056, 80.020}),
-        Map.entry("Sri Sairam Engineering College", new double[]{12.960, 80.057}), Map.entry("Sri Sairam Institute of Technology", new double[]{12.960, 80.057}),
-        Map.entry("SRM Arts and Science", new double[]{12.823, 80.044}), Map.entry("SRM Easwari Engineering College", new double[]{13.032, 80.180}),
-        Map.entry("Velammal Engineering College", new double[]{13.150, 80.192}), Map.entry("Annapoorana Engineering College", new double[]{11.629, 78.080}),
-        Map.entry("J.J.College of Engineering and Technology", new double[]{10.740, 78.680}), Map.entry("Jeppiaar Institute of Technology", new double[]{12.930, 79.960}),
-        Map.entry("K.S.R. College of Arts and Science for Women", new double[]{11.360, 77.830}), Map.entry("K.S.Rangasamy College of Technology", new double[]{11.360, 77.827}),
-        Map.entry("KCG College of Technology", new double[]{12.922, 80.229}), Map.entry("Knowledge Institute of Technology", new double[]{11.627, 78.027}),
-        Map.entry("KSR College of Arts and Science", new double[]{11.360, 77.830}), Map.entry("Loyola College of Arts & Science - Mettala", new double[]{11.456, 78.306}),
-        Map.entry("M.A.M College of Engineering and Technology", new double[]{10.985, 78.730}), Map.entry("Muthayammal College of Arts & Science", new double[]{11.460, 78.190}),
-        Map.entry("Nandha College of Arts and Science", new double[]{11.290, 77.620}), Map.entry("Prince Shri Venkateshwara Padmavathy Engineering College", new double[]{12.858, 80.156}),
-        Map.entry("Sri Venkateswaraa College of Technology", new double[]{12.950, 79.960}), Map.entry("SRM TRP Engineering College", new double[]{10.942, 78.750}),
-        Map.entry("St Joseph's College of Engineering", new double[]{12.871, 80.226}), Map.entry("St Joseph's Institute of Technology", new double[]{12.871, 80.226}),
-        Map.entry("Dr.G. R. Damodaran College of Science", new double[]{11.030, 77.030}), Map.entry("Jeppiaar Engineering College", new double[]{12.870, 80.224}),
-        Map.entry("Jeppiaar University", new double[]{12.870, 80.224}), Map.entry("Karpagam Arts and Science College", new double[]{10.920, 76.980}),
-        Map.entry("Karpagam College of Engineering", new double[]{10.890, 77.020}), Map.entry("Kumaraguru College of Liberal Arts and Science", new double[]{11.080, 76.990}),
-        Map.entry("Kumaraguru College of Technology", new double[]{11.079, 76.989}), Map.entry("Sri Krishna Adithya College of Arts and Science", new double[]{10.940, 76.930}),
-        Map.entry("Sri Krishna College of Engineering and Technology", new double[]{10.930, 76.960}), Map.entry("Sri Krishna College of Technology", new double[]{10.940, 76.930}),
-        Map.entry("Sathyabama Institute of Science and Technology - Chennai", new double[]{12.873, 80.222}),
-        Map.entry("Sathyabama Institute of Science and Technology - Sriperumbudur", new double[]{12.960, 79.940}));
     /** Positions of the demo event venues. */
     static final Map<String, double[]> VENUE_POS = Map.of(
         "Adyar Eco Park, Chennai", new double[]{13.0128, 80.2600}, "GHS Saibaba Colony, Coimbatore", new double[]{11.0260, 76.9450},
@@ -67,7 +45,8 @@ public class AvailabilitySeed {
     @Order(20)
     public void seed() {
         if (!enabled) return;
-        placeEventsAndHomes();
+        try { placeEventsAndHomes(); outsideClaims(); }
+        catch (Exception e) { log.warn("Demo travel / outside claims skipped: {}", e.getMessage()); }   // demo data must never stop the server
         LocalDate today = AvailabilityService.today();
         Map<Long, Availability> existing = new HashMap<>();
         for (Availability a : repo.findAll()) existing.put(a.getUser().getId(), a);
@@ -112,6 +91,30 @@ public class AvailabilitySeed {
         log.info("Demo availability: {} students ticked their free days, {} colleges with exams coming up", saved, exams.size());
     }
 
+    @org.springframework.beans.factory.annotation.Autowired private org.maatram.repository.ContributionRepository contributions;
+    /** A few demo students claim volunteering they did with other organisations (zone in-charges check these). */
+    private void outsideClaims() {
+        if (contributions.findAll().stream().anyMatch(c -> c.getKind() == org.maatram.model.ContributionKind.OUTSIDE)) return;
+        String[][] work = {{"NSS Unit", "NSS special camp: village cleaning"}, {"Indian Red Cross", "First-aid volunteer at the marathon"},
+            {"Bhumi", "Weekend teaching for government school children"}, {"Goonj", "Flood relief kit packing"},
+            {"Rotaract Club", "Blood donation camp coordination"}, {"Akshaya Patra", "Mid-day meal distribution"}};
+        Random rnd = new Random(99);
+        List<org.maatram.model.StudentProfile> verified = new ArrayList<>(profiles.findByStatus(org.maatram.model.ProfileStatus.VERIFIED).stream()
+                .filter(p -> p.getUser().getEmail().endsWith(DemoDataSeed.DOMAIN)).toList());
+        if (verified.isEmpty()) return;
+        Collections.shuffle(verified, rnd);
+        LocalDate today = AvailabilityService.today();
+        for (var p : verified.subList(0, Math.min(40, verified.size()))) {
+            String[] w = work[rnd.nextInt(work.length)];
+            var c = new org.maatram.model.Contribution();
+            c.setStudent(p.getUser()); c.setKind(org.maatram.model.ContributionKind.OUTSIDE); c.setCategory(org.maatram.model.ContributionCategory.OTHER);
+            c.setPlace(w[0]); c.setTitle(w[1]); c.setDescription("Volunteered with " + w[0] + ".");
+            c.setDate(today.minusDays(5 + rnd.nextInt(150))); c.setYear(c.getDate().getYear());
+            if (rnd.nextDouble() < 0.7) c.setProofUrl("https://drive.google.com/drive/folders/demo-" + p.getId());
+            contributions.save(c);
+        }
+    }
+
     /** Demo venues get their map position; demo students get a home near their college and a travel range. */
     private void placeEventsAndHomes() {
         for (var e : events.findAll()) {
@@ -125,9 +128,9 @@ public class AvailabilitySeed {
         for (var p : profiles.findAll()) {
             User u = p.getUser();
             if (!u.getEmail().endsWith(DemoDataSeed.DOMAIN)) continue;
-            double[] c = COLLEGE_POS.get(p.getCollege());
+            double[] c = org.maatram.service.CollegePlaces.of(p.getCollege());
             Availability a = existing.get(u.getId());
-            if (c == null || (a != null && a.hasHome())) continue;
+            if (c == null || (a != null && a.getTravelKm() != null)) continue;
             Random rnd = new Random(u.getId() * 104729L);
             if (rnd.nextDouble() < 0.2) continue;                                 // some have not set where they live yet
             if (a == null) { a = new Availability(); a.setUser(u); }

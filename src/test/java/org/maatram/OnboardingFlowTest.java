@@ -168,10 +168,9 @@ class OnboardingFlowTest {
         String saved = mvc.perform(as(post("/api/student/contributions").contentType(MediaType.APPLICATION_JSON).content(body), student))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.category").value("PALM_SEED")).andReturn().getResponse().getContentAsString();
         String cid = saved.replaceAll(".*?\"id\":(\\d+).*", "$1");
-        // a student can add several contributions, of different kinds, one after another
+        // previous contributions are sent once: a second one is refused
         String second = "{\"title\":\"School visit\",\"description\":\"Taught\",\"date\":\"2025-02-10\",\"kind\":\"PREVIOUS\",\"category\":\"SCHOOL_VISIT\"}";
-        mvc.perform(as(post("/api/student/contributions").contentType(MediaType.APPLICATION_JSON).content(second), student)).andExpect(status().isOk());
-        mvc.perform(as(post("/api/student/contributions").contentType(MediaType.APPLICATION_JSON).content(second), student)).andExpect(status().isOk());
+        mvc.perform(as(post("/api/student/contributions").contentType(MediaType.APPLICATION_JSON).content(second), student)).andExpect(status().isConflict());
         // pending: nothing is counted yet
         mvc.perform(as(get("/api/student/dashboard"), student)).andExpect(jsonPath("$.categoryCounts.PALM_SEED").value(0));
         mvc.perform(as(post("/api/office/contributions/" + cid + "/verify"), mod)).andExpect(status().isOk());

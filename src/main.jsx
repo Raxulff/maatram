@@ -8,7 +8,16 @@ import logo from "./assets/maatram-logo.png";
 import "./styles.css";
 
 const API = import.meta.env.VITE_API_URL || "";
+// the free server sleeps when nobody uses it: start waking it the moment the page opens
+fetch(API + "/api/auth/config").catch(() => {});
+let pending = 0, slowTimer = null;
+function busyStart() { pending++; if (!slowTimer) slowTimer = setTimeout(() => document.body.classList.add("serverWaking"), 3500); }
+function busyEnd() { pending = Math.max(0, pending - 1); if (!pending) { clearTimeout(slowTimer); slowTimer = null; document.body.classList.remove("serverWaking"); } }
 async function api(path, options = {}) {
+  busyStart();
+  try { return await apiCall(path, options); } finally { busyEnd(); }
+}
+async function apiCall(path, options = {}) {
   const token = localStorage.getItem("maatram_token");
   let response;
   try {
@@ -353,7 +362,7 @@ function QrCheckIn({ id }) {
     return () => { stop = true; clearTimeout(timer); };
   }, [id]);
   return <div className="qrBox"><strong>Attendance check-in</strong>
-    {img ? <><img src={img} alt="Attendance QR code" width="220" height="220"/><small>Show this to the SPOC. It refreshes every 20 seconds.</small></> : <small>{msg || "Loading..."}</small>}
+    {img ? <><img src={img} alt="Attendance QR code" width="220" height="220"/><small>Show this at the entrance, and again when you leave. Both are needed for this event to count. It refreshes every 20 seconds.</small></> : <small>{msg || "Loading..."}</small>}
   </div>;
 }
 
@@ -416,6 +425,36 @@ function Skeleton({ rows = 3 }) {
 const pct = (a, b) => b ? Math.round(a * 100 / b) : 0;
 
 /* ---------- anchor / zone in-charge home ---------- */
+function HomeReadiness({ h, isAnchor }) {
+  const [msg, setMsg] = useState(""); const [busy, setBusy] = useState(false);
+  async function remind() {
+    setBusy(true); setMsg("");
+    try { const r = await api("/api/office/remind-availability", { method: "POST" }); setMsg(r.sent ? `Reminder sent to ${r.sent} student${r.sent === 1 ? "" : "s"}.` : "Everyone is ready. No reminder needed."); }
+    catch (e) { setMsg(e.message); } finally { setBusy(false); }
+  }
+  const evs = h.upcomingEvents || [];
+  return <div className="homeGrid">
+    <section className="panel">
+      <h3 className="secTitle">Not ready for events <span className="countPill">{h.notReady || 0}</span></h3>
+      {!h.notReady ? <div className="allDone"><span>&#10003;</span><b>Everyone is ready</b><p>All verified students have a travel range and free days.</p></div> : <>
+        <p className="muted">These verified students have not set their travel range or ticked any free day, so they cannot be planned for.</p>
+        <div className="chipWrap">{(h.notReadyNames || []).map((n, i) => <span className="softChip" key={i}>{n}</span>)}{h.notReady > (h.notReadyNames || []).length && <span className="softChip">+{h.notReady - (h.notReadyNames || []).length} more</span>}</div>
+        <div className="stepBtns" style={{ marginTop: 14 }}><button type="button" className="btn primary" disabled={busy} onClick={remind}>{busy ? "Sending..." : "Send them a reminder"}</button></div>
+      </>}
+      {msg && <p className="joinMsg ok" role="status">{msg}</p>}
+    </section>
+    <section className="panel">
+      <h3 className="secTitle">Coming events <span className="countPill">{evs.length}</span></h3>
+      {evs.length === 0 ? <p className="muted">No events coming up for your {isAnchor ? "college" : "zone"}.</p> :
+        <ul className="homeEvents">{evs.slice(0, 6).map(e => <li key={e.id}>
+          <div className="evDate sm"><b>{dayOf(e.startAt)}</b><span>{monOf(e.startAt)}</span></div>
+          <div className="grow"><b>{e.title}</b><span className="muted">{STATUS_TEXT[e.status] || e.status} · {e.venue}</span></div>
+          <div className="heNums"><span><b>{e.accepted}</b>said yes</span><span><b>{e.selected}</b>got a seat</span>{e.waitlisted > 0 && <span><b>{e.waitlisted}</b>waiting</span>}</div>
+        </li>)}</ul>}
+    </section>
+  </div>;
+}
+
 function OfficeHome({ me, goTo }) {
   const [h, setH] = useState(null);
   useEffect(() => { api("/api/office/home").then(setH).catch(() => setH({ contacts: [], colleges: [] })); }, []);
@@ -429,30 +468,32 @@ function OfficeHome({ me, goTo }) {
     <div className="kpiRow">
       {isAnchor
         ? <Kpi tone="gold" label="Students to verify" value={h.pendingProfiles} hint="Open your queue" onClick={() => goTo("verification")}/>
-        : <Kpi tone="gold" label="Contributions to review" value={h.pendingContributions} hint="Open your queue" onClick={() => goTo("verification")}/>}
+        : <Kpi tone="gold" label="Volunteering to check" value={h.pendingContributions} hint="Outside-Maatram claims" onClick={() => goTo("verification")}/>}
       <Kpi label="Students" value={h.students}/>
       <Kpi label="Verified" value={h.verified} hint={`${pct(h.verified, h.students)}% of students`}/>
       <Kpi label="Shared availability" value={h.availabilitySet} hint={`${pct(h.availabilitySet, h.verified)}% of verified students`}/>
-      {isAnchor ? <Kpi label="Contributions waiting" value={h.pendingContributions} hint="Your zone in-charge accepts these"/>
+      {isAnchor ? <Kpi label="Previous contributions to check" value={h.pendingContributions} hint="Open your queue" onClick={() => goTo("verification")}/>
         : <Kpi label="Students waiting for anchors" value={h.pendingProfiles}/>}
+      <Kpi label="Not ready for events" value={h.notReady} hint="No travel range or free days"/>
       <Kpi label="Active events here" value={h.activeEvents}/>
     </div>
+    <HomeReadiness h={h} isAnchor={isAnchor}/>
     <div className="homeGrid">
       <section className="panel">
         <h3 className="secTitle">Your job, in three steps</h3>
         <ol className="steps">
           {isAnchor ? <>
-            <li><b>Verify new students</b><span>Check each student of your college and press Verify, or Reject with a reason.</span></li>
-            <li><b>Follow their volunteering</b><span>You can see the contributions they submit. Your zone in-charge accepts them.</span></li>
-            <li><b>Find any student</b><span>Search your college in Students to see their details and contact them.</span></li>
+            <li><b>Verify new students</b><span>Open each profile, check their details and the previous contributions they entered, then verify.</span></li>
+            <li><b>Keep them ready</b><span>Students without a travel range or free days cannot be planned for. Send them a reminder below.</span></li>
+            <li><b>Follow your college at events</b><span>See how many of your students said yes and got a seat in the coming events.</span></li>
           </> : <>
-            <li><b>Review contributions</b><span>Accept real volunteering from your zone, or reject it with a reason the student will see.</span></li>
+            <li><b>Take attendance</b><span>At each event of your zone, scan students at entry and at exit. Only both together count.</span></li>
+            <li><b>Check outside volunteering</b><span>Accept real work students did with other organisations, or reject it with a reason.</span></li>
             <li><b>Keep details right</b><span>Correct a student's details or add a welfare note from Students.</span></li>
-            <li><b>Stay in touch</b><span>The anchors below verify the students of each college in your zone.</span></li>
           </>}
         </ol>
         <div className="stepBtns">
-          <button className="btn primary" onClick={() => goTo("verification")}>{isAnchor ? "Verify students" : "Review contributions"}</button>
+          <button className="btn primary" onClick={() => goTo(isAnchor ? "verification" : "attendance")}>{isAnchor ? "Verify students" : "Take attendance"}</button>
           <button className="btn" onClick={() => goTo("students")}>Search students</button>
         </div>
       </section>
@@ -514,14 +555,16 @@ function ReviewQueue({ me }) {
           <span className="cAvatar lg">{p.name.split(" ").map(x => x[0]).slice(0, 2).join("").toUpperCase()}</span>
           <div className="qMain"><strong>{p.name}</strong>
             <span>{[p.degree, p.branch].filter(v => v && v !== "Not provided").join(" · ") || (p.user?.email?.endsWith("@students.maatram.invalid") ? "From the Maatram student list · not signed in yet" : "Details not given")}{p.batchStart ? ` · Batch ${p.batchStart}-${p.batchEnd}` : ""}</span>
+            {(() => { const cs = (contributions || []).filter(c => c.profileId === p.id); const photos = cs.filter(c => c.proofUrl).length;
+              return <span className="qSub">{cs.length ? `${cs.length} previous contribution${cs.length === 1 ? "" : "s"}${photos ? ` · ${photos} with photos` : ""}` : "No previous contributions entered"}</span>; })()}
             {p.phone && <a className="tel" href={`tel:${p.phone}`} onClick={e => e.stopPropagation()}>&#9742; {p.phone}</a>}</div>
           <div className="qActions"><button type="button" className="btn primary sm" onClick={e => { e.stopPropagation(); setReviewId(p.id); }}>Review profile &rarr;</button></div>
         </article>)}</div>}
     </section>}
 
     <section className="panel">
-      <h3 className="secTitle">{isZone ? "Contributions" : "Contributions from your college"} <span className="countPill">{cList.length}</span>
-        {!isZone && <small className="muted"> · your zone in-charge accepts these</small>}</h3>
+      <h3 className="secTitle">{isZone ? "Volunteering to check" : "Previous contributions to check"} <span className="countPill">{cList.length}</span>
+        <small className="muted"> · {isZone ? "outside-Maatram claims from your zone" : "the one-time entries your students made before verification"}</small></h3>
       {contributions === null ? <Skeleton/> : cList.length === 0 ? <div className="allDone"><span>&#10003;</span><b>All caught up</b><p>No contribution is waiting.</p></div> :
         <div className="cardList">{cList.map(c => <article className="qCard" key={c.id}>
           <span className={`cIcon c-${(c.category || "OTHER").toLowerCase()}`}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={CAT_ICONS[c.category] || CAT_ICONS.OTHER}/></svg></span>
@@ -529,13 +572,16 @@ function ReviewQueue({ me }) {
             <span><b>{c.studentName || "Student"}</b> · {c.college}{c.batch ? ` · ${c.batch}` : ""}{c.profileId && <> · <button type="button" className="linkBtn inline" onClick={() => setViewId(c.profileId)}>View student</button></>}</span>
             <span className="muted">{contribMeta(c)}</span>
             {safeUrl(c.proofUrl) ? <a className="proof" href={c.proofUrl} target="_blank" rel="noopener noreferrer">{c.category === "PHYSICAL_VERIFICATION" ? "View photos" : "View proof"}</a> : <span className="noProof">{c.category === "TELE_VERIFICATION" ? "No proof needed" : "No proof attached"}</span>}</div>
-          {isZone ? <div className="qActions"><button className="btn primary sm" disabled={busyId === "contribution" + c.id} onClick={() => decide("contribution", c, "verify")}>Accept</button>
+          <div className="qActions"><button className="btn primary sm" disabled={busyId === "contribution" + c.id} onClick={() => decide("contribution", c, "verify")}>Accept</button>
             <button className="btn sm danger" disabled={busyId === "contribution" + c.id} onClick={() => decide("contribution", c, "reject")}>Reject</button></div>
-            : <div className="qActions"><Badge tone="amber">Zone in-charge reviews</Badge></div>}
         </article>)}</div>}
     </section>
-    {reviewId && <StudentProfileSheet id={reviewId} me={me} review onClose={() => setReviewId(null)} onChanged={load}
-      onDecided={(action, name) => { setNotice(action === "verify" ? `${name} is verified. They can now join events.` : `${name} was rejected. They can see your reason.`); setProfiles(ps => (ps || []).filter(x => x.id !== reviewId)); }}/>}
+    {reviewId && <StudentProfileSheet key={reviewId} id={reviewId} me={me} review onClose={() => setReviewId(null)} onChanged={load}
+      onDecided={(action, name) => {
+        const rest = pList.filter(x => x.id !== reviewId); const next = rest[0];
+        setNotice(`${name} ${action === "verify" ? "is verified" : "was rejected"}.${next ? ` Opening the next student: ${next.name} (${rest.length} left).` : " That was the last one. All caught up!"}`);
+        setProfiles(ps => (ps || []).filter(x => x.id !== reviewId)); load(); setReviewId(next ? next.id : null);
+      }}/>}
     {viewId && <StudentProfileSheet id={viewId} me={me} onClose={() => setViewId(null)} onChanged={load}/>}
   </>;
 }
@@ -604,14 +650,21 @@ function StudentProfileSheet({ id, me, onClose, onChanged, review = false, onDec
   const checklist = !d ? [] : [
     ["details", "Name, college and batch are correct"],
     ["college", `${d.name.split(" ")[0]} really studies at ${d.college}`],
-    ...(d.contributions.length ? [["work", `The ${d.contributions.length} contribution${d.contributions.length === 1 ? "" : "s"} they submitted look genuine`]] : []),
+    ...(d.contributions.some(c => c.status === "PENDING" && c.kind === "PREVIOUS") ? [["work", "Their previous contributions look genuine (the ones you did not reject will be accepted)"]] : []),
   ];
   const allChecked = checklist.every(([k]) => checks[k]);
+  const canDecideC = c => c.status === "PENDING" && (me.role === "MODERATOR" || (me.role === "ANCHOR" ? c.kind === "PREVIOUS" : me.role === "ZONE_INCHARGE" && c.kind !== "PREVIOUS"));
+  async function decideC(c, action) {
+    let reason = "";
+    if (action === "reject") { reason = await askText(`Why are you rejecting "${c.title}"? The student will see this reason.`, { title: "Reject contribution", placeholder: "Reason (required)", confirmText: "Reject", danger: true }); if (!reason) return; }
+    try { await api(`/api/office/contributions/${c.id}/${action}`, { method: "POST", body: JSON.stringify({ reason }) }); load(); onChanged && onChanged(); }
+    catch (e) { setMsg(e.message); }
+  }
   async function decide(action) {
     let reason = "";
     if (action === "reject") { reason = await askText(`Why are you rejecting ${d.name}? They will see this reason and can fix their details.`, { title: "Reject student", placeholder: "Reason (required)", confirmText: "Reject", danger: true }); if (!reason) return; }
     setDeciding(true);
-    try { await api(`/api/moderator/profiles/${id}/${action}`, { method: "POST", body: JSON.stringify({ reason }) }); onDecided && onDecided(action, d.name); onClose(); }
+    try { await api(`/api/moderator/profiles/${id}/${action}${action === "verify" ? "?acceptContributions=true" : ""}`, { method: "POST", body: JSON.stringify({ reason }) }); onDecided ? onDecided(action, d.name) : onClose(); }
     catch (e) { setMsg(e.message); } finally { setDeciding(false); }
   }
   const years = d ? [...new Set(d.contributions.map(c => c.year || (c.date ? Number(String(c.date).slice(0, 4)) : 0)))].sort((a, b) => b - a) : [];
@@ -635,7 +688,7 @@ function StudentProfileSheet({ id, me, onClose, onChanged, review = false, onDec
             <div className="fact"><span>Contact</span><b>{d.phone || "No phone"}</b><small>{shownEmail(d.email) || "No email"}</small></div>
             <div className="fact"><span>Travel range</span><b>{d.travelKm ? `Up to ${d.travelKm} km` : "Not set"}</b>{d.homeArea && <small>From {d.homeArea}</small>}</div>
             <div className="fact"><span>Free days (next 30)</span><b>{d.freeDays.length}</b><small>{d.freeDays.slice(0, 4).map(x => niceDay(x)).join(", ")}{d.freeDays.length > 4 ? "..." : ""}</small></div>
-            {d.verifiedAt && <div className="fact"><span>Verified</span><b>{new Date(d.verifiedAt).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })}</b>{d.verifiedBy && <small>by {d.verifiedBy}</small>}</div>}
+            {d.verifiedAt && <div className="fact"><span>Verified</span><b>{new Date(d.verifiedAt).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })}</b></div>}
           </div>
 
           <h3 className="sheetH">Contributions <span className="countPill">{d.contributions.length}</span> <small className="muted">{accepted} accepted</small></h3>
@@ -649,7 +702,8 @@ function StudentProfileSheet({ id, me, onClose, onChanged, review = false, onDec
                   <div className="grow"><b>{c.title}</b><span className="muted">{contribMeta({ ...c, year: null, date: null })}</span>
                     {c.rejectReason && <span className="formError">Reason: {c.rejectReason}</span>}</div>
                   <div className="profRight"><span className={`ctStatus ${cls}`}>{text}</span>
-                    {safeUrl(c.proofUrl) && <a className="proof" href={c.proofUrl} target="_blank" rel="noopener noreferrer">{c.category === "OTHER" ? "Link" : "Photos"}</a>}</div>
+                    {safeUrl(c.proofUrl) && <a className="proof" href={c.proofUrl} target="_blank" rel="noopener noreferrer">{c.category === "OTHER" ? "Link" : "Photos"}</a>}
+                    {canDecideC(c) && <span className="miniDecide"><button type="button" className="miniBtn ok" onClick={() => decideC(c, "verify")}>Accept</button><button type="button" className="miniBtn" onClick={() => decideC(c, "reject")}>Reject</button></span>}</div>
                 </li>; })}</ul>
             </div>)}
           </>}
@@ -789,7 +843,7 @@ const PLACES = [
   ["Dindigul", 10.3673, 77.9803], ["Madurai", 9.9252, 78.1198], ["Sivakasi", 9.4533, 77.8024], ["Tirunelveli", 8.7139, 77.7567],
   ["Thoothukudi", 8.7642, 78.1348], ["Nagercoil", 8.1833, 77.4119],
 ];
-const RANGES = [5, 10, 15, 20, 30, 50, 100];
+const RANGES = [5, 10, 15, 20, 30, 50, 100, 0];          // 0 = no limit
 const placeBy = name => PLACES.find(p => p[0] === name);
 function coordsFromLink(link) {
   if (!link) return null;
@@ -802,40 +856,57 @@ const kmText = km => km == null ? "" : km < 10 ? `${km.toFixed(1)} km` : `${Math
 function TravelRange({ data, onSaved }) {
   const [area, setArea] = useState(data.homeArea && !placeBy(data.homeArea) ? "" : (data.homeArea || ""));
   const [pos, setPos] = useState(data.homeLat != null ? { lat: data.homeLat, lng: data.homeLng, label: data.homeArea } : null);
-  const [km, setKm] = useState(data.travelKm || 20);
+  const [km, setKm] = useState(data.travelKm ?? 20);
   const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false); const [locating, setLocating] = useState(false);
   const pickArea = name => { setArea(name); const p = placeBy(name); if (p) setPos({ lat: p[1], lng: p[2], label: p[0] }); setMsg(null); };
-  function useMyLocation() {
-    if (!navigator.geolocation) { setMsg({ ok: false, text: "This browser cannot share your location. Pick your area instead." }); return; }
+  const [link, setLink] = useState("");
+  function locate(then) {
+    if (!navigator.geolocation) { setMsg({ ok: false, text: "This browser cannot share your location. Pick your area or paste a map link instead." }); return; }
     setLocating(true); setMsg(null);
     navigator.geolocation.getCurrentPosition(
-      p => { setLocating(false); setArea(""); setPos({ lat: p.coords.latitude, lng: p.coords.longitude, label: "My location" }); },
-      () => { setLocating(false); setMsg({ ok: false, text: "Location was not shared. Pick your area from the list instead." }); },
+      p => { setLocating(false); then(p.coords.latitude, p.coords.longitude); },
+      () => { setLocating(false); setMsg({ ok: false, text: "Location was not shared. Pick your area or paste a map link instead." }); },
       { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
   }
+  const useMyLocation = () => locate((lat, lng) => { setArea(""); setPos({ lat, lng, label: "My home" }); });
+  function fromLink(v) {
+    setLink(v); const c = coordsFromLink(v);
+    if (c) { setArea(""); setPos({ lat: c[0], lng: c[1], label: "Place from map link" }); setMsg(null); }
+    else if (v.trim()) setMsg({ ok: false, text: "No position found in that link. Open the place in Google Maps and copy the link from the address bar." });
+  }
+  function hereNow() {
+    locate(async (lat, lng) => {
+      try { const r = await api("/api/student/travel", { method: "PUT", body: JSON.stringify({ lat, lng, km, spot: "now" }) }); onSaved(r);
+        setMsg({ ok: true, text: "Saved. For the next 3 days, events near where you are now count as within reach too." }); }
+      catch (e) { setMsg({ ok: false, text: e.message }); }
+    });
+  }
   async function save() {
-    if (!pos) { setMsg({ ok: false, text: "First choose where you live." }); return; }
     setBusy(true); setMsg(null);
-    try { const r = await api("/api/student/travel", { method: "PUT", body: JSON.stringify({ area: pos.label, lat: pos.lat, lng: pos.lng, km }) }); onSaved(r);
-      setMsg({ ok: true, text: `Saved. You will only be asked to join events within ${km} km of ${r.homeArea === "My location" ? "your home" : r.homeArea}.` }); }
+    try { const r = await api("/api/student/travel", { method: "PUT", body: JSON.stringify(pos ? { area: pos.label, lat: pos.lat, lng: pos.lng, km } : { km }) }); onSaved(r);
+      setMsg({ ok: true, text: (km === 0 ? "Saved. No limit: every event counts as within reach." : `Saved. Events within ${km} km of your ${r.homeArea ? "home or " : ""}college${r.nowUntil ? " or where you are now" : ""} are within reach.`) + (r.autoJoinedNow ? ` You were joined to ${r.autoJoinedNow} event${r.autoJoinedNow === 1 ? "" : "s"} automatically.` : "") }); }
     catch (e) { setMsg({ ok: false, text: e.message }); } finally { setBusy(false); }
   }
-  const changed = !data.travelKm || km !== data.travelKm || !pos || pos.lat !== data.homeLat || pos.lng !== data.homeLng;
+  const changed = data.travelKm == null || km !== data.travelKm || (pos && (pos.lat !== data.homeLat || pos.lng !== data.homeLng));
   return <section className="panel avPanel travelPanel">
-    <div className="avTitle"><i>1</i><div><h3>Travel range</h3><span>Where you live and how far you can go for an event. Events farther than this are marked "Too far for you".</span></div></div>
+    <div className="avTitle"><i>1</i><div><h3>Travel range</h3><span>How far you can go for an event, from your home, your college or wherever you are. Events farther than this are marked "Too far for you".</span></div></div>
     <div className="trRow">
-      <label className="trField">Where do you live?
+      <label className="trField">Where is your home?
         <select value={area} onChange={e => pickArea(e.target.value)}>
-          <option value="">{pos && !area ? `\u{1F4CD} ${pos.label}` : "Choose your area"}</option>
+          <option value="">{pos && !area ? `\u{1F4CD} ${pos.label}` : "Choose your home area (optional)"}</option>
           {PLACES.map(([n]) => <option key={n} value={n}>{n}</option>)}
         </select></label>
-      <button type="button" className="softBtn locBtn" disabled={locating} onClick={useMyLocation}>{locating ? "Finding you..." : "\u{1F4CD} Use my current location"}</button>
+      <button type="button" className="softBtn locBtn" disabled={locating} onClick={useMyLocation}>{locating ? "Finding you..." : "\u{1F3E0} I am at home now"}</button>
     </div>
+    <label className="trField">Or paste a Google Maps link of your place <small className="muted">(works for anywhere)</small>
+      <input className="trLink" type="url" value={link} onChange={e => fromLink(e.target.value)} placeholder="https://www.google.com/maps/place/...@12.98,80.21"/></label>
     <div className="trField">How far can you travel?
       <div className="rangeChips" role="radiogroup" aria-label="Travel range">
-        {RANGES.map(r => <button type="button" role="radio" aria-checked={km === r} key={r} className={km === r ? "on" : ""} onClick={() => setKm(r)}><b>{r}</b><small>km</small></button>)}
+        {RANGES.map(r => <button type="button" role="radio" aria-checked={km === r} key={r} className={`${km === r ? "on" : ""} ${r === 0 ? "nolimit" : ""}`} onClick={() => setKm(r)}>{r === 0 ? <><b>&infin;</b><small>No limit</small></> : <><b>{r}</b><small>km</small></>}</button>)}
       </div></div>
-    {pos && <p className="trSummary"><span className="trPin" aria-hidden="true">&#128205;</span> From <b>{pos.label}</b>, up to <b>{km} km</b> away.</p>}
+    {pos && <p className="trSummary"><span className="trPin" aria-hidden="true">&#128205;</span> {km === 0 ? <><b>No limit</b>: any distance from</> : <>Up to <b>{km} km</b> from</>} the nearest of: <b>{pos.label}</b>, <b>your college</b>{data.nowUntil ? <>, <b>where you are now</b> (until {new Date(data.nowUntil).toLocaleDateString([], { day: "numeric", month: "short" })})</> : null}.</p>}
+    <div className="awayRow"><div><b>Away from home?</b><span>At a hostel, on a trip or at a relative's place: share where you are now and nearby events count too, for 3 days.</span></div>
+      <button type="button" className="softBtn" disabled={locating || data.travelKm == null} title={data.travelKm != null ? "" : "Save your travel range first"} onClick={hereNow}>{"\u{1F4CD} I am here now"}</button></div>
     {msg && <p className={`joinMsg ${msg.ok ? "ok" : "bad"}`} role="status">{msg.text}</p>}
     <div className="trActions"><button type="button" className="joinBtn sm" disabled={busy || !changed} onClick={save}>{busy ? "Saving..." : "Save travel range"}</button></div>
   </section>;
@@ -867,7 +938,7 @@ function StudentAvailability() {
   async function save() {
     setSaving(true); setMsg(null);
     try { const r = await api("/api/student/availability", { method: "PUT", body: JSON.stringify({ dates: [...picked].sort() }) }); setSaved(r); setPicked(new Set(r.dates)); setDirty(false);
-      setMsg({ ok: true, text: r.dates.length ? `Saved. Maatram knows you are free on ${r.dates.length} day${r.dates.length === 1 ? "" : "s"}.` : "Saved. No days ticked." }); }
+      setMsg({ ok: true, text: (r.dates.length ? `Saved. Maatram knows you are free on ${r.dates.length} day${r.dates.length === 1 ? "" : "s"}.` : "Saved. No days ticked.") + (r.autoJoinedNow ? ` You were joined to ${r.autoJoinedNow} event${r.autoJoinedNow === 1 ? "" : "s"} automatically.` : "") }); }
     catch (e) { setMsg({ ok: false, text: e.message }); } finally { setSaving(false); }
   }
   const lead = dowIndex(days[0]);
@@ -875,7 +946,10 @@ function StudentAvailability() {
     <header className="evHero">
       <div><p className="evKicker">Availability planner</p><h2>When and where can you volunteer?</h2>
         <p>Set how far you can travel and tick the days you are free in the next 30 days. Events get planned for the days and places most students can reach.</p></div>
-      <div className="evCount"><strong>{picked.size}</strong><span>day{picked.size === 1 ? "" : "s"} free</span></div>
+      <div className="avAnim" aria-hidden="true">
+        <div className="avCal"><b/>{Array.from({ length: 15 }).map((_, i) => <span key={i} className={[1, 5, 6, 9, 12, 13].includes(i) ? `t t${[1, 5, 6, 9, 12, 13].indexOf(i)}` : ""}/>)}</div>
+        <div className="avCount"><strong>{picked.size}</strong><span>day{picked.size === 1 ? "" : "s"} free</span></div>
+      </div>
     </header>
     <TravelRange data={saved} onSaved={r => setSaved(r)}/>
     <section className="panel avPanel">
@@ -898,6 +972,7 @@ function StudentAvailability() {
           </button>; })}
       </div>
     </section>
+    <AutoJoinPanel data={saved} onSaved={r => setSaved(s0 => ({ ...s0, ...r }))}/>
     {msg && <p className={`joinMsg ${msg.ok ? "ok" : "bad"}`} role="status">{msg.text}</p>}
     <div className="avSave">
       <span>{dirty ? `${picked.size} day${picked.size === 1 ? "" : "s"} ticked · not saved yet` : saved.updatedAt ? `Last saved ${new Date(saved.updatedAt).toLocaleDateString([], { day: "numeric", month: "short" })}.` : "Not saved yet."}</span>
@@ -906,13 +981,38 @@ function StudentAvailability() {
   </section>;
 }
 
+function AutoJoinPanel({ data, onSaved }) {
+  const [eag, setEag] = useState(data.autoEagerness || "MEDIUM"); const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);
+  const on = !!data.autoJoin, ready = data.travelKm != null;
+  async function save(next, e = eag) {
+    setBusy(true); setMsg(null);
+    try { const r = await api("/api/student/auto", { method: "PUT", body: JSON.stringify({ on: next, eagerness: e }) }); onSaved(r);
+      setMsg({ ok: true, text: !next ? "Automatic joining is off. You choose every event yourself." : r.autoJoinedNow ? `On. You were joined to ${r.autoJoinedNow} open event${r.autoJoinedNow === 1 ? "" : "s"} that fit${r.autoJoinedNow === 1 ? "s" : ""}.` : "On. New events on your free days within your range will join you automatically." }); }
+    catch (err) { setMsg({ ok: false, text: err.message }); } finally { setBusy(false); }
+  }
+  return <section className="panel avPanel autoPanel">
+    <div className="avTitle"><i>3</i><div><h3>Join automatically</h3><span>When an event is on a day you ticked and within your travel range, you are joined for it automatically. You get a notification and can still decline.</span></div></div>
+    <div className="autoRow">
+      <button type="button" role="switch" aria-checked={on} className={`switch ${on ? "on" : ""}`} disabled={busy || !ready} onClick={() => save(!on)}><span/></button>
+      <div><b>{on ? "Automatic joining is on" : "Automatic joining is off"}</b><span>{ready ? (on ? "Sit back: matching events join you." : "Switch on to stop checking every event yourself.") : "Save your travel range first."}</span></div>
+    </div>
+    <div className="trField">Eagerness to use when you are joined automatically
+      <div className="eagerRow" role="radiogroup" aria-label="Eagerness for automatic joining">
+        {EAGER.map(([k, name], i) => <button type="button" role="radio" key={k} aria-checked={eag === k} className={`eagerBtn e-${k.toLowerCase()} ${eag === k ? "on" : ""}`} disabled={busy}
+          onClick={() => { setEag(k); if (on) save(true, k); }}><span className="eagerBars" aria-hidden="true">{[0, 1, 2].map(n => <i key={n} className={n <= i ? "lit" : ""}/>)}</span>{name}</button>)}
+      </div></div>
+    {msg && <p className={`joinMsg ${msg.ok ? "ok" : "bad"}`} role="status">{msg.text}</p>}
+  </section>;
+}
+
 function AvailabilityNudge({ onSet }) {
   const [d, setD] = useState(null);
   useEffect(() => { api("/api/student/availability").then(setD).catch(() => {}); }, []);
-  if (!d || (d.set && d.travelKm)) return null;
-  const title = !d.travelKm ? "Set your travel range" : "Tick the days you are free";
-  const text = !d.travelKm ? "Tell us where you live and how far you can travel, so you only join events you can reach." : "Events get planned on the days most students can come.";
-  return <div className="avNudge"><span aria-hidden="true">{d.travelKm ? "\u{1F4C5}" : "\u{1F4CD}"}</span><div><b>{title}</b><p>{text}</p></div>
+  const hasRange = d && d.travelKm != null;
+  if (!d || (d.set && hasRange)) return null;
+  const title = !hasRange ? "Set your travel range" : "Tick the days you are free";
+  const text = !hasRange ? "Tell us how far you can travel, so you only join events you can reach." : "Events get planned on the days most students can come.";
+  return <div className="avNudge"><span aria-hidden="true">{hasRange ? "\u{1F4C5}" : "\u{1F4CD}"}</span><div><b>{title}</b><p>{text}</p></div>
     <button type="button" className="evGo" onClick={onSet}>Set my availability</button></div>;
 }
 
@@ -972,7 +1072,7 @@ function PlannerPanel({ zones, startAt, endAt, capacity, lat, lng, onPick }) {
 const dueText = d => new Date(d).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const eagerName = k => (EAGER.find(x => x[0] === k) || ["", "Medium"])[1];
 
-const isFar = ev => ev.distanceKm != null && ev.travelKm != null && ev.distanceKm > ev.travelKm;
+const isFar = ev => ev.distanceKm != null && ev.travelKm > 0 && ev.distanceKm > ev.travelKm;   // a range of 0 means no limit
 function evState(ev) {
   if (ev.status === "PUBLISHED" && isFar(ev) && ev.myResponse !== "ACCEPTED") return ["far", "Too far for you"];
   if (ev.status === "PUBLISHED") return ev.myResponse === "ACCEPTED" ? ["accepted", `You accepted · ${eagerName(ev.myEagerness)}`] : ev.myResponse === "DECLINED" ? ["declined", "You declined"] : ["open", "Open"];
@@ -993,38 +1093,82 @@ function StudentEvents({ spocFor = [], onSetAvailability }) {
       return { ok: true, v };
     } catch (err) { load(); return { ok: false, msg: err.message }; }
   }
+  const all = events || [];
+  const going = all.filter(e => e.status !== "COMPLETED" && ((e.status === "PUBLISHED" && e.myResponse === "ACCEPTED") || ["SELECTED", "WAITLISTED"].includes(e.myStatus)));
+  const open = all.filter(e => e.status === "PUBLISHED" && e.myResponse !== "ACCEPTED" && !isFar(e));
+  const far = all.filter(e => e.status === "PUBLISHED" && e.myResponse !== "ACCEPTED" && isFar(e)).sort((a, b) => a.distanceKm - b.distanceKm);
+  const past = all.filter(e => !going.includes(e) && !open.includes(e) && !far.includes(e));
   const current = events && events.find(e => e.id === openId);
-  const openCount = events ? events.filter(e => e.status === "PUBLISHED" && !e.myResponse).length : 0;
+  const card = ev => <EventTicket key={ev.id} ev={ev} spoc={spocFor.includes(ev.title) && ev.myStatus === "SELECTED"} onOpen={() => setOpenId(ev.id)}/>;
+  const section = (title, list, hint) => list.length > 0 && <section className="tktSection">
+    <h3 className="tktHead">{title} <span className="countPill">{list.length}</span>{hint && <small className="muted">{hint}</small>}</h3>
+    <div className="tktList">{list.map(card)}</div></section>;
   return <section className="evPage">
     <header className="evHero">
       <div><p className="evKicker">Opportunities</p><h2>Events for you</h2>
-        <p>Tap an event to read everything about it, choose how eager you are, and accept.</p></div>
-      <div className="evCount"><strong>{openCount}</strong><span>waiting for you</span></div>
+        <p>Open an event to see the details, who is going and your place in the queue.</p></div>
+      <div className="evCount"><strong>{open.length}</strong><span>open near you</span></div>
     </header>
     <Notice text={notice} onClose={() => setNotice("")}/>
     {onSetAvailability && <AvailabilityNudge onSet={onSetAvailability}/>}
-    {events === null ? <Skeleton/> : events.length === 0 ? <div className="evEmpty"><div className="evEmptyArt" aria-hidden="true">&#127775;</div><strong>No open events right now</strong><p>When the office publishes an event it will show up here, and you will get a notification.</p></div> :
-      <div className="evGrid">{events.map(ev => {
-        const [cls, label] = evState(ev);
-        return <article className={`evCard evTap s-${cls} ${isFar(ev) ? "isFar" : ""}`} key={ev.id} role="button" tabIndex={0} aria-label={`Open ${ev.title}`}
-          onClick={() => setOpenId(ev.id)} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setOpenId(ev.id); } }}>
-          <div className="evTop">
-            <div className="evDate"><b>{dayOf(ev.startAt)}</b><span>{monOf(ev.startAt)}</span></div>
-            <div className="evHead"><h3>{ev.title}</h3>
-              <div className="evChips"><span className="evChip">&#128205; {ev.venue}</span>{ev.zone && <span className="evChip">{ev.zone}</span>}
-                {ev.distanceKm != null && <span className={`evChip dist ${isFar(ev) ? "far" : ""}`}>{isFar(ev) ? "Too far · " : "~"}{kmText(ev.distanceKm)} from home</span>}
-                {spocFor.includes(ev.title) && ev.myStatus === "SELECTED" && <span className="evChip spoc">&#9733; SPOC</span>}</div></div>
-            <span className={`evPill ${cls}`}>{label}</span>
-          </div>
-          {ev.description && <p className="evDesc clamp">{ev.description}</p>}
-          <div className="evFoot">
-            {ev.status === "PUBLISHED" ? <span className="evLeft">Apply by {dueText(ev.applyDeadline)} · <b>{timeLeft(ev.applyDeadline)}</b></span> : <span className="evLeft">{longDay(ev.startAt)}</span>}
-            <span className="evGo">{ev.status === "PUBLISHED" && !ev.myResponse && !isFar(ev) ? "View & accept" : "View details"} &rarr;</span>
-          </div>
-        </article>; })}
-      </div>}
+    {events === null ? <Skeleton/> : all.length === 0 ? <div className="evEmpty"><div className="evEmptyArt" aria-hidden="true">&#127775;</div><strong>No events right now</strong><p>When the office publishes an event it shows up here, and you get a notification.</p></div> : <>
+      {section("You are going", going)}
+      {section("Open near you", open, open.length ? "" : undefined)}
+      {open.length === 0 && going.length === 0 && <div className="evEmpty small"><strong>Nothing open near you right now</strong><p>{far.length ? "The open events are beyond your travel range." : "New events appear here as soon as they are published."}</p></div>}
+      {section("Too far for you", far, "beyond your travel range")}
+      {section("Earlier", past)}
+    </>}
     {current && <EventSheet key={current.id} ev={current} spoc={spocFor.includes(current.title) && current.myStatus === "SELECTED"} onClose={() => setOpenId(null)} respond={respond} onSetAvailability={onSetAvailability ? () => { setOpenId(null); onSetAvailability(); } : null}/>}
   </section>;
+}
+
+function EventTicket({ ev, spoc, onOpen }) {
+  const [cls, label] = evState(ev); const d = new Date(ev.startAt);
+  const seatsPct = ev.capacity ? Math.min(100, Math.round((ev.joined / ev.capacity) * 100)) : 0;
+  return <article className={`tkt s-${cls} ${isFar(ev) ? "isFar" : ""}`} role="button" tabIndex={0} aria-label={`Open ${ev.title}`}
+    onClick={onOpen} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
+    <div className="tktStub"><span>{d.toLocaleDateString([], { weekday: "short" })}</span><b>{d.getDate()}</b><span>{d.toLocaleDateString([], { month: "short" })}</span></div>
+    <div className="tktBody">
+      <div className="tktTop"><h3>{ev.title}</h3><span className={`evPill ${cls}`}>{label}</span></div>
+      <ul className="tktFacts">
+        <li><i aria-hidden="true">&#128339;</i>{clock(ev.startAt)} - {clock(ev.endAt)}</li>
+        <li><i aria-hidden="true">&#128205;</i>{ev.venue}</li>
+        {ev.distanceKm != null && <li className={isFar(ev) ? "far" : "near"}><i aria-hidden="true">&#128663;</i>{kmText(ev.distanceKm)} from {ev.distanceFrom === "where you are now" ? "you" : `your ${ev.distanceFrom || "home"}`}</li>}
+        {ev.autoJoined && ev.myResponse === "ACCEPTED" && <li className="auto"><i aria-hidden="true">&#9889;</i>Joined automatically</li>}
+        {spoc && <li className="auto"><i aria-hidden="true">&#9733;</i>You are the SPOC</li>}
+      </ul>
+      {ev.status === "PUBLISHED" && <div className="tktSeats">
+        <div className="seatBar" aria-hidden="true"><i style={{ width: `${seatsPct}%` }}/></div>
+        <span><b>{ev.joined}</b> joined · {ev.capacity} seats</span>
+        <span className="tktDue">&#9203; {timeLeft(ev.applyDeadline)}</span>
+      </div>}
+    </div>
+    <span className="tktGo" aria-hidden="true">&rsaquo;</span>
+  </article>;
+}
+
+function WhoIsGoing({ ev }) {
+  const [rows, setRows] = useState(null); const [all, setAll] = useState(false);
+  useEffect(() => { api(`/api/student/events/${ev.id}/board`).then(setRows).catch(() => setRows([])); }, [ev.id, ev.myResponse, ev.myEagerness]);
+  if (!rows) return <Skeleton rows={3}/>;
+  if (!rows.length) return <p className="muted">Nobody has joined yet. Be the first!</p>;
+  const done = ["ALLOCATED", "ONGOING", "COMPLETED"].includes(ev.status);
+  const groups = [["SEAT", `\u{1F3AB} Seats`, ev.capacity], ["WAITING", "⏳ Waiting list"], ["OUT", "Not this time"]];
+  const meRow = rows.find(r => r.me);
+  const shown = all ? rows : rows.filter((r, i) => i < 25 || r.me);
+  return <div className="board">
+    {meRow && <p className={`boardMe o-${meRow.outcome.toLowerCase()}`}>{meRow.outcome === "SEAT" ? `You are #${meRow.position}: ${done ? "you have a seat" : "you would get a seat right now"}.` : meRow.outcome === "WAITING" ? `You are #${meRow.position}: ${done ? "on the waiting list" : "you would be on the waiting list right now"}.` : `You are #${meRow.position}: ${done ? "not this time" : "outside the seats and waiting list right now"}.`}</p>}
+    <p className="muted boardNote">{done ? "Final result of the allocation." : "Live order. If seats run out, students with fewer volunteering points go first, so everyone gets a turn. Ties go to the more eager student."}</p>
+    {groups.map(([k, title, cap]) => { const list = shown.filter(r => r.outcome === k); if (!list.length) return null;
+      return <div className="boardGroup" key={k}><div className={`boardHead b-${k.toLowerCase()}`}>{title}{cap ? ` · ${Math.min(cap, rows.filter(r => r.outcome === "SEAT").length)}/${cap}` : ""}</div>
+        <ol className="boardList">{list.map(r => <li key={r.position} className={r.me ? "me" : ""}>
+          <span className={`medal m${r.position <= 3 ? r.position : 0}`}>{r.position}</span>
+          <div className="grow"><b>{r.name}{r.me ? " (you)" : ""}</b><small>{r.college}</small></div>
+          <span className="pts" title="Volunteering points">&#11088; {r.points}</span>
+          <span className="eagerBars mini" title={`Eagerness ${r.eagerness}/3`} aria-label={`Eagerness ${r.eagerness} of 3`}>{[1, 2, 3].map(n => <i key={n} className={n <= r.eagerness ? "lit" : ""}/>)}</span>
+        </li>)}</ol></div>; })}
+    {!all && rows.length > shown.length && <button type="button" className="addPlace" onClick={() => setAll(true)}>Show all {rows.length}</button>}
+  </div>;
 }
 
 function EventSheet({ ev, spoc, onClose, respond, onSetAvailability }) {
@@ -1074,20 +1218,23 @@ function EventSheet({ ev, spoc, onClose, respond, onSetAvailability }) {
       <div className="sheetBody">
         <div className="factGrid">
           <div className="fact"><span>Venue</span><b>{ev.venue}</b>{safeUrl(ev.locationLink) && <a href={ev.locationLink} target="_blank" rel="noopener noreferrer">Open in maps &rarr;</a>}</div>
-          {ev.distanceKm != null && <div className={`fact ${isFar(ev) ? "farFact" : ""}`}><span>From your home</span><b>About {kmText(ev.distanceKm)}</b><small>Your travel range: {ev.travelKm} km</small></div>}
+          {ev.distanceKm != null && <div className={`fact ${isFar(ev) ? "farFact" : ""}`}><span>Distance</span><b>About {kmText(ev.distanceKm)}</b><small>from {ev.distanceFrom === "where you are now" ? "where you are now" : `your ${ev.distanceFrom || "home"}`} · your range {ev.travelKm} km</small></div>}
           <div className="fact"><span>Time</span><b>{clock(ev.startAt)} - {clock(ev.endAt)}</b><small>{longDay(ev.startAt)}</small></div>
           {ev.zone && <div className="fact"><span>Zone</span><b>{ev.zone}</b></div>}
           {open && <div className="fact gold"><span>Apply by</span><b>{dueText(ev.applyDeadline)}</b><small>{timeLeft(ev.applyDeadline)}</small></div>}
         </div>
         <h3 className="sheetH">About this event</h3>
         <p className="sheetDesc">{ev.description || "The office has not added a description yet."}</p>
+        {ev.autoJoined && ev.myResponse === "ACCEPTED" && <p className="fitNote info">&#9889; You were joined automatically because this is on a free day within your travel range. Decline below if you cannot go.</p>}
+        <h3 className="sheetH">Who is going <span className="countPill">{ev.joined || 0}</span></h3>
+        <WhoIsGoing ev={ev}/>
         {spoc && <p className="spocLine">&#9733; You are the SPOC for your college at this event.</p>}
         {ev.myStatus === "SELECTED" && !open && <SelectedDetails id={ev.id}/>}
         {ev.myStatus === "SELECTED" && ev.status === "ONGOING" && <QrCheckIn id={ev.id}/>}
         {open && !(isFar(ev) && !accepted) && <FitNote ev={ev}/>}
         {open && isFar(ev) && !accepted && <div className="farBox">
           <span className="farIcon" aria-hidden="true">&#128663;</span>
-          <div><b>Too far for you</b><p>This event is about {kmText(ev.distanceKm)} from your home. Your travel range is {ev.travelKm} km, so you cannot accept it.</p></div>
+          <div><b>Too far for you</b><p>This event is about {kmText(ev.distanceKm)} even from your nearest place ({ev.distanceFrom === "where you are now" ? "where you are now" : `your ${ev.distanceFrom || "home"}`}). Your travel range is {ev.travelKm} km, so you cannot accept it. If you will be near it, share where you are now in Availability.</p></div>
           <div className="joinActions">
             {onSetAvailability && <button type="button" className="btn" onClick={onSetAvailability}>Change travel range</button>}
             {!answered && <button type="button" className="declineBtn" disabled={busy} onClick={decline}>Not this time</button>}
@@ -1121,6 +1268,26 @@ function EventSheet({ ev, spoc, onClose, respond, onSetAvailability }) {
 
 const emptyEvent={title:"",description:"",venue:"",locationLink:"",startAt:"",endAt:"",applyDeadline:"",capacity:10,buffer:2,whatsappLink:"",venueLat:"",venueLng:"",venueArea:""};
 
+function ZoneAttendance({ me }) {
+  const [list, setList] = useState(null); const [openId, setOpenId] = useState(null); const [notice, setNotice] = useState("");
+  const load = () => api("/api/staff/events").then(x => setList(x.map(r => r.event).filter(e => ["ALLOCATED", "ONGOING", "COMPLETED"].includes(e.status)).sort((a, b) => new Date(a.startAt) - new Date(b.startAt)))).catch(e => { setNotice(e.message); setList([]); });
+  useEffect(() => { load(); }, []);
+  const ev = list && list.find(e => e.id === openId);
+  return <>
+    <PageHead kicker="Attendance" title="Events in your zone" sub={`${me.zone} · scan each student's QR at entry and at exit. Only students with both get the event counted.`}/>
+    <Notice text={notice} onClose={() => setNotice("")}/>
+    <section className="panel">
+      {list === null ? <Skeleton/> : list.length === 0 ? <div className="allDone soft"><span>&#128197;</span><b>No events to run right now</b><p>Events of your zone appear here once seats are allocated.</p></div> :
+        <div className="cardList">{list.map(e => <article className={`qCard qClick ${openId === e.id ? "on" : ""}`} key={e.id} role="button" tabIndex={0} onClick={() => setOpenId(openId === e.id ? null : e.id)}>
+          <div className="evDate"><b>{dayOf(e.startAt)}</b><span>{monOf(e.startAt)}</span></div>
+          <div className="qMain"><strong>{e.title}</strong><span>{e.venue} · {clock(e.startAt)} - {clock(e.endAt)}</span></div>
+          <div className="qActions"><span className={`evPill ${e.status === "ONGOING" ? "selected" : e.status === "COMPLETED" ? "st-completed" : "info"}`}>{STATUS_TEXT[e.status] || e.status}</span></div>
+        </article>)}</div>}
+      {ev && <AttendancePanel ev={ev} onChanged={load} onClose={() => setOpenId(null)} say={setNotice}/>}
+    </section>
+  </>;
+}
+
 function AttendancePanel({ ev, onChanged, onClose, say }) {
   const [rows, setRows] = useState(null); const [code, setCode] = useState(""); const [walkIn, setWalkIn] = useState({ email: "", reason: "" }); const [busy, setBusy] = useState(false);
   const load = () => api(`/api/staff/events/${ev.id}/attendance`).then(setRows).catch(e => say(e.message));
@@ -1136,7 +1303,13 @@ function AttendancePanel({ ev, onChanged, onClose, say }) {
     if (ev.status === "COMPLETED") { reason = await askText(`Why change ${who(r)} to ${status.toLowerCase()}?`, { title: "Correct attendance", placeholder: "Reason (required)", confirmText: "Save" }); if (!reason) return; }
     if (await call("attendance/manual", { email: r.email, status, reason })) say(`${who(r)} marked ${status.toLowerCase()}.`);
   }
-  async function scanCode(c) { const r = c && c.trim() && await call("attendance/scan", { token: c.trim() }); if (r) { say(`Checked in: ${r.studentEmail}`); setCode(""); } }
+  async function scanCode(c) { const r = c && c.trim() && await call("attendance/scan", { token: c.trim() }); if (r) { say(r.step === "OUT" ? `Exit recorded: ${r.name || r.studentEmail}. This event now counts for them.` : `Entry recorded: ${r.name || r.studentEmail}. Scan their QR again when they leave.`); setCode(""); } }
+  async function markExit(r) {
+    let reason = "";
+    if (ev.status === "COMPLETED") { reason = await askText(`Why are you marking ${who(r)}'s exit now?`, { title: "Mark exit", placeholder: "Reason (required)", confirmText: "Mark exit" }); if (!reason) return; }
+    if (await call("attendance/checkout", { email: r.email, reason })) say(`Exit recorded for ${who(r)}.`);
+  }
+  const hm = t => t ? new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
   async function camera() {
     if (!("BarcodeDetector" in window)) { say("Camera scanning is not supported in this browser. Paste the code instead."); return; }
     try {
@@ -1148,8 +1321,8 @@ function AttendancePanel({ ev, onChanged, onClose, say }) {
     } catch (e) { say("Camera unavailable: " + e.message); }
   }
   async function complete() {
-    if (!(await askConfirm("Complete this event? Selected students with no attendance become absent, and everyone present gets an accepted contribution.", { title: "Complete event", confirmText: "Complete" }))) return;
-    const r = await call("complete"); if (r) say(`Event completed: ${r.markedAbsent} marked absent, ${r.contributionsCreated} contributions added.`);
+    if (!(await askConfirm("Complete this event? Selected students with no attendance become absent. Only students with both entry and exit get this event counted.", { title: "Complete event", confirmText: "Complete" }))) return;
+    const r = await call("complete"); if (r) say(`Event completed: ${r.contributionsCreated} counted, ${r.markedAbsent} absent${r.noExit ? `, ${r.noExit} without an exit (mark their exit to count it)` : ""}.`);
   }
   const count = st => (rows || []).filter(r => r.status === st).length;
   return <div className="evPanel">
@@ -1158,18 +1331,20 @@ function AttendancePanel({ ev, onChanged, onClose, say }) {
       <p className="muted">Open attendance when the event starts. Selected students then see a QR code on their event card to check in.</p>
       <div><button className="evBtn gold" type="button" disabled={busy} onClick={() => call("attendance/open")}>Open attendance</button></div>
     </> : <>
-      <div className="attSum"><span><b>{count("PRESENT") + count("LATE")}</b> present</span><span><b>{count("ABSENT")}</b> absent</span><span><b>{(rows || []).filter(r => !r.status).length}</b> not marked</span></div>
+      <div className="attSum"><span><b>{(rows || []).filter(r => r.status === "PRESENT" && r.checkOutAt).length}</b> in &amp; out</span><span><b>{(rows || []).filter(r => r.status === "PRESENT" && !r.checkOutAt).length}</b> inside now</span><span><b>{count("ABSENT")}</b> absent</span><span><b>{(rows || []).filter(r => !r.status).length}</b> not marked</span></div>
       {rows && rows.length === 0 && <small>No selected students yet.</small>}
       {rows && rows.length > 0 && <ul>{rows.map(r => <li key={r.email}>
         <span><b>{who(r)}</b>{!r.selected ? <small> · walk-in</small> : null}{r.reason && r.reason !== "Marked by the office" ? <><br/><small>{r.reason}</small></> : null}</span>
-        <span className="appRight"><span className={`evPill att-${(r.status || "none").toLowerCase()}`}>{r.status ? r.status.charAt(0) + r.status.slice(1).toLowerCase() : "Not marked"}</span>
-          {r.status !== "PRESENT" && <button type="button" className="miniBtn ok" disabled={busy} onClick={() => mark(r, "PRESENT")}>Present</button>}
+        <span className="appRight">{r.checkInAt && <small className="inOut">In {hm(r.checkInAt)}{r.checkOutAt ? ` · Out ${hm(r.checkOutAt)}` : " · not out yet"}</small>}
+          <span className={`evPill att-${(r.status || "none").toLowerCase()}`}>{r.status === "PRESENT" ? (r.checkOutAt ? "In & out" : "Inside") : r.status ? r.status.charAt(0) + r.status.slice(1).toLowerCase() : "Not marked"}</span>
+          {r.status === "PRESENT" && !r.checkOutAt && <button type="button" className="miniBtn ok" disabled={busy} onClick={() => markExit(r)}>Mark exit</button>}
+          {r.status !== "PRESENT" && <button type="button" className="miniBtn ok" disabled={busy} onClick={() => mark(r, "PRESENT")}>Present (in &amp; out)</button>}
           {r.status !== "ABSENT" && <button type="button" className="miniBtn" disabled={busy} onClick={() => mark(r, "ABSENT")}>Absent</button>}</span></li>)}</ul>}
       {ev.status === "ONGOING" && <>
-        <div className="inlineForm"><strong>Check in with a student's QR code</strong>
+        <div className="inlineForm"><strong>Scan the student's QR at entry, and again when they leave</strong>
           <button type="button" className="evBtn" onClick={camera}>Scan with camera</button>
           <input placeholder="or paste the code" value={code} onChange={e => setCode(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); scanCode(code); } }}/>
-          <button type="button" className="evBtn dark" disabled={busy} onClick={() => scanCode(code)}>Check in</button></div>
+          <button type="button" className="evBtn dark" disabled={busy} onClick={() => scanCode(code)}>Record</button></div>
         <div className="inlineForm"><strong>Walk-in (not selected but came)</strong>
           <input placeholder="student email" value={walkIn.email} onChange={e => setWalkIn({ ...walkIn, email: e.target.value })}/>
           <input placeholder="reason (required)" value={walkIn.reason} onChange={e => setWalkIn({ ...walkIn, reason: e.target.value })}/>
@@ -1425,7 +1600,7 @@ function OfficeEvents() {
 
 /* ---------- year-wise previous work (physical verification by place, tele-verification calls) ---------- */
 const YEARLY = ["PHYSICAL_VERIFICATION", "TELE_VERIFICATION"];
-const contribMeta = c => [(CATEGORIES.find(x => x[0] === c.category) || [0, "Other"])[1], c.year ? String(c.year) : c.date, c.place,
+const contribMeta = c => [c.kind === "OUTSIDE" ? "Outside Maatram" : (CATEGORIES.find(x => x[0] === c.category) || [0, "Other"])[1], c.year ? String(c.year) : c.date, c.place,
   c.count ? `${c.count} ${c.category === "TELE_VERIFICATION" ? (c.count === 1 ? "call" : "calls") : (c.count === 1 ? "verification" : "verifications")}` : null,
   c.period, c.description].filter(Boolean).join(" · ");
 
@@ -1439,14 +1614,14 @@ function YearSummary({ list }) {
   const years = Object.keys(by).filter(y => by[y].pv > 0 || by[y].calls > 0).sort();   // only years with something to count
   if (!years.length) return null;
   return <div className="yrSummary">{years.map(y => <div key={y}><b>{y}</b>
-    <span>{by[y].pv} physical{by[y].places ? ` · ${by[y].places} place${by[y].places === 1 ? "" : "s"}` : ""}</span><span>{by[y].calls} tele calls</span></div>)}</div>;
+    <span>{by[y].pv} physical verification{by[y].pv === 1 ? "" : "s"}</span><span>{by[y].calls} tele call{by[y].calls === 1 ? "" : "s"}</span></div>)}</div>;
 }
 
 /* ---------- contribution wizard: one kind of work per step, save each, check, submit ---------- */
 const URL_HINT = "https://drive.google.com/...";
 const WIZ = [
-  { k: "PHYSICAL_VERIFICATION", title: "Physical verification", q: "Did you visit families to verify them? Add each place.", item: "Place", add: "+ Add another place",
-    fields: [["year", "Year"], ["place", "Place", "e.g. Tambaram"], ["count", "How many physical verifications", "e.g. 5", "number"], ["proofUrl", "Photos link (Google Drive, optional)", URL_HINT, "url"]], need: ["year", "place", "count"] },
+  { k: "PHYSICAL_VERIFICATION", title: "Physical verification", q: "Did you visit families to verify them? One card for each year, with how many you did.", item: "Year", add: "+ Add another year",
+    fields: [["year", "Year"], ["count", "How many physical verifications that year", "e.g. 25", "number"], ["proofUrl", "Photos link (Google Drive, optional)", URL_HINT, "url"]], need: ["year", "count"] },
   { k: "TELE_VERIFICATION", title: "Tele-verification", q: "Did you call applicants to verify them? No proof needed.", item: "Year", add: "+ Add another year",
     fields: [["year", "Year"], ["count", "How many calls", "e.g. 40", "number"], ["period", "When (optional)", "e.g. June to August"]], need: ["year", "count"] },
   { k: "PALM_SEED", title: "Palm seed plantation", q: "Did you plant palm seeds? Add each place.", item: "Place", add: "+ Add another place",
@@ -1459,7 +1634,7 @@ const WIZ = [
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 function cardLine(k, c) {
   switch (k) {
-    case "PHYSICAL_VERIFICATION": return [c.year, c.place, plural(Number(c.count), "verification", "verifications"), c.proofUrl && "photos linked"];
+    case "PHYSICAL_VERIFICATION": return [c.year, plural(Number(c.count), "verification", "verifications"), c.proofUrl && "photos linked"];
     case "TELE_VERIFICATION": return [c.year, plural(Number(c.count), "call", "calls"), c.period];
     case "PALM_SEED": return [c.year, c.place, c.count && plural(Number(c.count), "seed", "seeds"), c.proofUrl && "photos linked"];
     case "SCHOOL_VISIT": return [c.place, c.year, c.proofUrl && "photos linked"];
@@ -1474,6 +1649,13 @@ function ContributionWizard({ draftKey, onSubmitted, onCancel }) {
   const top = useRef(null);
   useEffect(() => { api("/api/student/contributions/years").then(setYears).catch(e => setErr(e.message)); }, []);
   useEffect(() => { if (top.current) top.current.scrollIntoView({ behavior: "smooth", block: "start" }); }, [step]);
+  const opened = useRef(new Set());
+  useEffect(() => {                                   // the first visit to a step shows its first card, ready to fill
+    const st = WIZ[step];
+    if (!st || !years || opened.current.has(st.k)) return;
+    opened.current.add(st.k);
+    setCards(c => (c[st.k] || []).length ? c : { ...c, [st.k]: [blank(st)] });
+  }, [step, years]);
   const s = WIZ[step]; const list = s ? (cards[s.k] || []) : [];
   const blank = st => Object.fromEntries(st.fields.map(([f]) => [f, f === "year" && years ? String(years[years.length - 1]) : ""]));
   const isEmpty = (st, c) => st.fields.every(([f]) => f === "year" || !String(c[f] ?? "").trim());
@@ -1517,14 +1699,14 @@ function ContributionWizard({ draftKey, onSubmitted, onCancel }) {
   if (!years) return err ? <p className="formError">{err}</p> : <Skeleton rows={3}/>;
   return <div className="wiz" ref={top}>
     <ol className="wizSteps" aria-label="Steps">
-      {[...WIZ.map(w => w.title), "Check & submit"].map((t, i) => { const n = i < WIZ.length ? (cards[WIZ[i].k] || []).length : 0;
+      {[...WIZ.map(w => w.title), "Check & submit"].map((t, i) => { const n = i < WIZ.length ? (cards[WIZ[i].k] || []).filter(c => !isEmpty(WIZ[i], c)).length : 0;
         return <li key={t} className={i === step ? "now" : i < step ? "done" : ""}>
           <button type="button" onClick={() => go(i)} aria-current={i === step ? "step" : undefined}><i>{i < step ? "✓" : i + 1}</i><span>{t}</span>{n > 0 && <em>{n}</em>}</button></li>; })}
     </ol>
     {s ? <section className="wizCard" key={s.k}>
       <div className="wizHead"><span className={`cIcon c-${s.k.toLowerCase()}`}><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={CAT_ICONS[s.k]}/></svg></span>
         <div><p className="wizKicker">Step {step + 1} of {WIZ.length + 1}</p><h3>{s.title}</h3><span>{s.q}</span></div></div>
-      {list.length === 0 && <div className="wizEmpty">Nothing added yet. Add one below, or skip this step if you did not do it.</div>}
+      {list.length === 0 && <div className="wizEmpty">Nothing added. Add one below, or press Skip if you did not do this.</div>}
       {list.map((c, i) => <div className="placeCard" key={i}>
         <div className="placeTop"><b>{s.item} {i + 1}</b><button type="button" className="busyX" aria-label={`Remove ${s.item} ${i + 1}`} onClick={() => setCards({ ...cards, [s.k]: list.filter((_, j) => j !== i) })}>&#10005;</button></div>
         {s.pair ? <><div className="pairRow">{s.fields.slice(0, 2).map(fd => field(c, i, fd))}</div>{s.fields.slice(2).map(fd => field(c, i, fd))}</> : s.fields.map(fd => field(c, i, fd))}
@@ -1556,7 +1738,51 @@ function ContributionWizard({ draftKey, onSubmitted, onCancel }) {
   </div>;
 }
 
-function SubmittedView({ profile, contributions, onAddMore }) {
+const SUB_GROUPS = [["REJECTED", "Returned to you", "Your anchor sent these back. Fix them and send them again."], ["PENDING", "Waiting for your anchor", ""], ["VERIFIED", "Accepted", ""]];
+function MySubmissions({ list, onChanged }) {
+  const [fixing, setFixing] = useState(null);
+  return <section className="subsPanel">
+    <h3 className="tktHead">Your submissions <span className="countPill">{list.length}</span></h3>
+    {SUB_GROUPS.map(([st, title, hint]) => { const items = list.filter(c => c.status === st); if (!items.length) return null;
+      return <div className={`subGroup g-${st.toLowerCase()}`} key={st}>
+        <div className="subGroupHead"><b>{title}</b><span className="countPill">{items.length}</span>{hint && <small>{hint}</small>}</div>
+        <ul className="subItems">{items.map(c => <li key={c.id} className={`subItem s-${st.toLowerCase()}`}>
+          <span className={`cIcon c-${(c.category || "OTHER").toLowerCase()}`}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={CAT_ICONS[c.category] || CAT_ICONS.OTHER}/></svg></span>
+          <div className="grow"><b>{c.title}</b><span className="muted">{contribMeta({ ...c, description: null })}</span>
+            {c.rejectReason && <span className="subReason">&#8617; {c.rejectReason}</span>}
+            {fixing === c.id && <FixContribution c={c} onDone={() => { setFixing(null); onChanged(); }} onCancel={() => setFixing(null)}/>}</div>
+          <div className="profRight"><span className={`ctStatus ${st === "VERIFIED" ? "accepted" : st.toLowerCase()}`}>{st === "VERIFIED" ? "\u2713 Accepted" : st === "PENDING" ? "In review" : "Returned"}</span>
+            {safeUrl(c.proofUrl) && <a className="proof" href={c.proofUrl} target="_blank" rel="noopener noreferrer">{c.category === "OTHER" ? "Link" : "Photos"}</a>}
+            {st === "REJECTED" && fixing !== c.id && <button type="button" className="btn primary sm" onClick={() => setFixing(c.id)}>Fix and send again</button>}</div>
+        </li>)}</ul></div>; })}
+  </section>;
+}
+
+function FixContribution({ c, onDone, onCancel }) {
+  const st = WIZ.find(w => w.k === c.category) || WIZ[WIZ.length - 1];
+  const [years, setYears] = useState(null); const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const [f, setF] = useState(() => Object.fromEntries(st.fields.map(([k]) => [k, c[k] == null ? "" : String(c[k])])));
+  useEffect(() => { api("/api/student/contributions/years").then(setYears).catch(e => setErr(e.message)); }, []);
+  async function send() {
+    for (const k of st.need) if (!String(f[k] ?? "").trim()) { setErr(`Fill in "${st.fields.find(x => x[0] === k)[1].replace(/ \(.*\)/, "")}".`); return; }
+    setBusy(true); setErr("");
+    try { await api(`/api/student/contributions/${c.id}/resubmit`, { method: "PUT", body: JSON.stringify({ category: c.category, year: f.year ? Number(f.year) : null, place: f.place || null,
+        count: String(f.count ?? "").trim() ? Number(f.count) : null, period: f.period || null, title: f.title || null, description: f.description || null, proofUrl: f.proofUrl || null }) }); onDone(); }
+    catch (e) { setErr(e.message); } finally { setBusy(false); }
+  }
+  if (!years) return err ? <p className="formError">{err}</p> : null;
+  return <div className="placeCard fixCard">
+    {st.fields.map(([k, label, ph, type]) => { const [main, opt] = label.split(" (");
+      return <label key={k}>{main}{opt && <small> ({opt}</small>}
+        {k === "year" ? <select value={f.year} onChange={e => setF({ ...f, year: e.target.value })}>{years.map(y => <option key={y} value={y}>{y}</option>)}</select>
+          : type === "textarea" ? <textarea rows="3" value={f[k]} onChange={e => setF({ ...f, [k]: e.target.value })} placeholder={ph}/>
+          : <input type={type || "text"} min={type === "number" ? 1 : undefined} value={f[k]} onChange={e => setF({ ...f, [k]: e.target.value })} placeholder={ph}/>}</label>; })}
+    {err && <p className="formError">{err}</p>}
+    <div className="joinActions"><button type="button" className="btn" onClick={onCancel}>Cancel</button><button type="button" className="joinBtn sm" disabled={busy} onClick={send}>{busy ? "Sending..." : "Send again"}</button></div>
+  </div>;
+}
+
+function SubmittedView({ profile, contributions }) {
   const n = st => contributions.filter(c => c.status === st).length;
   return <div className="subWrap">
     <div className="subCard">
@@ -1565,9 +1791,8 @@ function SubmittedView({ profile, contributions, onAddMore }) {
       <h2>Submitted</h2>
       <p>{profile.status === "VERIFIED" ? "You are a verified volunteer. Each contribution is counted once your zone in-charge accepts it."
         : `Your anchor at ${profile.college} will check your details. Events unlock as soon as you are approved.`}</p>
-      <div className="subStats"><span><b>{n("PENDING")}</b>In review</span><span><b>{n("VERIFIED")}</b>Accepted</span><span><b>{n("REJECTED")}</b>Need changes</span></div>
+      <div className="subStats"><span><b>{n("PENDING")}</b>In review</span><span><b>{n("VERIFIED")}</b>Accepted</span><span><b>{n("REJECTED")}</b>Returned to you</span></div>
       <YearSummary list={contributions}/>
-      <button type="button" className="btn" onClick={onAddMore}>+ Add more contributions</button>
     </div>
   </div>;
 }
@@ -1641,10 +1866,38 @@ function Celebration({ name, onDone }) {
   </div>;
 }
 
+function OutsideVolunteering({ list, onAdded }) {
+  const blank = { organisation: "", title: "", date: "", description: "", proofUrl: "" };
+  const [open, setOpen] = useState(false); const [f, setF] = useState(blank); const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);
+  async function submit() {
+    if (!f.organisation.trim() || !f.title.trim() || !f.date) { setMsg({ ok: false, text: "Fill in the organisation, what you did and the date." }); return; }
+    if (f.proofUrl.trim() && !/^https?:\/\//i.test(f.proofUrl.trim())) { setMsg({ ok: false, text: "The proof link must start with https://" }); return; }
+    setBusy(true); setMsg(null);
+    try { await api("/api/student/contributions/outside", { method: "POST", body: JSON.stringify({ ...f, organisation: f.organisation.trim(), title: f.title.trim(), description: f.description.trim() || null, proofUrl: f.proofUrl.trim() || null }) });
+      setF(blank); setOpen(false); setMsg({ ok: true, text: "Sent to your zone in-charge for checking." }); onAdded(); }
+    catch (e) { setMsg({ ok: false, text: e.message }); } finally { setBusy(false); }
+  }
+  const [cls, text] = [{ VERIFIED: "accepted", PENDING: "pending", REJECTED: "rejected" }, { VERIFIED: "Accepted", PENDING: "In review", REJECTED: "Rejected" }];
+  return <section className="panel outsidePanel">
+    <div className="avTitle"><i>&#127758;</i><div><h3>Volunteering outside Maatram</h3><span>Did you volunteer with another organisation (NSS, Red Cross, an NGO)? Claim it here. Your zone in-charge checks it.</span></div></div>
+    {list.length > 0 && <ul className="profList">{list.map(c => <li key={c.id}><div className="grow"><b>{c.title}</b><span className="muted">{[c.place, c.date].filter(Boolean).join(" · ")}</span>
+      {c.rejectReason && <span className="formError">Reason: {c.rejectReason}</span>}</div><span className={`ctStatus ${cls[c.status]}`}>{text[c.status]}</span></li>)}</ul>}
+    {!open ? <button type="button" className="addPlace" onClick={() => { setOpen(true); setMsg(null); }}>+ Claim outside volunteering</button> : <div className="placeCard">
+      <label>Organisation<input value={f.organisation} onChange={e => setF({ ...f, organisation: e.target.value })} placeholder="e.g. NSS Unit, Indian Red Cross" maxLength={120}/></label>
+      <label>What did you do?<input value={f.title} onChange={e => setF({ ...f, title: e.target.value })} placeholder="e.g. Flood relief kit packing" maxLength={200}/></label>
+      <label>Date<input type="date" max={localDate()} value={f.date} onChange={e => setF({ ...f, date: e.target.value })}/></label>
+      <label>Details <small>(optional)</small><textarea rows="3" value={f.description} onChange={e => setF({ ...f, description: e.target.value })} placeholder="Where, how long, who was with you" maxLength={2000}/></label>
+      <label>Proof link <small>(certificate or photos, recommended)</small><input type="url" value={f.proofUrl} onChange={e => setF({ ...f, proofUrl: e.target.value })} placeholder="https://drive.google.com/..."/></label>
+      <div className="joinActions"><button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button><button type="button" className="joinBtn sm" disabled={busy} onClick={submit}>{busy ? "Sending..." : "Send for checking"}</button></div>
+    </div>}
+    {msg && <p className={`joinMsg ${msg.ok ? "ok" : "bad"}`} role="status">{msg.text}</p>}
+  </section>;
+}
+
 function StudentDashboard({me}) {
   const [profile,setProfile]=useState(null); const [contributions,setContributions]=useState([]);
   const [stats,setStats]=useState({submittedCount:0,verifiedCount:0,currentContributionUnlocked:false});
-  const [addingMore,setAddingMore]=useState(false); const [celebrate,setCelebrate]=useState(false);
+  const [celebrate,setCelebrate]=useState(false);
   const [notice,setNotice]=useState("");
   const [tab,setTab]=useState("profile"); const [contacts,setContacts]=useState(null);
   const [loadState,setLoadState]=useState("loading");
@@ -1661,11 +1914,6 @@ function StudentDashboard({me}) {
   useEffect(()=>{load();},[]);
   const celebKey = `maatram_celebrated_${me?.id||me?.email||""}`;
   useEffect(()=>{ if (profile && profile.status==="VERIFIED" && !localStorage.getItem(celebKey)) setCelebrate(true); },[profile]);
-  async function deleteContribution(id) {
-    if(!(await askConfirm("Delete this pending contribution?",{title:"Delete contribution",confirmText:"Delete",danger:true}))) return;
-    try { await api(`/api/student/contributions/${id}`,{method:"DELETE"}); setNotice("Contribution deleted"); load(); }
-    catch(err){ setNotice(err.message); }
-  }
   if (loadState==="loading") return <section className="panel" style={{margin:24}}><p className="muted">Loading your profile...</p></section>;
   if (loadState==="error") return <section className="panel" style={{margin:24}}><p className="formError">Could not reach the server. Your details are safe.</p><button className="btn primary" onClick={()=>{setLoadState("loading");load();}}>Try again</button></section>;
   if (!profile) return <ProfileForm onCreated={load}/>;
@@ -1689,6 +1937,14 @@ function StudentDashboard({me}) {
           <div className="pcTags"><span className={`status ${profile.status.toLowerCase()}`}>{profile.status}</span>
             {profile.batchStart && profile.batchEnd && <span className="pcTag">Batch {profile.batchStart}-{profile.batchEnd}</span>}</div>
         </div>
+        <div className="gradCap" aria-hidden="true">
+          <svg viewBox="0 0 120 90" width="120" height="90">
+            <g className="capBody"><path d="M60 12 L112 32 L60 52 L8 32 Z" fill="#1c150a" stroke="#3a2d10" strokeWidth="1.5"/>
+              <path d="M30 41 v18 c0 8 60 8 60 0 v-18 l-30 11 z" fill="#2a2214"/><path d="M30 44 c10 6 50 6 60 0" stroke="#e0a800" strokeWidth="3" fill="none"/></g>
+            <g className="capTassel"><circle cx="60" cy="32" r="3" fill="#ffd45a"/><path d="M60 32 C 80 34 92 38 96 44 L96 64" stroke="#ffd45a" strokeWidth="2.5" fill="none" strokeLinecap="round"/><path d="M92 62 h8 l-1 12 h-6 z" fill="#ffd45a"/></g>
+          </svg>
+          {Array.from({ length: 9 }).map((_, i) => <i key={i} className={`gc g${i}`}/>)}
+        </div>
         {stats.isSpoc && <span className="spocBadge" title={`SPOC for ${(stats.spocFor||[]).join(", ")}`}>SPOC · {(stats.spocFor||[])[0]}{(stats.spocFor||[]).length>1?` +${stats.spocFor.length-1}`:""}</span>}
       </header>
 
@@ -1702,7 +1958,7 @@ function StudentDashboard({me}) {
             {profile.phone && <div><span>Phone</span><strong>{profile.phone}</strong></div>}
             {contacts && contacts.memberSince && <div><span>Member since</span><strong>{new Date(contacts.memberSince).toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"})}</strong></div>}
             {contacts && contacts.verifiedOn && <div><span>Verified on</span><strong>{new Date(contacts.verifiedOn).toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"})}</strong></div>}
-            {contacts && contacts.verifiedBy && <div><span>Verified by</span><strong>{contacts.verifiedBy}</strong></div>}
+
           </div>
         </section>
 
@@ -1765,28 +2021,22 @@ function StudentDashboard({me}) {
       <header className="ctHead">
         <div><p className="ctKicker">Contribution</p><h2>Share what you have done</h2>
           <p>Go step by step: physical verification, tele-verification, palm seeds, school visits and anything else. Save each step, check everything, then submit once.</p></div>
-        <div className="ctSteps" aria-hidden="true"><span><i>1</i>Add</span><b/><span><i>2</i>Review</span><b/><span><i>3</i>Counted</span></div>
+        <div className="ctFlow" aria-hidden="true">
+          <div className="cfTrack"><i className="cfRunner"/></div>
+          <span className="cfStep c1"><i>&#9998;</i>Fill each step</span>
+          <span className="cfStep c2"><i>&#128737;</i>Anchor checks</span>
+          <span className="cfStep c3"><i>&#9733;</i>Counted</span>
+        </div>
       </header>
       {notice && <Notice text={notice} onClose={()=>setNotice("")}/>}
-      {(addingMore || contributions.filter(c=>c.kind!=="CURRENT").length===0)
-        ? <ContributionWizard draftKey={`maatram_contrib_draft_${me?.id||me?.email||""}`} onSubmitted={()=>{setAddingMore(false); load(); window.scrollTo({top:0,behavior:"smooth"});}} onCancel={contributions.length?()=>setAddingMore(false):null}/>
+      {contributions.filter(c=>c.kind==="PREVIOUS").length===0
+        ? <ContributionWizard draftKey={`maatram_contrib_draft_${me?.id||me?.email||""}`} onSubmitted={()=>{ load(); window.scrollTo({top:0,behavior:"smooth"}); }}/>
         : <>
-          <SubmittedView profile={profile} contributions={contributions} onAddMore={()=>setAddingMore(true)}/>
-          <aside className="ctList subList">
-            <h3>Your submissions</h3>
-            <ol className="ctTimeline">{contributions.map(c=>{const st=c.status==="VERIFIED"?"accepted":c.status.toLowerCase();
-              return <li key={c.id} className={`ctItem ${st}`}>
-                <span className="ctDot" aria-hidden="true"/>
-                <div className="ctBody">
-                  <div className="ctTop"><strong>{c.title}</strong><span className={`ctStatus ${st}`}>{c.status==="VERIFIED"?"Accepted":c.status==="PENDING"?"In review":"Rejected"}</span></div>
-                  <span className="ctMeta">{contribMeta(c)}</span>
-                  {safeUrl(c.proofUrl) && <a className="proof" href={c.proofUrl} target="_blank" rel="noopener noreferrer">{c.category === "OTHER" ? "Link" : "Photos"}</a>}
-                  {c.rejectReason && <span className="formError">Reason: {c.rejectReason}</span>}
-                  {c.status==="PENDING" && <button type="button" className="ctDelete" onClick={()=>deleteContribution(c.id)}>Remove</button>}
-                </div></li>;})}</ol>
-          </aside>
+          <SubmittedView profile={profile} contributions={contributions}/>
+          <MySubmissions list={contributions.filter(c=>c.kind==="PREVIOUS")} onChanged={load}/>
         </>}
     </div>}
+    {tab==="profile" && profile.status==="VERIFIED" && <OutsideVolunteering list={contributions.filter(c=>c.kind==="OUTSIDE")} onAdded={load}/>}
     {tab==="availability" && <StudentAvailability/>}
     {tab==="events" && (profile.status==="VERIFIED" ? <StudentEvents spocFor={stats.spocFor||[]} onSetAvailability={()=>setTab("availability")}/> :
       <WaitingForVerification status={profile.status}/>)}
@@ -1956,7 +2206,7 @@ function OfficeDashboard({ me }) {
   const NAVS = {
     MODERATOR: [["profile", "profile", "Profile"], ["students", "students", "Students"], ["staff", "staff", "Officials"], ["events", "events", "Events"], ["reports", "reports", "Reports"], ["settings", "settings", "Settings"]],
     ANCHOR: [["profile", "profile", "Home"], ["verification", "verify", "Verification"], ["students", "students", "Students"], ["settings", "settings", "Settings"]],
-    ZONE_INCHARGE: [["profile", "profile", "Home"], ["verification", "verify", "Verification"], ["students", "students", "Students"], ["settings", "settings", "Settings"]],
+    ZONE_INCHARGE: [["profile", "profile", "Home"], ["attendance", "events", "Attendance"], ["verification", "verify", "Verification"], ["students", "students", "Students"], ["settings", "settings", "Settings"]],
   };
   const items = NAVS[me.role] || [["profile", "profile", "Profile"], ["settings", "settings", "Settings"]];
   const [tab, setTab] = useState("profile");
@@ -1966,6 +2216,7 @@ function OfficeDashboard({ me }) {
       {tab === "profile" && (me.role === "MODERATOR" ? <ModeratorProfile goTo={setTab}/> : <OfficeHome me={me} goTo={setTab}/>)}
       {tab === "verification" && (me.role === "ANCHOR" || me.role === "ZONE_INCHARGE") && <ReviewQueue me={me}/>}
       {tab === "students" && <StudentDirectory me={me}/>}
+      {tab === "attendance" && <ZoneAttendance me={me}/>}
       {tab === "staff" && me.role === "MODERATOR" && <StaffAdmin/>}
       {tab === "reports" && me.role === "MODERATOR" && <Reports/>}
       {tab === "events" && me.role === "MODERATOR" && <OfficeEvents/>}

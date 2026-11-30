@@ -25,6 +25,13 @@ public class Availability {
     private Double homeLat;
     private Double homeLng;
     private Integer travelKm;
+    /** "Where I am now" (current location), used for a few days, e.g. when away from home. */
+    private Double nowLat;
+    private Double nowLng;
+    private Instant nowAt;
+    /** "Join automatically": enter every open event on a free day within range. */
+    private Boolean autoJoin;
+    @Enumerated(EnumType.STRING) private Eagerness autoEagerness;
 
     public Long getId() { return id; }
     public User getUser() { return user; } public void setUser(User v) { user = v; }
@@ -34,7 +41,16 @@ public class Availability {
     public Double getHomeLat() { return homeLat; } public void setHomeLat(Double v) { homeLat = v; }
     public Double getHomeLng() { return homeLng; } public void setHomeLng(Double v) { homeLng = v; }
     public Integer getTravelKm() { return travelKm; } public void setTravelKm(Integer v) { travelKm = v; }
-    public boolean hasHome() { return homeLat != null && homeLng != null && travelKm != null; }
+    public Double getNowLat() { return nowLat; } public void setNowLat(Double v) { nowLat = v; }
+    public Double getNowLng() { return nowLng; } public void setNowLng(Double v) { nowLng = v; }
+    public Instant getNowAt() { return nowAt; } public void setNowAt(Instant v) { nowAt = v; }
+    public Boolean getAutoJoin() { return autoJoin; } public void setAutoJoin(Boolean v) { autoJoin = v; }
+    public Eagerness getAutoEagerness() { return autoEagerness; } public void setAutoEagerness(Eagerness v) { autoEagerness = v; }
+    /** A travel range of 0 means "no limit": any distance is fine. */
+    public boolean anywhere() { return travelKm != null && travelKm == 0; }
+    public boolean hasHome() { return homeLat != null && homeLng != null; }
+    /** "Where I am now" counts for 3 days after it was shared. */
+    public boolean nowFresh() { return nowLat != null && nowLng != null && nowAt != null && nowAt.isAfter(Instant.now().minus(java.time.Duration.ofDays(3))); }
     public boolean freeOn(LocalDate d) { return dates.contains(d); }
     /** Has the student ticked any day from today on? Without that we do not know when they are free. */
     public boolean hasUpcoming(LocalDate today) { for (LocalDate d : dates) if (!d.isBefore(today)) return true; return false; }

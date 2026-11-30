@@ -20,6 +20,9 @@ public class Attendance {
     private Long markedBy;
     @Column(nullable = false) private Instant markedAt = Instant.now();
     @Column(length = 1000) private String editReason;
+    /** Entry and exit at the venue. Only students with both get the event counted. */
+    private Instant checkInAt;
+    private Instant checkOutAt;
 
     public Long getId() { return id; }
     public Event getEvent() { return event; } public void setEvent(Event v) { event = v; }
@@ -29,4 +32,8 @@ public class Attendance {
     public Long getMarkedBy() { return markedBy; } public void setMarkedBy(Long v) { markedBy = v; }
     public Instant getMarkedAt() { return markedAt; } public void setMarkedAt(Instant v) { markedAt = v; }
     public String getEditReason() { return editReason; } public void setEditReason(String v) { editReason = v; }
+    public Instant getCheckInAt() { return checkInAt; } public void setCheckInAt(Instant v) { checkInAt = v; }
+    public Instant getCheckOutAt() { return checkOutAt; } public void setCheckOutAt(Instant v) { checkOutAt = v; }
+    /** Counted as volunteering: present, with both entry and exit recorded. */
+    public boolean completed() { return status == AttendanceStatus.PRESENT && checkOutAt != null; }
 }

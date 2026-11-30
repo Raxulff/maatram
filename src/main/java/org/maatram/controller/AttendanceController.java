@@ -62,6 +62,13 @@ public class AttendanceController {
         return service.manual(current(auth), id, r.email(), r.status(), r.reason());
     }
 
+    public record CheckoutRequest(String email, String reason) {}
+    @PostMapping("/api/staff/events/{id}/attendance/checkout")
+    @PreAuthorize("isAuthenticated()")
+    public Map<String, Object> checkout(Authentication auth, @PathVariable Long id, @RequestBody CheckoutRequest r) {
+        return service.checkout(current(auth), id, r.email(), r.reason());
+    }
+
     @PostMapping("/api/staff/events/{id}/complete")
     @PreAuthorize("isAuthenticated()")
     public Map<String, Object> complete(Authentication auth, @PathVariable Long id) { return service.complete(current(auth), id); }

@@ -25,6 +25,7 @@ public class VerificationController {
                                   ContributionRepository contributions, AuditLogRepository audit, org.maatram.service.Notifier notifier, CollegeRepository collegeRepo) {
         this.users=users; this.profiles=profiles; this.contributions=contributions; this.audit=audit; this.notifier=notifier; this.collegeRepo=collegeRepo;
     }
+    @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.CollegeIndex collegeIndex;
     private User actor(Authentication auth) { return users.findByEmail(auth.getName()).orElseThrow(); }
 
     private static String norm(String v) { return org.maatram.service.Names.key(v); }
@@ -35,7 +36,7 @@ public class VerificationController {
         return profiles.findByUser(student).map(p -> norm(p.getCollege()).equals(norm(actor.getCollege()))).orElse(false);
     }
     private String zoneOf(User student) {
-        return profiles.findByUser(student).flatMap(p -> collegeRepo.findAll().stream().filter(c -> norm(c.getName()).equals(norm(p.getCollege()))).map(College::getZone).findFirst()).orElse(null);
+        return profiles.findByUser(student).map(p -> collegeIndex.zoneOf(p.getCollege())).orElse(null);
     }
     /** The anchor sees their college's contributions, the zone in-charge sees their zone's, the Office sees all. */
     private boolean canSeeContribution(User actor, User student) {
@@ -46,10 +47,16 @@ public class VerificationController {
             default -> false;
         };
     }
-    /** Only the zone in-charge of the student's zone (or the Office) accepts or rejects a contribution. */
-    private void requireDecideContribution(User actor, User student) {
-        boolean ok = actor.getRole() == Role.MODERATOR || (actor.getRole() == Role.ZONE_INCHARGE && canSeeContribution(actor, student));
-        if (!ok) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Contributions are accepted by the zone in-charge of the student's zone");
+    /** The college anchor checks the one-time previous contributions; the zone in-charge checks everything after (outside claims). */
+    private boolean canDecideContribution(User actor, Contribution c) {
+        if (actor.getRole() == Role.MODERATOR) return true;
+        if (c.getKind() == ContributionKind.PREVIOUS) return actor.getRole() == Role.ANCHOR && canDecide(actor, c.getStudent());
+        return actor.getRole() == Role.ZONE_INCHARGE && canSeeContribution(actor, c.getStudent());
+    }
+    private void requireDecideContribution(User actor, Contribution c) {
+        if (!canDecideContribution(actor, c)) throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                c.getKind() == ContributionKind.PREVIOUS ? "Previous contributions are checked by the student's college anchor"
+                        : "This is checked by the zone in-charge of the student's zone");
     }
 
     private void requireDecide(User actor, User student) {
@@ -66,12 +73,19 @@ public class VerificationController {
     @PostMapping("/moderator/profiles/{id}/verify")
     @Transactional
     @PreAuthorize("hasAnyRole('MODERATOR','ANCHOR')")
-    public StudentProfile verifyProfile(Authentication auth, @PathVariable Long id) {
+    public StudentProfile verifyProfile(Authentication auth, @PathVariable Long id, @RequestParam(defaultValue = "false") boolean acceptContributions) {
         StudentProfile profile=profiles.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (profile.getStatus()!=ProfileStatus.PENDING) throw new ResponseStatusException(HttpStatus.CONFLICT,"Profile already decided");
         User actor=actor(auth); requireDecide(actor,profile.getUser()); profile.setStatus(ProfileStatus.VERIFIED); profile.setVerifiedBy(actor.getId()); profile.setVerifiedAt(Instant.now());
         profiles.save(profile);
-        notifier.to(profile.getUser(),"PROFILE_VERIFIED",null,"Your volunteering profile was verified. You can now see and apply to events.");
+        int accepted = 0;
+        if (acceptContributions)                       // the anchor checked them while reviewing: what is still pending is accepted
+            for (Contribution c : contributions.findByStudent(profile.getUser()))
+                if (c.getKind() == ContributionKind.PREVIOUS && c.getStatus() == ContributionStatus.PENDING) {
+                    c.setStatus(ContributionStatus.VERIFIED); c.setVerifiedBy(actor.getId()); c.setVerifiedAt(Instant.now());
+                    c.setVerificationComment("Accepted by the anchor with the profile"); contributions.save(c); accepted++;
+                }
+        notifier.to(profile.getUser(),"PROFILE_VERIFIED",null,"Your volunteering profile was verified" + (accepted > 0 ? " and " + accepted + " contribution" + (accepted == 1 ? " was" : "s were") + " accepted" : "") + ". You can now see and apply to events.");
         audit.save(new AuditLog(actor.getId(),"VERIFY_PROFILE","STUDENT_PROFILE",id,"PENDING","VERIFIED","Verified by "+actor.getRole()));
         return profile;
     }
@@ -107,7 +121,8 @@ public class VerificationController {
     @PreAuthorize("hasAnyRole('MODERATOR','ANCHOR','ZONE_INCHARGE','SITE_INCHARGE')")
     public List<java.util.Map<String, Object>> pendingContributions(Authentication auth) {
         User actor=actor(auth);
-        return contributions.findByStatus(ContributionStatus.PENDING).stream().filter(c -> canSeeContribution(actor,c.getStudent())).map(this::view).toList();
+        // each official sees only what they decide: anchors the previous contributions, zone in-charges the rest
+        return contributions.findByStatus(ContributionStatus.PENDING).stream().filter(c -> canDecideContribution(actor, c)).map(this::view).toList();
     }
 
     @GetMapping("/office/contributions")
@@ -156,12 +171,12 @@ public class VerificationController {
 
     @PostMapping("/office/contributions/{id}/verify")
     @Transactional
-    @PreAuthorize("hasAnyRole('MODERATOR','ZONE_INCHARGE')")
+    @PreAuthorize("hasAnyRole('MODERATOR','ZONE_INCHARGE','ANCHOR')")
     public Contribution verifyContribution(Authentication auth, @PathVariable Long id,
                                            @RequestBody(required=false) DecisionRequest request) {
         Contribution contribution=contributions.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (contribution.getStatus()!=ContributionStatus.PENDING) throw new ResponseStatusException(HttpStatus.CONFLICT,"Contribution already decided");
-        User actor=actor(auth); requireDecideContribution(actor,contribution.getStudent()); contribution.setStatus(ContributionStatus.VERIFIED); contribution.setVerifiedBy(actor.getId()); contribution.setRejectReason(null);
+        User actor=actor(auth); requireDecideContribution(actor,contribution); contribution.setStatus(ContributionStatus.VERIFIED); contribution.setVerifiedBy(actor.getId()); contribution.setRejectReason(null);
         contribution.setVerifiedAt(Instant.now());
         contribution.setVerificationComment(request==null || request.comment()==null || request.comment().isBlank()
                 ? "Verified" : request.comment().trim());
@@ -173,12 +188,12 @@ public class VerificationController {
 
     @PostMapping("/office/contributions/{id}/reject")
     @Transactional
-    @PreAuthorize("hasAnyRole('MODERATOR','ZONE_INCHARGE')")
+    @PreAuthorize("hasAnyRole('MODERATOR','ZONE_INCHARGE','ANCHOR')")
     public Contribution rejectContribution(Authentication auth, @PathVariable Long id, @RequestBody DecisionRequest request) {
         if (request.reason()==null || request.reason().isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Reason is required");
         Contribution contribution=contributions.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (contribution.getStatus()!=ContributionStatus.PENDING) throw new ResponseStatusException(HttpStatus.CONFLICT,"Contribution already decided");
-        User actor=actor(auth); requireDecideContribution(actor,contribution.getStudent()); contribution.setStatus(ContributionStatus.REJECTED); contribution.setVerifiedBy(actor.getId()); contribution.setRejectReason(request.reason());
+        User actor=actor(auth); requireDecideContribution(actor,contribution); contribution.setStatus(ContributionStatus.REJECTED); contribution.setVerifiedBy(actor.getId()); contribution.setRejectReason(request.reason());
         contribution.setVerifiedAt(Instant.now());
         contribution.setVerificationComment(request.comment()==null || request.comment().isBlank()
                 ? request.reason().trim() : request.comment().trim());

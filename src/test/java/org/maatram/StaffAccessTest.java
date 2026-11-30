@@ -121,15 +121,26 @@ class StaffAccessTest {
         mvc.perform(as(post("/api/moderator/profiles/" + other.getId() + "/verify"), anchor)).andExpect(status().isForbidden());
         mvc.perform(as(post("/api/moderator/profiles/" + mine.getId() + "/verify"), anchor)).andExpect(status().isOk());
         Contribution cMine = contribution(mine.getUser()), cOther = contribution(other.getUser());
-        // the anchor can SEE their own college's contributions but cannot accept or reject any
+        // previous (one-time) contributions are checked by the student's college anchor, never by the zone in-charge
         mvc.perform(as(get("/api/office/contributions/pending"), anchor)).andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.id==" + cMine.getId() + ")]", hasSize(1))).andExpect(jsonPath("$[?(@.id==" + cOther.getId() + ")]", hasSize(0)));
-        mvc.perform(as(post("/api/office/contributions/" + cMine.getId() + "/verify"), anchor)).andExpect(status().isForbidden());
         mvc.perform(as(post("/api/office/contributions/" + cOther.getId() + "/reject").contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"x\"}"), anchor)).andExpect(status().isForbidden());
-        // the zone in-charge of the college's zone accepts it; a college outside the zone is refused
         collegeRepo.save(new College(college, zoneName));
-        mvc.perform(as(post("/api/office/contributions/" + cOther.getId() + "/verify"), zone)).andExpect(status().isForbidden());
-        mvc.perform(as(post("/api/office/contributions/" + cMine.getId() + "/verify"), zone)).andExpect(status().isOk());
+        mvc.perform(as(get("/api/office/contributions/pending"), zone)).andExpect(jsonPath("$[?(@.id==" + cMine.getId() + ")]", hasSize(0)));
+        mvc.perform(as(post("/api/office/contributions/" + cMine.getId() + "/verify"), zone)).andExpect(status().isForbidden());
+        mvc.perform(as(post("/api/office/contributions/" + cMine.getId() + "/verify"), anchor)).andExpect(status().isOk());
+        // outside-volunteering claims go to the zone in-charge of the student's zone; the anchor does not decide them
+        Contribution outMine = contribution(mine.getUser()); outMine.setKind(ContributionKind.OUTSIDE); contributions.save(outMine);
+        Contribution outOther = contribution(other.getUser()); outOther.setKind(ContributionKind.OUTSIDE); contributions.save(outOther);
+        mvc.perform(as(get("/api/office/contributions/pending"), anchor)).andExpect(jsonPath("$[?(@.id==" + outMine.getId() + ")]", hasSize(0)));
+        mvc.perform(as(get("/api/office/contributions/pending"), zone)).andExpect(jsonPath("$[?(@.id==" + outMine.getId() + ")]", hasSize(1)));
+        mvc.perform(as(post("/api/office/contributions/" + outMine.getId() + "/verify"), anchor)).andExpect(status().isForbidden());
+        mvc.perform(as(post("/api/office/contributions/" + outOther.getId() + "/verify"), zone)).andExpect(status().isForbidden());
+        mvc.perform(as(post("/api/office/contributions/" + outMine.getId() + "/verify"), zone)).andExpect(status().isOk());
+        // the anchor's home tells them who is not ready for events and lets them send one reminder
+        mvc.perform(as(get("/api/office/home"), anchor)).andExpect(status().isOk()).andExpect(jsonPath("$.notReady").isNumber()).andExpect(jsonPath("$.upcomingEvents").isArray());
+        mvc.perform(as(post("/api/office/remind-availability"), anchor)).andExpect(status().isOk()).andExpect(jsonPath("$.sent").isNumber());
+        mvc.perform(as(post("/api/office/remind-availability"), anchor)).andExpect(status().isTooManyRequests());
         mvc.perform(as(post("/api/moderator/profiles/" + other.getId() + "/verify"), office)).andExpect(status().isOk());
 
         // a student whose profile is pending is told who to contact: the anchor of their college

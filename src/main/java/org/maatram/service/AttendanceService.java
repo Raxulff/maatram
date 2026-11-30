@@ -54,6 +54,8 @@ public class AttendanceService {
     }
     private void requireRole(Event e, User u, EventRoleType... any) {
         if (u.getRole() == Role.MODERATOR) return;                      // the office can always take attendance
+        // the zone in-charge of the event's zone takes attendance at the venue
+        if (u.getRole() == Role.ZONE_INCHARGE && u.getZone() != null && EventZones.forZone(e.getZone(), u.getZone())) return;
         for (EventRoleType t : any) if (roles.existsByEventAndUserAndRole(e, u, t)) return;
         throw err(HttpStatus.FORBIDDEN, "You do not hold the required role for this event");
     }
@@ -97,10 +99,20 @@ public class AttendanceService {
         for (var a : roles.findByUser(u)) {
             var m = byEvent.computeIfAbsent(a.getEvent().getId(), k -> {
                 Map<String, Object> x = new LinkedHashMap<>();
-                x.put("event", a.getEvent()); x.put("roles", new ArrayList<EventRoleType>()); return x; });
-            @SuppressWarnings("unchecked") var list = (List<EventRoleType>) m.get("roles");
-            list.add(a.getRole());
+                x.put("event", a.getEvent()); x.put("roles", new ArrayList<String>()); return x; });
+            @SuppressWarnings("unchecked") var list = (List<String>) m.get("roles");
+            list.add(a.getRole().name());
         }
+        // the zone in-charge takes attendance at every event of their zone
+        if (u.getRole() == Role.ZONE_INCHARGE && u.getZone() != null)
+            for (Event e : events.findAll()) {
+                boolean recent = e.getStatus() == EventStatus.ALLOCATED || e.getStatus() == EventStatus.ONGOING
+                        || (e.getStatus() == EventStatus.COMPLETED && e.getEndAt() != null && e.getEndAt().isAfter(Instant.now().minus(java.time.Duration.ofDays(14))));
+                if (!recent || !EventZones.forZone(e.getZone(), u.getZone())) continue;
+                var m = byEvent.computeIfAbsent(e.getId(), k -> { Map<String, Object> x = new LinkedHashMap<>(); x.put("event", e); x.put("roles", new ArrayList<String>()); return x; });
+                @SuppressWarnings("unchecked") var list = (List<String>) m.get("roles");
+                list.add("ZONE_INCHARGE");
+            }
         return new ArrayList<>(byEvent.values());
     }
 
@@ -132,9 +144,17 @@ public class AttendanceService {
             }
         }
         e.setStatus(EventStatus.COMPLETED); events.save(e);
-        for (var a : attendance.findByEvent(e)) if (syncContribution(e, a, actor)) created++;
+        int noExit = 0;
+        for (var a : attendance.findByEvent(e)) {
+            if (syncContribution(e, a, actor)) created++;
+            if (a.getStatus() == AttendanceStatus.PRESENT && a.getCheckOutAt() == null) {
+                noExit++;
+                notifications.save(new Notification(a.getStudent().getId(), "NO_EXIT", e.getId(),
+                        "Your exit from " + e.getTitle() + " was not recorded, so it was not counted yet. Ask your zone in-charge to mark your exit."));
+            }
+        }
         log(actor, "EVENT_COMPLETED", e, "ONGOING", "COMPLETED", null);
-        return Map.of("status", e.getStatus(), "markedAbsent", absent, "contributionsCreated", created);
+        return Map.of("status", e.getStatus(), "markedAbsent", absent, "contributionsCreated", created, "noExit", noExit);
     }
 
     private static String contributionTitle(Event e) { return "Volunteering: " + e.getTitle() + " (#" + e.getId() + ")"; }
@@ -143,7 +163,7 @@ public class AttendanceService {
     private boolean syncContribution(Event e, Attendance a, User actor) {
         if (e.getStatus() != EventStatus.COMPLETED) return false;
         var existing = contributions.findFirstByStudentAndSourceAndTitle(a.getStudent(), ContributionSource.APP_ATTENDANCE, contributionTitle(e));
-        if (a.getStatus() == AttendanceStatus.PRESENT) {
+        if (a.completed()) {
             if (existing.isPresent()) {
                 var c = existing.get();
                 if (c.getStatus() == ContributionStatus.VERIFIED) return false;
@@ -183,8 +203,8 @@ public class AttendanceService {
         var app = applications.findByEventAndStudent(e, student).orElse(null);
         if (app == null || app.getStatus() != ApplicationStatus.SELECTED) throw err(HttpStatus.FORBIDDEN, "Only selected students can check in");
         if (e.getStatus() != EventStatus.ONGOING) throw err(HttpStatus.CONFLICT, "Attendance is not open yet");
-        if (attendance.findByEventAndStudent(e, student).map(a -> a.getStatus() == AttendanceStatus.PRESENT).orElse(false))
-            throw err(HttpStatus.CONFLICT, "Your attendance is already marked");
+        if (attendance.findByEventAndStudent(e, student).map(Attendance::completed).orElse(false))
+            throw err(HttpStatus.CONFLICT, "Your entry and exit are both recorded");
         long now = System.currentTimeMillis();
         String payload = student.getId() + "." + e.getId() + "." + now + "." + UUID.randomUUID().toString().replace("-", "");
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(payload.getBytes(StandardCharsets.UTF_8)) + "." + hmac(payload);
@@ -219,13 +239,23 @@ public class AttendanceService {
         if (app == null || app.getStatus() != ApplicationStatus.SELECTED)
             throw err(HttpStatus.FORBIDDEN, "Student is not selected for this event. Use a manual walk-in with a reason.");
         var existing = attendance.findByEventAndStudent(e, student);
-        if (existing.isPresent() && existing.get().getStatus() == AttendanceStatus.PRESENT)
-            throw err(HttpStatus.CONFLICT, "Already marked present");
+        Instant now = Instant.now();
+        String name = profileRepo.findByUser(student).map(StudentProfile::getName).orElse(student.getEmail());
+        if (existing.isPresent() && existing.get().getStatus() == AttendanceStatus.PRESENT) {   // second scan: leaving
+            Attendance a = existing.get();
+            if (a.getCheckOutAt() != null) throw err(HttpStatus.CONFLICT, name + ": entry and exit are already recorded");
+            if (a.getCheckInAt() != null && java.time.Duration.between(a.getCheckInAt(), now).toSeconds() < 60)
+                throw err(HttpStatus.CONFLICT, name + " checked in a moment ago. Scan again when they leave.");
+            a.setCheckOutAt(now); a.setMarkedBy(spoc.getId()); attendance.save(a);
+            log(spoc, "ATTENDANCE_EXIT", e, "IN", "OUT:" + student.getEmail(), null);
+            syncContribution(e, a, spoc);
+            return Map.of("studentEmail", student.getEmail(), "name", name, "status", AttendanceStatus.PRESENT, "step", "OUT");
+        }
         Attendance a = existing.orElseGet(Attendance::new);
         a.setEvent(e); a.setStudent(student); a.setStatus(AttendanceStatus.PRESENT); a.setMethod(AttendanceMethod.QR);
-        a.setMarkedBy(spoc.getId()); a.setMarkedAt(Instant.now()); attendance.save(a);
+        a.setMarkedBy(spoc.getId()); a.setMarkedAt(now); a.setCheckInAt(now); a.setCheckOutAt(null); attendance.save(a);
         log(spoc, "ATTENDANCE_QR", e, existing.map(x -> x.getStatus().name()).orElse(null), "PRESENT:" + student.getEmail(), null);
-        return Map.of("studentEmail", student.getEmail(), "status", AttendanceStatus.PRESENT);
+        return Map.of("studentEmail", student.getEmail(), "name", name, "status", AttendanceStatus.PRESENT, "step", "IN");
     }
 
     // ---------------- manual (walk-ins and corrections) ----------------
@@ -246,10 +276,31 @@ public class AttendanceService {
         Attendance a = existing.orElseGet(Attendance::new);
         String before = existing.map(x -> x.getStatus().name()).orElse(null);
         a.setEvent(e); a.setStudent(student); a.setStatus(status); a.setMethod(AttendanceMethod.MANUAL);
-        a.setMarkedBy(actor.getId()); a.setMarkedAt(Instant.now()); a.setEditReason(why); attendance.save(a);
+        a.setMarkedBy(actor.getId()); a.setMarkedAt(Instant.now()); a.setEditReason(why);
+        if (status == AttendanceStatus.PRESENT) {           // an official vouches for the whole visit: entry and exit
+            if (a.getCheckInAt() == null) a.setCheckInAt(Instant.now());
+            a.setCheckOutAt(Instant.now());
+        } else a.setCheckOutAt(null);
+        attendance.save(a);
         log(actor, walkIn ? "ATTENDANCE_WALKIN" : "ATTENDANCE_EDIT", e, before, status + ":" + student.getEmail(), why);
         syncContribution(e, a, actor);
         return Map.of("studentEmail", student.getEmail(), "status", status, "walkIn", walkIn);
+    }
+
+    /** Record the exit of a student who checked in but left without scanning out. */
+    @Transactional
+    public Map<String, Object> checkout(User actor, Long eventId, String email, String reason) {
+        Event e = event(eventId); requireRole(e, actor, EventRoleType.SPOC, EventRoleType.SPEAKER);
+        if (e.getStatus() != EventStatus.ONGOING && e.getStatus() != EventStatus.COMPLETED) throw err(HttpStatus.CONFLICT, "Attendance is not open");
+        User student = users.findByEmail(email == null ? "" : email.trim().toLowerCase()).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "No user with that email"));
+        Attendance a = attendance.findByEventAndStudent(e, student).orElseThrow(() -> err(HttpStatus.CONFLICT, "This student has not checked in"));
+        if (a.getStatus() != AttendanceStatus.PRESENT) throw err(HttpStatus.CONFLICT, "This student has not checked in");
+        if (a.getCheckOutAt() != null) throw err(HttpStatus.CONFLICT, "Exit is already recorded");
+        String why = e.getStatus() == EventStatus.COMPLETED ? requireReason(reason) : (reason == null || reason.isBlank() ? "Exit marked by staff" : reason.trim());
+        a.setCheckOutAt(Instant.now()); a.setMarkedBy(actor.getId()); a.setEditReason(why); attendance.save(a);
+        log(actor, "ATTENDANCE_EXIT_MANUAL", e, "IN", "OUT:" + student.getEmail(), why);
+        syncContribution(e, a, actor);
+        return Map.of("studentEmail", student.getEmail(), "step", "OUT");
     }
 
     /** SPOC/SPEAKER view: every selected student plus anyone else with a record. */
@@ -267,6 +318,7 @@ public class AttendanceService {
                 Map<String, Object> x = new LinkedHashMap<>();
                 x.put("email", a.getStudent().getEmail()); x.put("name", profileRepo.findByUser(a.getStudent()).map(StudentProfile::getName).orElse(null)); x.put("selected", false); return x; });
             r.put("status", a.getStatus()); r.put("method", a.getMethod()); r.put("reason", a.getEditReason());
+            r.put("checkInAt", a.getCheckInAt()); r.put("checkOutAt", a.getCheckOutAt());
         }
         return new ArrayList<>(rows.values());
     }

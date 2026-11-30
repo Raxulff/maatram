@@ -61,7 +61,8 @@ class AttendanceFlowTest {
         User mod = user(Role.MODERATOR), anchor = user(Role.ANCHOR), spoc = user(Role.STUDENT), speaker = user(Role.STUDENT);
         User present = user(Role.STUDENT), absent = user(Role.STUDENT), outsider = user(Role.STUDENT), walkIn = user(Role.STUDENT);
         Event e = allocatedEvent();
-        select(e, present); select(e, absent);
+        User leftEarly = user(Role.STUDENT);
+        select(e, present); select(e, absent); select(e, leftEarly);
 
         // only office roles assign; a plain student cannot
         mvc.perform(as(post("/api/office/events/" + e.getId() + "/roles").contentType(MediaType.APPLICATION_JSON)
@@ -83,11 +84,20 @@ class AttendanceFlowTest {
         String token = qr(e, present);
         scan(e, speaker, token, 403);
         scan(e, spoc, token + "x", 400);
-        scan(e, spoc, token, 200);
-        scan(e, spoc, token, 409);
+        scan(e, spoc, token, 200);                                   // entry
+        scan(e, spoc, token, 409);                                   // the same QR cannot be used twice
         assertEquals(AttendanceStatus.PRESENT, attendance.findByEventAndStudent(e, present).orElseThrow().getStatus());
         assertEquals(AttendanceMethod.QR, attendance.findByEventAndStudent(e, present).orElseThrow().getMethod());
-        mvc.perform(as(get("/api/student/events/" + e.getId() + "/qr"), present)).andExpect(status().isConflict());
+        assertNotNull(attendance.findByEventAndStudent(e, present).orElseThrow().getCheckInAt());
+        scan(e, spoc, qr(e, present), 409);                          // a new QR right after entry is not an exit
+        var rec = attendance.findByEventAndStudent(e, present).orElseThrow();
+        rec.setCheckInAt(java.time.Instant.now().minusSeconds(3 * 3600)); attendance.save(rec);   // three hours later they leave
+        scan(e, spoc, qr(e, present), 200);                          // exit
+        assertNotNull(attendance.findByEventAndStudent(e, present).orElseThrow().getCheckOutAt());
+        mvc.perform(as(get("/api/student/events/" + e.getId() + "/qr"), present)).andExpect(status().isConflict());   // both recorded
+
+        // someone who checks in but never checks out
+        scan(e, spoc, qr(e, leftEarly), 200);
 
         // expired token (older than 30s) is rejected
         String old = oldToken(e, absent);
@@ -105,7 +115,14 @@ class AttendanceFlowTest {
         // complete: absent students recorded, present ones get a VERIFIED APP_ATTENDANCE contribution
         mvc.perform(as(post("/api/staff/events/" + e.getId() + "/complete"), speaker)).andExpect(status().isForbidden());
         mvc.perform(as(post("/api/staff/events/" + e.getId() + "/complete"), spoc)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.markedAbsent").value(1)).andExpect(jsonPath("$.contributionsCreated").value(2));
+                .andExpect(jsonPath("$.markedAbsent").value(1)).andExpect(jsonPath("$.contributionsCreated").value(2)).andExpect(jsonPath("$.noExit").value(1));
+        assertTrue(contributions.findByStudent(leftEarly).isEmpty(), "no exit, not counted");
+        // the zone in-charge marks the missing exit afterwards (a reason is needed once the event is over), then it counts
+        mvc.perform(as(post("/api/staff/events/" + e.getId() + "/attendance/checkout").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"" + leftEarly.getEmail() + "\"}"), spoc)).andExpect(status().isBadRequest());
+        mvc.perform(as(post("/api/staff/events/" + e.getId() + "/attendance/checkout").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"email\":\"" + leftEarly.getEmail() + "\",\"reason\":\"Signed the exit register\"}"), spoc)).andExpect(status().isOk());
+        assertEquals(ContributionStatus.VERIFIED, contributions.findByStudent(leftEarly).get(0).getStatus());
         assertEquals(AttendanceStatus.ABSENT, attendance.findByEventAndStudent(e, absent).orElseThrow().getStatus());
         for (User u : new User[]{present, walkIn}) {
             var c = contributions.findByStudent(u).stream().filter(x -> x.getSource() == ContributionSource.APP_ATTENDANCE).toList();

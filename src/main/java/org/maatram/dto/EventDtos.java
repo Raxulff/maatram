@@ -25,5 +25,6 @@ public class EventDtos {
     public record StudentEventView(Long id, String title, String description, String venue, String zone, String locationLink,
                                    Instant startAt, Instant endAt, Instant applyDeadline, String status,
                                    String myResponse, String myStatus, String myEagerness, int editsLeft,
-                                   String availability, Double distanceKm, Integer travelKm) {}
+                                   String availability, Double distanceKm, Integer travelKm, String distanceFrom,
+                                   Integer capacity, long joined, boolean autoJoined) {}
 }

@@ -30,6 +30,7 @@ public class StudentController {
     private final StudentProfileRepository profiles;
     @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.SpocService spocService;
     @org.springframework.beans.factory.annotation.Autowired private org.maatram.repository.CollegeRepository collegeRepo;
+    @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.CollegeIndex collegeIndex;
     public StudentController(UserRepository users, StudentService service, ContributionRepository contributions,
                              StudentProfileRepository profiles) {
         this.users=users; this.service=service; this.contributions=contributions; this.profiles=profiles;
@@ -47,11 +48,10 @@ public class StudentController {
         var profile=profiles.findByUser(me).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,"Profile not found"));
         String want=norm(profile.getCollege());
         Map<String,Object> out=new java.util.LinkedHashMap<>();
-        String zone=collegeRepo.findAll().stream().filter(c->norm(c.getName()).equals(want)).map(org.maatram.model.College::getZone).findFirst().orElse(null);
+        String zone=collegeIndex.zoneOf(profile.getCollege());
         out.put("zone",zone);
         out.put("memberSince",me.getCreatedAt());
         out.put("verifiedOn",profile.getVerifiedAt());
-        out.put("verifiedBy",profile.getVerifiedBy()==null?null:users.findById(profile.getVerifiedBy()).map(this::label).orElse(null));
         out.put("anchor",users.findAll().stream().filter(u->u.getRole()==org.maatram.model.Role.ANCHOR && u.getStaffStatus()==null && norm(u.getCollege()).equals(want))
                 .map(this::label).findFirst().orElse(null));
         out.put("zoneIncharge",zone==null?null:users.findAll().stream().filter(u->u.getRole()==org.maatram.model.Role.ZONE_INCHARGE && u.getStaffStatus()==null && norm(u.getZone()).equals(norm(zone)))
@@ -102,6 +102,11 @@ public class StudentController {
     public List<Contribution> createBatch(Authentication auth, @Valid @RequestBody BatchRequest request) {
         return service.createBatch(current(auth), request);
     }
+    /** Volunteering outside Maatram (another NGO, a camp...), for verified students. */
+    @PostMapping("/contributions/outside")
+    public Contribution claimOutside(Authentication auth, @Valid @RequestBody OutsideRequest request) {
+        return service.createOutside(current(auth), request);
+    }
     @GetMapping("/contributions")
     public List<Contribution> getContributions(Authentication auth) { return service.getOwnContributions(current(auth)); }
     @GetMapping("/contributions/{id}")
@@ -124,17 +129,15 @@ public class StudentController {
         contribution.setDate(request.date()); contribution.setProofUrl(request.proofUrl());
         return contributions.save(contribution);
     }
+    /** Submitted contributions are never removed by the student: the anchor checks them, and returns them if something is wrong. */
     @DeleteMapping("/contributions/{id}")
-    @Transactional
     public Map<String,Object> deleteContribution(Authentication auth, @PathVariable Long id) {
-        Contribution contribution=contributions.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,"Contribution not found"));
-        User user=current(auth);
-        if (!contribution.getStudent().getId().equals(user.getId()))
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"You cannot delete another student's contribution");
-        if (contribution.getStatus()!=ContributionStatus.PENDING)
-            throw new ResponseStatusException(HttpStatus.CONFLICT,"Only pending contributions can be deleted");
-        contributions.delete(contribution);
-        return Map.of("deleted",true,"id",id);
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Submitted contributions cannot be removed. If your anchor returns one, fix it and send it again.");
+    }
+    /** Fix a returned contribution and send it again. */
+    @PutMapping("/contributions/{id}/resubmit")
+    public Contribution resubmit(Authentication auth, @PathVariable Long id, @RequestBody WorkEntry entry) {
+        return service.resubmit(current(auth), id, entry);
     }
     @GetMapping("/dashboard")
     public Map<String,Object> dashboard(Authentication auth) {

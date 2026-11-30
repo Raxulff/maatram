@@ -25,9 +25,10 @@ public class EventService {
 
     private static String normZone(String v) { return org.maatram.service.Names.key(v); }
     /** The zone of the student's college, or null when the college is not in the list. */
+    @org.springframework.beans.factory.annotation.Autowired private CollegeIndex collegeIndex;
+    @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private AutoJoinService autoJoin;
     private String zoneOf(User student) {
-        return profiles.findByUser(student).flatMap(p -> collegeRepo.findAll().stream()
-                .filter(c -> normZone(c.getName()).equals(normZone(p.getCollege()))).map(College::getZone).findFirst()).orElse(null);
+        return profiles.findByUser(student).map(p -> collegeIndex.zoneOf(p.getCollege())).orElse(null);
     }
     /** An event with no zones is for everyone; a student whose college has no zone sees everything. */
     static boolean forZone(Event e, String zone) { return EventZones.forZone(e.getZone(), zone); }
@@ -174,6 +175,7 @@ public class EventService {
         e.setStatus(EventStatus.PUBLISHED);
         e = events.save(e);
         audit.save(new AuditLog(actor.getId(), "EVENT_PUBLISHED", "event", e.getId(), before, snap(e), null));
+        if (autoJoin != null) autoJoin.forEvent(e);                // students with "join automatically" on
         notifier.verifiedStudents(e, "EVENT_PUBLISHED", "New event: " + e.getTitle() + ". Apply before " + java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a", java.util.Locale.ENGLISH).withZone(java.time.ZoneId.of("Asia/Kolkata")).format(e.getApplyDeadline()) + " IST.");
         return e;
     }
@@ -226,7 +228,9 @@ public class EventService {
                 a == null ? null : a.getResponse().name(), a == null ? null : a.getStatus().name(),
                 a == null || a.getEagerness() == null ? null : a.getEagerness().name(),
                 a == null ? MAX_EDITS : Math.max(0, MAX_EDITS - a.getEditCount()), fit,
-                reach == null ? null : reach.distanceKm(), reach == null ? null : reach.travelKm());
+                reach == null ? null : reach.distanceKm(), reach == null ? null : reach.travelKm(), reach == null ? null : reach.from(),
+                e.getCapacity(), applications.findByEvent(e).stream().filter(x -> x.getResponse() == ApplicationResponse.ACCEPTED).count(),
+                a != null && a.isAutoJoined());
     }
 
     /** After the first answer a student may change it this many times; after that they can only decline. */
@@ -272,7 +276,7 @@ public class EventService {
         if (response == ApplicationResponse.ACCEPTED && availability != null) {
             var reach = availability.reach(student, e);
             if (reach != null && reach.tooFar())
-                throw err(HttpStatus.CONFLICT, "This event is about " + Math.round(reach.distanceKm()) + " km from your home, beyond your travel range of "
+                throw err(HttpStatus.CONFLICT, "This event is about " + Math.round(reach.distanceKm()) + " km from your " + reach.from().replace("where you are now", "current location") + ", beyond your travel range of "
                         + reach.travelKm() + " km. Change your travel range in Availability if you can go that far.");
         }
         Eagerness newEagerness = response == ApplicationResponse.ACCEPTED ? (eagerness == null ? Eagerness.MEDIUM : eagerness) : null;

@@ -1326,3 +1326,161 @@ button.evGo { border:0 !important; background:linear-gradient(135deg,#ffe27a,#ff
 .reviewActions .joinBtn { flex:1 1 220px; }
 .linkBtn.inline { margin:0 !important; padding:0 !important; font-size:13px !important; text-decoration:underline; }
 @media (prefers-reduced-motion: reduce) { .checkList label.on .ckBox { animation:badgeIn .3s cubic-bezier(.2,1.6,.4,1) !important; } }
+
+/* v14 - entry/exit attendance, zone attendance page, anchor home readiness, outside claims, travel from anywhere */
+.inOut { font-size:11.5px; color:var(--muted); margin-right:6px; white-space:nowrap; }
+.miniDecide { display:flex; gap:6px; margin-top:4px; }
+.qCard.on { border-color:#f0d58a; box-shadow:0 14px 28px -18px rgba(178,122,0,.55); }
+.qCard .evDate { flex:none; }
+.homeEvents { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; }
+.homeEvents li { display:flex; align-items:center; gap:12px; padding:12px 14px; border-radius:16px; background:#fffdf8; border:1px solid #f0e7cf; }
+.homeEvents .grow { display:flex; flex-direction:column; gap:2px; min-width:0; } .homeEvents b { color:var(--ink); }
+.evDate.sm { width:48px; height:52px; border-radius:14px; } .evDate.sm b { font-size:20px; } .evDate.sm span { font-size:10px; }
+.heNums { display:flex; gap:10px; flex:none; } .heNums span { display:flex; flex-direction:column; align-items:center; font-size:11px; color:var(--muted); font-weight:700; }
+.heNums b { font-family:var(--serif); font-size:20px; color:var(--ink); }
+.trLink { height:50px; border:1.5px solid var(--line); border-radius:14px; padding:0 14px; background:#fff; color:var(--ink); font-size:14px; }
+.trLink:focus { outline:none; border-color:var(--gold); box-shadow:var(--ring); }
+.awayRow { display:flex; align-items:center; gap:14px; flex-wrap:wrap; padding:14px 16px; border-radius:16px; background:#f4f8ff; border:1px solid #d6e2f7; }
+.awayRow div { flex:1 1 260px; display:flex; flex-direction:column; gap:2px; } .awayRow b { color:var(--ink); } .awayRow span { font-size:13px; color:var(--muted); }
+.outsidePanel { display:flex; flex-direction:column; gap:14px; margin-top:22px; }
+.outsidePanel .avTitle > i { background:#e8f1ff; color:#1f4e9c; font-size:16px; }
+@media (max-width:640px) { .homeEvents li { flex-wrap:wrap; } .heNums { width:100%; justify-content:flex-start; padding-left:60px; } }
+
+/* =====================================================================
+   v15 - events as tickets, "who is going" board, auto-join switch, server waking notice
+   ===================================================================== */
+.tktSection { display:flex; flex-direction:column; gap:12px; }
+.tktHead { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:6px 0 0; font-family:var(--serif); font-weight:600; font-size:22px; color:var(--ink); }
+.tktHead small { font-family:inherit; font-size:13px; font-weight:500; }
+.tktList { display:flex; flex-direction:column; gap:12px; }
+.tkt { position:relative; display:flex; align-items:stretch; border-radius:24px; background:var(--card); border:1px solid var(--line); box-shadow:var(--shadow); cursor:pointer; overflow:hidden;
+  transition:transform .18s cubic-bezier(.2,.8,.2,1), box-shadow .18s, border-color .18s; animation:riseIn .35s both; }
+.tkt:hover { transform:translateY(-3px); border-color:#f0d58a; box-shadow:0 22px 40px -22px rgba(120,84,0,.55); }
+.tkt:focus-visible { outline:none; box-shadow:var(--ring), var(--shadow); }
+.tktStub { flex:none; width:92px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; padding:16px 0;
+  background:linear-gradient(160deg,#1c150a,#2f2512); color:#ffd45a; position:relative; }
+.tktStub::after { content:""; position:absolute; right:-1px; top:10px; bottom:10px; border-right:2px dashed rgba(255,255,255,.18); }
+.tktStub span { font-size:11px; font-weight:800; letter-spacing:.14em; text-transform:uppercase; color:rgba(255,255,255,.7); }
+.tktStub b { font-family:var(--serif); font-size:36px; font-weight:600; line-height:1; }
+.tkt.s-accepted .tktStub, .tkt.s-selected .tktStub { background:linear-gradient(160deg,#ffe27a,#f0a800); color:#1c150a; } .tkt.s-accepted .tktStub span, .tkt.s-selected .tktStub span { color:#5a4310; }
+.tktBody { flex:1; min-width:0; display:flex; flex-direction:column; gap:10px; padding:18px 20px; }
+.tktTop { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.tktTop h3 { margin:0; font-family:var(--serif); font-weight:600; font-size:21px; line-height:1.2; color:var(--ink); }
+.tktTop .evPill { flex:none; }
+.tktFacts { list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:6px 16px; }
+.tktFacts li { display:flex; align-items:center; gap:6px; font-size:14px; color:var(--text); }
+.tktFacts li i { font-style:normal; font-size:14px; }
+.tktFacts li.near { color:#1d6b38; font-weight:650; } .tktFacts li.far { color:#a1261d; font-weight:700; } .tktFacts li.auto { color:#8a5d00; font-weight:700; }
+.tktSeats { display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:13px; color:var(--muted); }
+.seatBar { flex:1 1 140px; max-width:240px; height:8px; border-radius:999px; background:#f1e9d2; overflow:hidden; }
+.seatBar i { display:block; height:100%; border-radius:999px; background:linear-gradient(90deg,#ffd45a,#e09a00); transition:width .5s; }
+.tktSeats b { color:var(--ink); } .tktDue { margin-left:auto; font-weight:700; color:var(--gold-deep); }
+.tktGo { flex:none; display:grid; place-items:center; width:44px; font-size:30px; color:var(--gold-deep); transition:transform .18s; }
+.tkt:hover .tktGo { transform:translateX(3px); }
+.tkt.isFar { opacity:.75; } .tkt.isFar:hover { opacity:1; }
+.evEmpty.small { padding:22px; }
+@media (max-width:640px) { .tktStub { width:72px; } .tktStub b { font-size:28px; } .tktBody { padding:14px; } .tktTop { flex-direction:column; } .tktTop h3 { font-size:18px; } .tktGo { display:none; } .tktDue { margin-left:0; } }
+
+.board { display:flex; flex-direction:column; gap:10px; }
+.boardMe { margin:0; padding:12px 16px; border-radius:14px; font-weight:700; font-size:14.5px; }
+.boardMe.o-seat { background:#e6f5ea; color:#1d6b38; } .boardMe.o-waiting { background:#fff6df; color:#8a5d00; } .boardMe.o-out { background:#f4f1ea; color:#5b5547; }
+.boardNote { margin:0; font-size:13px; }
+.boardGroup { border-radius:18px; border:1px solid var(--line); overflow:hidden; background:#fff; }
+.boardHead { padding:9px 14px; font-size:12.5px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; }
+.boardHead.b-seat { background:linear-gradient(90deg,#1c150a,#3a2d10); color:#ffd45a; } .boardHead.b-waiting { background:#fff3cf; color:#7a5a00; } .boardHead.b-out { background:#f4f1ea; color:#6b6455; }
+.boardList { list-style:none; margin:0; padding:0; }
+.boardList li { display:flex; align-items:center; gap:12px; padding:10px 14px; border-top:1px solid #f3ecdc; }
+.boardList li:first-child { border-top:0; }
+.boardList li.me { background:linear-gradient(90deg,#fff3cf,#fffaf0); box-shadow:inset 4px 0 0 #f0a800; }
+.boardList .grow { display:flex; flex-direction:column; min-width:0; } .boardList b { font-size:14.5px; color:var(--ink); } .boardList small { font-size:12px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.medal { flex:none; width:32px; height:32px; border-radius:50%; display:grid; place-items:center; font-weight:800; font-size:13px; background:#f1ead8; color:#5b5547; }
+.medal.m1 { background:linear-gradient(135deg,#ffe27a,#f0a800); color:#1c150a; box-shadow:0 0 0 3px #fff3c4; }
+.medal.m2 { background:linear-gradient(135deg,#f1f3f6,#b9c0ca); color:#2d333b; } .medal.m3 { background:linear-gradient(135deg,#f6d4b5,#c27b45); color:#3d2210; }
+.pts { flex:none; padding:4px 10px; border-radius:999px; background:#fff8e1; border:1px solid #f0d58a; font-size:12.5px; font-weight:800; color:#5a4310; }
+.eagerBars.mini { display:inline-flex; gap:2px; align-items:flex-end; } .eagerBars.mini i { width:4px; border-radius:2px; background:#e6dcc2; }
+.eagerBars.mini i:nth-child(1) { height:7px; } .eagerBars.mini i:nth-child(2) { height:11px; } .eagerBars.mini i:nth-child(3) { height:15px; } .eagerBars.mini i.lit { background:#f0a800; }
+
+.autoRow { display:flex; align-items:center; gap:16px; }
+.autoRow div { display:flex; flex-direction:column; gap:2px; } .autoRow b { color:var(--ink); font-size:15px; } .autoRow span { font-size:13.5px; color:var(--muted); }
+.switch { flex:none; margin:0 !important; width:62px; height:34px; padding:3px !important; border-radius:999px !important; border:0 !important; background:#ddd3bb !important; position:relative; transition:background .2s; }
+.switch span { display:block; width:28px; height:28px; border-radius:50%; background:#fff; box-shadow:0 2px 6px rgba(0,0,0,.25); transition:transform .25s cubic-bezier(.2,1.4,.4,1); }
+.switch.on { background:linear-gradient(135deg,#ffd45a,#e09a00) !important; } .switch.on span { transform:translateX(28px); }
+.switch:disabled { opacity:.5; cursor:not-allowed; }
+.rangeChips button.nolimit b { font-size:24px; }
+.qSub { font-size:12.5px; color:var(--gold-deep); font-weight:700; }
+
+body.serverWaking::after { content:"Waking up the server, the first load can take up to a minute..."; position:fixed; left:50%; bottom:20px; transform:translateX(-50%); z-index:3000;
+  padding:12px 20px; border-radius:999px; background:#1c150a; color:#ffd45a; font-size:14px; font-weight:700; box-shadow:0 16px 36px -12px rgba(0,0,0,.6); animation:riseIn .3s both; white-space:nowrap; }
+@media (prefers-reduced-motion: reduce) { .switch span { transition:none; } }
+
+/* =====================================================================
+   v16 - light, smooth animations (transform/opacity only) and the submissions list
+   ===================================================================== */
+/* contribution header: a gold runner walks Fill -> Anchor checks -> Counted */
+.ctFlow { position:relative; flex:none; width:330px; max-width:100%; display:grid; grid-template-columns:repeat(3,1fr); gap:4px; padding-top:34px; }
+.cfTrack { position:absolute; left:16%; right:16%; top:14px; height:3px; border-radius:3px; background:rgba(255,255,255,.18); }
+.cfRunner { position:absolute; top:-5px; left:0; width:13px; height:13px; border-radius:50%; background:#ffd45a; box-shadow:0 0 14px 4px rgba(255,212,90,.6);
+  animation:cfRun 6s cubic-bezier(.65,0,.35,1) infinite; will-change:transform; }
+@keyframes cfRun { 0%,8% { transform:translateX(0); } 40%,50% { transform:translateX(calc(110px - 6px)); } 84%,100% { transform:translateX(calc(220px - 12px)); } }
+.cfStep { display:flex; flex-direction:column; align-items:center; gap:6px; font-size:12px; font-weight:700; color:rgba(255,255,255,.65); text-align:center; }
+.cfStep i { width:38px; height:38px; border-radius:50%; display:grid; place-items:center; font-style:normal; font-size:16px; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.2); color:#fff;
+  margin-top:-38px; animation:cfLight 6s ease-in-out infinite; will-change:transform, opacity; }
+.cfStep.c2 i { animation-delay:2.4s; } .cfStep.c3 i { animation-delay:4.9s; }
+@keyframes cfLight { 0%,100% { transform:scale(1); background:rgba(255,255,255,.08); } 6% { transform:scale(1.18); background:#ffd45a; color:#1c150a; } 16% { transform:scale(1); background:rgba(255,212,90,.25); } }
+
+/* availability header: a little calendar whose days get ticked, one after another */
+.avAnim { flex:none; display:flex; align-items:center; gap:16px; }
+.avCal { position:relative; width:118px; padding:24px 10px 10px; display:grid; grid-template-columns:repeat(5,1fr); gap:5px; border-radius:16px; background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.18); }
+.avCal b { position:absolute; left:0; right:0; top:0; height:16px; border-radius:16px 16px 0 0; background:linear-gradient(90deg,#ffd45a,#e09a00); }
+.avCal span { aspect-ratio:1; border-radius:5px; background:rgba(255,255,255,.12); }
+.avCal span.t { position:relative; animation:dayTick 7s ease-in-out infinite; will-change:transform, opacity; }
+.avCal span.t::after { content:"\2713"; position:absolute; inset:0; display:grid; place-items:center; font-size:9px; font-weight:900; color:#1c150a; opacity:0; animation:dayTickMark 7s ease-in-out infinite; }
+.avCal .t1, .avCal .t1::after { animation-delay:.7s !important; } .avCal .t2, .avCal .t2::after { animation-delay:1.4s !important; } .avCal .t3, .avCal .t3::after { animation-delay:2.1s !important; }
+.avCal .t4, .avCal .t4::after { animation-delay:2.8s !important; } .avCal .t5, .avCal .t5::after { animation-delay:3.5s !important; }
+@keyframes dayTick { 0%,6% { transform:scale(1); background:rgba(255,255,255,.12); } 10% { transform:scale(1.35); background:#ffd45a; } 14%,78% { transform:scale(1); background:#ffd45a; } 90%,100% { background:rgba(255,255,255,.12); } }
+@keyframes dayTickMark { 0%,8% { opacity:0; } 12%,78% { opacity:1; } 90%,100% { opacity:0; } }
+.avCount { display:flex; flex-direction:column; align-items:center; } .avCount strong { font-family:var(--serif); font-size:40px; line-height:1; color:#ffd45a; } .avCount span { font-size:12px; color:rgba(255,255,255,.75); }
+
+/* student profile: a graduation cap with a swinging tassel and slow gold confetti */
+.pcBanner { position:relative; overflow:hidden; }
+.gradCap { position:absolute; right:34px; top:50%; width:150px; height:120px; margin-top:-60px; pointer-events:none; }
+.gradCap svg { position:absolute; left:15px; top:16px; filter:drop-shadow(0 10px 18px rgba(0,0,0,.45)); animation:capFloat 5s ease-in-out infinite; will-change:transform; }
+.capTassel { transform-origin:60px 32px; animation:tassel 2.6s ease-in-out infinite; will-change:transform; }
+@keyframes capFloat { 0%,100% { transform:translateY(0) rotate(-6deg); } 50% { transform:translateY(-8px) rotate(-3deg); } }
+@keyframes tassel { 0%,100% { transform:rotate(-7deg); } 50% { transform:rotate(9deg); } }
+.gc { position:absolute; top:-6px; width:6px; height:10px; border-radius:2px; background:#ffd45a; opacity:0; animation:gcFall 6s linear infinite; will-change:transform, opacity; }
+.gc.g0 { left:8px; animation-delay:0s; } .gc.g1 { left:28px; animation-delay:1.3s; background:#f0a800; } .gc.g2 { left:52px; animation-delay:2.6s; width:5px; } .gc.g3 { left:74px; animation-delay:.6s; background:#fff3c4; }
+.gc.g4 { left:96px; animation-delay:3.4s; } .gc.g5 { left:118px; animation-delay:1.9s; background:#f0a800; } .gc.g6 { left:138px; animation-delay:4.3s; } .gc.g7 { left:40px; animation-delay:4.9s; background:#fff3c4; }
+.gc.g8 { left:108px; animation-delay:5.4s; width:5px; }
+@keyframes gcFall { 0% { transform:translate3d(0,0,0) rotate(0); opacity:0; } 10% { opacity:.9; } 85% { opacity:.9; } 100% { transform:translate3d(-14px,130px,0) rotate(320deg); opacity:0; } }
+@media (max-width:760px) { .gradCap { right:6px; transform:scale(.7); transform-origin:right center; opacity:.85; } .ctFlow { width:100%; } .avAnim { width:100%; justify-content:flex-start; } }
+
+/* your submissions: grouped, nothing to remove, returned ones can be fixed */
+.subsPanel { max-width:820px; margin:20px auto 0; width:100%; display:flex; flex-direction:column; gap:14px; }
+.subGroup { border-radius:22px; background:var(--card); border:1px solid var(--line); box-shadow:var(--shadow); overflow:hidden; }
+.subGroupHead { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:14px 18px; border-bottom:1px solid #f0e7cf; }
+.subGroupHead b { font-size:15.5px; color:var(--ink); } .subGroupHead small { flex-basis:100%; font-size:13px; color:var(--muted); }
+.g-rejected .subGroupHead { background:linear-gradient(90deg,#fff1ef,#fffdf8); } .g-rejected .subGroupHead b { color:#a1261d; }
+.g-verified .subGroupHead { background:linear-gradient(90deg,#eaf7ef,#fffdf8); } .g-verified .subGroupHead b { color:#1d6b38; }
+.g-pending .subGroupHead { background:linear-gradient(90deg,#fff6df,#fffdf8); }
+.subItems { list-style:none; margin:0; padding:6px 10px 10px; display:flex; flex-direction:column; gap:6px; }
+.subItem { display:flex; align-items:flex-start; gap:12px; padding:12px; border-radius:16px; transition:background .15s; }
+.subItem:hover { background:#fffaf0; }
+.subItem .cIcon { flex:none; width:40px; height:40px; border-radius:13px; display:grid; place-items:center; background:#fff3cf; color:#8a5d00; }
+.subItem .grow { display:flex; flex-direction:column; gap:3px; min-width:0; } .subItem b { color:var(--ink); font-size:14.5px; }
+.subReason { margin-top:4px; padding:8px 12px; border-radius:12px; background:#fff1ef; color:#a1261d; font-size:13px; font-weight:650; }
+.fixCard { margin-top:8px; }
+.fixCard select, .fixCard textarea { border:1px solid var(--line); border-radius:12px; padding:0 14px; background:#fff; color:var(--ink); font-size:15px; height:46px; }
+.fixCard textarea { height:auto; padding:10px 14px; }
+
+/* these decorations stay on even with "reduce motion": they are slow, small and never move the page */
+@media (prefers-reduced-motion: reduce) {
+  .cfRunner { animation:cfRun 6s cubic-bezier(.65,0,.35,1) infinite !important; } .cfStep i { animation:cfLight 6s ease-in-out infinite !important; }
+  .cfStep.c2 i { animation-delay:2.4s !important; } .cfStep.c3 i { animation-delay:4.9s !important; }
+  .avCal span.t { animation:dayTick 7s ease-in-out infinite !important; } .avCal span.t::after { animation:dayTickMark 7s ease-in-out infinite !important; }
+  .gradCap svg { animation:capFloat 5s ease-in-out infinite !important; } .capTassel { animation:tassel 2.6s ease-in-out infinite !important; } .gc { animation:gcFall 6s linear infinite !important; }
+  .gc.g1 { animation-delay:1.3s !important; } .gc.g2 { animation-delay:2.6s !important; } .gc.g3 { animation-delay:.6s !important; } .gc.g4 { animation-delay:3.4s !important; }
+  .gc.g5 { animation-delay:1.9s !important; } .gc.g6 { animation-delay:4.3s !important; } .gc.g7 { animation-delay:4.9s !important; } .gc.g8 { animation-delay:5.4s !important; }
+}
+.avPanel > .trField, .avPanel > label.trField { flex:none; }   /* a field directly in a panel must not stretch it */
+.qActions .evPill { white-space:nowrap; }

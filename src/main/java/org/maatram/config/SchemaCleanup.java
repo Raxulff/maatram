@@ -24,6 +24,12 @@ public class SchemaCleanup implements ApplicationRunner {
         for (String sql : new String[]{"ALTER TABLE availability DROP COLUMN IF EXISTS weekly", "DROP TABLE IF EXISTS availability_busy"}) {
             try { jdbc.execute(sql); } catch (Exception e) { log.warn("Schema cleanup '{}' failed: {}", sql, e.getMessage()); }
         }
+        // contribution types grew (OUTSIDE): older databases only allow the original values
+        for (String sql : new String[]{
+                "ALTER TABLE contributions ALTER COLUMN kind SET DATA TYPE VARCHAR(20)",          // H2 stored it as a fixed ENUM
+                "ALTER TABLE contributions DROP CONSTRAINT IF EXISTS contributions_kind_check"}) {  // PostgreSQL kept a CHECK list
+            try { jdbc.execute(sql); } catch (Exception e) { log.debug("Schema cleanup '{}' skipped: {}", sql, e.getMessage()); }
+        }
         // older contributions only had a date: give them their year so everything is year-wise
         try { jdbc.update("UPDATE contributions SET work_year = EXTRACT(YEAR FROM date) WHERE work_year IS NULL AND date IS NOT NULL"); }
         catch (Exception e) { log.warn("Could not fill contribution years: {}", e.getMessage()); }

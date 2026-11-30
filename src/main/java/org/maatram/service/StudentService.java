@@ -142,54 +142,60 @@ public class StudentService {
             case PALM_SEED -> "Palm seed plantation"; case SCHOOL_VISIT -> "School visit"; default -> "Other volunteering"; };
     }
 
-    /** The whole contribution wizard in one go: every card is checked first, then all are saved (nothing half-saved). */
+    /** Checks one wizard card and puts its details on the contribution. */
+    private void fill(Contribution c, WorkEntry e, java.util.List<Integer> years, java.time.LocalDate today, String where) {
+        if (e.category() == null || e.category() == ContributionCategory.SPOC) throw bad(where + "choose what kind of work this was");
+        boolean needsYear = e.category() != ContributionCategory.OTHER;
+        if (needsYear && e.year() == null) throw bad(where + "choose the year");
+        if (e.year() != null && !years.contains(e.year())) throw bad(where + "choose one of your college years");
+        String place = clean(e.place()), link = clean(e.proofUrl());
+        c.setCategory(e.category()); c.setKind(ContributionKind.PREVIOUS); c.setYear(e.year());
+        c.setPlace(null); c.setCount(null); c.setPeriod(null); c.setDescription(null);
+        java.time.LocalDate date = e.year() == null ? today : java.time.LocalDate.of(e.year(), 12, 31);
+        c.setDate(date.isAfter(today) ? today : date);
+        switch (e.category()) {
+            case PHYSICAL_VERIFICATION -> {                 // one card per year: a year has many places, so only the count matters
+                if (e.count() == null) throw bad(where + "enter how many verifications");
+                c.setCount(e.count()); c.setTitle("Physical verification: " + e.count() + " verification" + (e.count() == 1 ? "" : "s") + " in " + e.year());
+            }
+            case TELE_VERIFICATION -> {
+                if (e.count() == null) throw bad(where + "enter how many calls");
+                c.setCount(e.count()); c.setPeriod(clean(e.period()));
+                c.setTitle("Tele-verification: " + e.count() + " call" + (e.count() == 1 ? "" : "s") + " in " + e.year());
+                link = null;                                                   // tele-verification has no proof
+            }
+            case PALM_SEED -> {
+                if (place == null) throw bad(where + "enter the place");
+                c.setPlace(place); c.setCount(e.count());
+                c.setTitle("Palm seed plantation at " + place + (e.count() == null ? "" : " (" + e.count() + " seeds)"));
+            }
+            case SCHOOL_VISIT -> {
+                if (place == null) throw bad(where + "enter the school name");
+                c.setPlace(place); c.setTitle("School visit: " + place);
+            }
+            default -> {
+                String title = clean(e.title());
+                if (title == null) throw bad(where + "give it a title");
+                c.setTitle(title); c.setDescription(clean(e.description()));
+            }
+        }
+        if (link != null) { try { checkLink(link); } catch (ResponseStatusException x) { throw bad(where + "the link must start with https://"); } }
+        c.setProofUrl(link);
+    }
+
+    /** The first-time contribution wizard: sent once, every card checked first, then all saved together. */
     @Transactional
     public java.util.List<Contribution> createBatch(User user, BatchRequest r) {
+        if (contributions.findByStudent(user).stream().anyMatch(c -> c.getKind() == ContributionKind.PREVIOUS))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "You already sent your previous contributions. If your anchor returns one, fix it and send it again.");
         java.util.List<Integer> years = collegeYears(user);
         java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
         java.util.List<Contribution> ready = new java.util.ArrayList<>();
         int n = 0;
         for (WorkEntry e : r.entries()) {
             n++;
-            String where = label(e.category()) + ", card " + n + ": ";
-            if (e.category() == ContributionCategory.SPOC) throw bad(where + "SPOC roles are added by the office");
-            boolean needsYear = e.category() != ContributionCategory.OTHER;
-            if (needsYear && e.year() == null) throw bad(where + "choose the year");
-            if (e.year() != null && !years.contains(e.year())) throw bad(where + "choose one of your college years");
-            String place = clean(e.place()), link = clean(e.proofUrl());
-            Contribution c = new Contribution();
-            c.setStudent(user); c.setCategory(e.category()); c.setKind(ContributionKind.PREVIOUS); c.setYear(e.year());
-            java.time.LocalDate date = e.year() == null ? today : java.time.LocalDate.of(e.year(), 12, 31);
-            c.setDate(date.isAfter(today) ? today : date);
-            switch (e.category()) {
-                case PHYSICAL_VERIFICATION -> {
-                    if (place == null) throw bad(where + "enter the place");
-                    if (e.count() == null) throw bad(where + "enter how many verifications");
-                    c.setPlace(place); c.setCount(e.count()); c.setTitle("Physical verification at " + place);
-                }
-                case TELE_VERIFICATION -> {
-                    if (e.count() == null) throw bad(where + "enter how many calls");
-                    c.setCount(e.count()); c.setPeriod(clean(e.period()));
-                    c.setTitle("Tele-verification: " + e.count() + " call" + (e.count() == 1 ? "" : "s"));
-                    link = null;                                                   // tele-verification has no proof
-                }
-                case PALM_SEED -> {
-                    if (place == null) throw bad(where + "enter the place");
-                    c.setPlace(place); c.setCount(e.count());
-                    c.setTitle("Palm seed plantation at " + place + (e.count() == null ? "" : " (" + e.count() + " seeds)"));
-                }
-                case SCHOOL_VISIT -> {
-                    if (place == null) throw bad(where + "enter the school name");
-                    c.setPlace(place); c.setTitle("School visit: " + place);
-                }
-                default -> {
-                    String title = clean(e.title());
-                    if (title == null) throw bad(where + "give it a title");
-                    c.setTitle(title); c.setDescription(clean(e.description()));
-                }
-            }
-            if (link != null) { try { checkLink(link); } catch (ResponseStatusException x) { throw bad(where + "the link must start with https://"); } }
-            c.setProofUrl(link);
+            Contribution c = new Contribution(); c.setStudent(user);
+            fill(c, e, years, today, label(e.category() == null ? ContributionCategory.OTHER : e.category()) + ", card " + n + ": ");
             ready.add(c);
         }
         java.util.List<Contribution> out = contributions.saveAll(ready);
@@ -202,8 +208,42 @@ public class StudentService {
         return out;
     }
 
+    /** A previous contribution the anchor returned (rejected): the student fixes it and sends it again. */
+    @Transactional
+    public Contribution resubmit(User user, Long id, WorkEntry e) {
+        Contribution c = contributions.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Contribution not found"));
+        if (!c.getStudent().getId().equals(user.getId())) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Not your contribution");
+        if (c.getStatus() != ContributionStatus.REJECTED || c.getKind() != ContributionKind.PREVIOUS)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Only a returned contribution can be sent again");
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
+        fill(c, new WorkEntry(c.getCategory(), e.year(), e.place(), e.count(), e.period(), e.title(), e.description(), e.proofUrl()), collegeYears(user), today, "");
+        c.setStatus(ContributionStatus.PENDING); c.setRejectReason(null); c.setVerifiedBy(null); c.setVerifiedAt(null); c.setVerificationComment(null);
+        Contribution saved = contributions.save(c);
+        profiles.findByUser(user).ifPresent(p -> notifier.anchorsOfCollege(p.getCollege(), "CONTRIBUTION_SUBMITTED", p.getName() + " fixed and sent again: " + saved.getTitle() + "."));
+        return saved;
+    }
+
+    @Transactional
+    public Contribution createOutside(User user, OutsideRequest r) {
+        StudentProfile p = profiles.findByUser(user).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Profile not found"));
+        if (p.getStatus() != ProfileStatus.VERIFIED) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Outside volunteering can be claimed once you are verified");
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
+        if (r.date().isAfter(today)) throw bad("The date cannot be in the future");
+        if (r.date().isBefore(today.minusYears(8))) throw bad("That date is too long ago");
+        checkLink(r.proofUrl());
+        Contribution c = new Contribution();
+        c.setStudent(user); c.setKind(ContributionKind.OUTSIDE); c.setCategory(ContributionCategory.OTHER);
+        c.setPlace(r.organisation().trim()); c.setTitle(r.title().trim()); c.setDescription(clean(r.description()));
+        c.setDate(r.date()); c.setYear(r.date().getYear()); c.setProofUrl(clean(r.proofUrl()));
+        Contribution saved = contributions.save(c);
+        notifier.zoneInchargesOfCollege(p.getCollege(), "CONTRIBUTION_WAITING", p.getName() + " from " + p.getCollege() + " claimed outside volunteering: " + saved.getTitle() + ".");
+        return saved;
+    }
+
     public Contribution createContribution(User user, ContributionRequest request) {
         ContributionKind kind=request.kind()==null ? ContributionKind.PREVIOUS : request.kind();
+        if (kind==ContributionKind.PREVIOUS && contributions.findByStudent(user).stream().anyMatch(x -> x.getKind()==ContributionKind.PREVIOUS))
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"You already sent your previous contributions");
         if (request.date().isAfter(java.time.LocalDate.now().plusDays(1)))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"The date cannot be in the future");
         StudentProfile editing=profiles.findByUser(user).orElse(null);   // a student can add as many contributions as they have done

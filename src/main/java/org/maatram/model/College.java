@@ -14,4 +14,6 @@ public class College {
     public Long getId() { return id; }
     public String getName() { return name; } public void setName(String v) { name = v; }
     public String getZone() { return zone; } public void setZone(String v) { zone = v; }
+    @PostPersist @PostUpdate @PostRemove
+    void changed() { org.maatram.service.CollegeIndex.changed(); }
 }

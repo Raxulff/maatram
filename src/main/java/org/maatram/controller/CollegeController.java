@@ -19,6 +19,7 @@ public class CollegeController {
     private final AuditLogRepository audit;
     public CollegeController(CollegeRepository colleges, UserRepository users, AuditLogRepository audit) { this.colleges = colleges; this.users = users; this.audit = audit; }
 
+    @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.CollegeIndex collegeIndex;
     static String norm(String v) { return org.maatram.service.Names.key(v); }
 
     @GetMapping("/api/colleges")
@@ -40,6 +41,7 @@ public class CollegeController {
         if (name.length() > 200 || zone.length() > 100) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Name or zone is too long");
         for (College c : colleges.findAll()) if (norm(c.getName()).equals(norm(name))) throw new ResponseStatusException(HttpStatus.CONFLICT, "This college is already in the list");
         College c = colleges.save(new College(name, zone));
+        if (collegeIndex != null) collegeIndex.refresh();
         audit.save(new AuditLog(users.findByEmail(auth.getName()).orElseThrow().getId(), "ADD_COLLEGE", "COLLEGE", c.getId(), null, zone, name));
         return Map.of("id", c.getId(), "name", c.getName(), "zone", c.getZone());
     }

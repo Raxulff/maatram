@@ -95,26 +95,43 @@ class AvailabilityTest {
         int thisYear = LocalDate.now(AvailabilityService.IST).getYear();
         mvc.perform(as(get("/api/student/contributions/years"), s)).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0]").value(2024)).andExpect(jsonPath("$.length()").value(thisYear - 2024 + 1));
+        // a fresh student checks the refusals first: one bad card refuses the whole submission, nothing is half-saved
+        User fresh = user(Role.STUDENT, ProfileStatus.PENDING);
+        var fp = profiles.findByUser(fresh).orElseThrow(); fp.setBatchStart(2024); fp.setBatchEnd(2028); profiles.save(fp);
+        batch(fresh, "{\"category\":\"SCHOOL_VISIT\",\"year\":2024,\"place\":\"A\"},{\"category\":\"PHYSICAL_VERIFICATION\",\"year\":2024}")
+                .andExpect(status().isBadRequest()).andExpect(status().reason(org.hamcrest.Matchers.containsString("card 2")));
+        batch(fresh, "{\"category\":\"TELE_VERIFICATION\",\"year\":2019,\"count\":4}").andExpect(status().isBadRequest());
+        batch(fresh, "{\"category\":\"PALM_SEED\",\"year\":2024,\"place\":\"X\",\"proofUrl\":\"javascript:alert(1)\"}").andExpect(status().isBadRequest());
+        batch(fresh, "{\"category\":\"SPOC\",\"year\":2024}").andExpect(status().isBadRequest());
+        mvc.perform(as(get("/api/student/contributions"), fresh)).andExpect(jsonPath("$.length()").value(0));
+
         String all = String.join(",",
-                "{\"category\":\"PHYSICAL_VERIFICATION\",\"year\":2024,\"place\":\"Tambaram\",\"count\":5,\"proofUrl\":\"https://drive.google.com/x\"}",
-                "{\"category\":\"PHYSICAL_VERIFICATION\",\"year\":2025,\"place\":\"Avadi\",\"count\":3}",
+                "{\"category\":\"PHYSICAL_VERIFICATION\",\"year\":2024,\"count\":5,\"proofUrl\":\"https://drive.google.com/x\"}",
+                "{\"category\":\"PHYSICAL_VERIFICATION\",\"year\":2025,\"count\":3}",
                 "{\"category\":\"TELE_VERIFICATION\",\"year\":2025,\"count\":40,\"period\":\"June to August\",\"proofUrl\":\"https://x.y\"}",
                 "{\"category\":\"PALM_SEED\",\"year\":2024,\"place\":\"Adyar\",\"count\":120}",
                 "{\"category\":\"SCHOOL_VISIT\",\"year\":2025,\"place\":\"Govt High School, Avadi\",\"proofUrl\":\"https://drive.google.com/s\"}",
                 "{\"category\":\"OTHER\",\"title\":\"Blood camp\",\"description\":\"Helped register donors\"}");
         batch(s, all).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(6))
-                .andExpect(jsonPath("$[0].title").value("Physical verification at Tambaram")).andExpect(jsonPath("$[0].year").value(2024))
+                .andExpect(jsonPath("$[0].title").value("Physical verification: 5 verifications in 2024")).andExpect(jsonPath("$[0].year").value(2024))
+                .andExpect(jsonPath("$[0].place").doesNotExist())
                 .andExpect(jsonPath("$[2].proofUrl").doesNotExist())                      // tele-verification never keeps a proof
                 .andExpect(jsonPath("$[3].title").value("Palm seed plantation at Adyar (120 seeds)"))
                 .andExpect(jsonPath("$[4].title").value("School visit: Govt High School, Avadi"))
                 .andExpect(jsonPath("$[5].kind").value("PREVIOUS")).andExpect(jsonPath("$[0].hours").doesNotExist());
-        // one bad card refuses the whole submission, and nothing is half-saved
-        batch(s, "{\"category\":\"SCHOOL_VISIT\",\"year\":2024,\"place\":\"A\"},{\"category\":\"PHYSICAL_VERIFICATION\",\"year\":2024,\"place\":\"B\"}")
-                .andExpect(status().isBadRequest()).andExpect(status().reason(org.hamcrest.Matchers.containsString("card 2")));
-        batch(s, "{\"category\":\"TELE_VERIFICATION\",\"year\":2019,\"count\":4}").andExpect(status().isBadRequest());
-        batch(s, "{\"category\":\"PALM_SEED\",\"year\":2024,\"place\":\"X\",\"proofUrl\":\"javascript:alert(1)\"}").andExpect(status().isBadRequest());
-        batch(s, "{\"category\":\"SPOC\",\"year\":2024}").andExpect(status().isBadRequest());
         mvc.perform(as(get("/api/student/contributions"), s)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(6));
+        // sent once: no second submission, and nothing can be removed
+        batch(s, "{\"category\":\"OTHER\",\"title\":\"More\"}").andExpect(status().isConflict());
+        String list = mvc.perform(as(get("/api/student/contributions"), s)).andReturn().getResponse().getContentAsString();
+        long schoolId = Long.parseLong(list.replaceAll("(?s).*\"id\":(\\d+),\"student\".*?\"title\":\"School visit: Govt High School, Avadi\".*", "$1"));
+        mvc.perform(as(delete("/api/student/contributions/" + schoolId), s)).andExpect(status().isForbidden());
+        // the anchor (here the office) returns one; the student fixes it and sends it again
+        User mod = user(Role.MODERATOR, null);
+        mvc.perform(as(put("/api/student/contributions/" + schoolId + "/resubmit").contentType(MediaType.APPLICATION_JSON).content("{\"year\":2025,\"place\":\"GHS Avadi\"}"), s)).andExpect(status().isConflict());
+        mvc.perform(as(post("/api/office/contributions/" + schoolId + "/reject").contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Please give the full school name\"}"), mod)).andExpect(status().isOk());
+        mvc.perform(as(put("/api/student/contributions/" + schoolId + "/resubmit").contentType(MediaType.APPLICATION_JSON).content("{\"year\":2025,\"place\":\"Government Higher Secondary School, Avadi\",\"proofUrl\":\"https://drive.google.com/s\"}"), s))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING")).andExpect(jsonPath("$.rejectReason").doesNotExist())
+                .andExpect(jsonPath("$.title").value("School visit: Government Higher Secondary School, Avadi"));
     }
 
     @Test
@@ -145,6 +162,77 @@ class AvailabilityTest {
         mvc.perform(as(get("/api/office/availability/check").param("start", start.toString()).param("lat", "11.02").param("lng", "76.95"), mod))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.tooFar").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
         for (Event e : java.util.List.of(near, far)) { e = events.findById(e.getId()).orElseThrow(); e.setStatus(EventStatus.DRAFT); events.save(e); }   // hide from other tests
+    }
+
+    @Test
+    void anchorVerifiesTheProfileAndItsPreviousWorkTogether() throws Exception {
+        User s = user(Role.STUDENT, ProfileStatus.PENDING);
+        var p = profiles.findByUser(s).orElseThrow(); p.setCollege("Anchor Test College"); profiles.save(p);
+        User anchor = new User(UUID.randomUUID() + "@t.local"); anchor.setRole(Role.ANCHOR); anchor.setCollege("anchor test college"); anchor = users.save(anchor);
+        batch(s, "{\"category\":\"SCHOOL_VISIT\",\"year\":" + LocalDate.now(AvailabilityService.IST).getYear() + ",\"place\":\"GHS\"}").andExpect(status().isOk());
+        mvc.perform(as(post("/api/moderator/profiles/" + p.getId() + "/verify").param("acceptContributions", "true"), anchor)).andExpect(status().isOk());
+        mvc.perform(as(get("/api/student/contributions"), s)).andExpect(jsonPath("$[0].status").value("VERIFIED"));
+        // now verified: outside volunteering can be claimed, and is checked by the zone in-charge
+        mvc.perform(as(post("/api/student/contributions/outside").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"organisation\":\"NSS\",\"title\":\"Village camp\",\"date\":\"" + LocalDate.now().minusDays(3) + "\",\"proofUrl\":\"https://drive.google.com/x\"}"), s))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.kind").value("OUTSIDE")).andExpect(jsonPath("$.place").value("NSS")).andExpect(jsonPath("$.status").value("PENDING"));
+        mvc.perform(as(post("/api/student/contributions/outside").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"organisation\":\"NSS\",\"title\":\"Future\",\"date\":\"" + LocalDate.now().plusDays(3) + "\"}"), s)).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void distanceIsFromTheNearestOfHomeCollegeOrWhereYouAreNow() throws Exception {
+        User s = user(Role.STUDENT, ProfileStatus.VERIFIED);
+        var p = profiles.findByUser(s).orElseThrow(); p.setCollege("Kumaraguru College of Technology"); profiles.save(p);   // a Coimbatore college
+        LocalDate day = LocalDate.now(AvailabilityService.IST).plusDays(9);
+        Event chennai = event("Chennai drive", day); chennai.setVenueLat(13.0128); chennai.setVenueLng(80.26); events.save(chennai);
+        Event cbe = event("Coimbatore drive", day); cbe.setVenueLat(11.02); cbe.setVenueLng(76.95); events.save(cbe);
+        // home in Velachery, 15 km range: Chennai is near home, Coimbatore is near college
+        mvc.perform(as(put("/api/student/travel").contentType(MediaType.APPLICATION_JSON).content("{\"area\":\"Velachery\",\"lat\":12.9815,\"lng\":80.218,\"km\":15}"), s)).andExpect(status().isOk());
+        String list = mvc.perform(as(get("/api/student/events"), s)).andReturn().getResponse().getContentAsString();
+        assertTrue(list.matches("(?s).*\"title\":\"Chennai drive\".*?\"distanceFrom\":\"home\".*"), list);
+        assertTrue(list.matches("(?s).*\"title\":\"Coimbatore drive\".*?\"distanceFrom\":\"college\".*"), list);
+        // travelling: share where you are now (Madurai) and an event there becomes reachable
+        Event madurai = event("Madurai drive", day); madurai.setVenueLat(9.93); madurai.setVenueLng(78.12); events.save(madurai);
+        mvc.perform(as(post("/api/student/events/" + madurai.getId() + "/respond").contentType(MediaType.APPLICATION_JSON).content("{\"response\":\"ACCEPTED\"}"), s)).andExpect(status().isConflict());
+        mvc.perform(as(put("/api/student/travel").contentType(MediaType.APPLICATION_JSON).content("{\"lat\":9.925,\"lng\":78.119,\"spot\":\"now\"}"), s))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.nowLat").value(9.925)).andExpect(jsonPath("$.homeArea").value("Velachery"));
+        mvc.perform(as(post("/api/student/events/" + madurai.getId() + "/respond").contentType(MediaType.APPLICATION_JSON).content("{\"response\":\"ACCEPTED\"}"), s)).andExpect(status().isOk());
+        for (Event e : java.util.List.of(chennai, cbe, madurai)) { e = events.findById(e.getId()).orElseThrow(); e.setStatus(EventStatus.DRAFT); events.save(e); }
+    }
+
+    @Autowired ContributionRepository contributionRepo;
+
+    @Test
+    void autoJoinNoLimitAndFairBoard() throws Exception {
+        LocalDate day = LocalDate.now(AvailabilityService.IST).plusDays(8);
+        User busyBee = user(Role.STUDENT, ProfileStatus.VERIFIED), newbie = user(Role.STUDENT, ProfileStatus.VERIFIED);
+        // busyBee already did a lot (2 x 10 + 15 = 35 points); newbie did nothing
+        for (ContributionCategory cat : new ContributionCategory[]{ContributionCategory.PHYSICAL_VERIFICATION, ContributionCategory.SCHOOL_VISIT, ContributionCategory.OTHER}) {
+            Contribution c = new Contribution(); c.setStudent(busyBee); c.setTitle("x"); c.setDate(LocalDate.now()); c.setCategory(cat); c.setStatus(ContributionStatus.VERIFIED); contributionRepo.save(c);
+        }
+        // no-limit travel range and automatic joining
+        for (User u : java.util.List.of(busyBee, newbie)) {
+            mvc.perform(as(put("/api/student/travel").contentType(MediaType.APPLICATION_JSON).content("{\"km\":0}"), u)).andExpect(status().isOk()).andExpect(jsonPath("$.travelKm").value(0));
+            mvc.perform(as(put("/api/student/availability").contentType(MediaType.APPLICATION_JSON).content(datesBody(day)), u)).andExpect(status().isOk());
+        }
+        mvc.perform(as(put("/api/student/auto").contentType(MediaType.APPLICATION_JSON).content("{\"on\":true,\"eagerness\":\"HIGH\"}"), busyBee)).andExpect(status().isOk()).andExpect(jsonPath("$.autoJoin").value(true));
+        mvc.perform(as(put("/api/student/auto").contentType(MediaType.APPLICATION_JSON).content("{\"on\":true,\"eagerness\":\"LOW\"}"), newbie)).andExpect(status().isOk());
+        // a far-away event, one seat and no buffer: both are joined automatically when it is published
+        User mod = user(Role.MODERATOR, null);
+        Instant start = day.atTime(9, 0).atZone(AvailabilityService.IST).toInstant();
+        String body = "{\"title\":\"Auto drive\",\"venue\":\"Far away\",\"startAt\":\"" + start + "\",\"endAt\":\"" + start.plus(Duration.ofHours(3))
+                + "\",\"applyDeadline\":\"" + Instant.now().plus(Duration.ofDays(2)) + "\",\"capacity\":1,\"buffer\":0,\"venueLat\":8.18,\"venueLng\":77.41}";
+        String res = mvc.perform(as(post("/api/office/events").contentType(MediaType.APPLICATION_JSON).content(body), mod)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        long id = Long.parseLong(res.replaceAll(".*\"id\":(\\d+).*", "$1"));
+        mvc.perform(as(post("/api/office/events/" + id + "/publish"), mod)).andExpect(status().isOk());
+        String mine = mvc.perform(as(get("/api/student/events"), newbie)).andReturn().getResponse().getContentAsString();
+        assertTrue(mine.matches("(?s).*\"title\":\"Auto drive\".*?\"myResponse\":\"ACCEPTED\".*?\"autoJoined\":true.*"), mine);
+        // the board: the newbie gets the seat although less eager, the busy volunteer waits; only name and college are shown
+        mvc.perform(as(get("/api/student/events/" + id + "/board"), newbie)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].me").value(true)).andExpect(jsonPath("$[0].outcome").value("SEAT")).andExpect(jsonPath("$[0].points").value(0))
+                .andExpect(jsonPath("$[1].points").value(35)).andExpect(jsonPath("$[1].outcome").value("OUT")).andExpect(jsonPath("$[1].email").doesNotExist());
+        Event e = events.findById(id).orElseThrow(); e.setStatus(EventStatus.DRAFT); events.save(e);
     }
 
     private Event event(String title, LocalDate day) {

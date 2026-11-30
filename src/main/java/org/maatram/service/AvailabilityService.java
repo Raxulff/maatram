@@ -48,15 +48,36 @@ public class AvailabilityService {
         return inIndia(lat, lng) ? new double[]{lat, lng} : null;
     }
     /** How far an event is from a student's home, and their travel range. Null when either position is unknown. */
-    public record Reach(double distanceKm, int travelKm) { public boolean tooFar() { return distanceKm > travelKm; } }
-    public static Reach reach(Availability a, Event e) {
-        if (a == null || !a.hasHome() || e.getVenueLat() == null || e.getVenueLng() == null) return null;
-        double d = km(a.getHomeLat(), a.getHomeLng(), e.getVenueLat(), e.getVenueLng());
-        return new Reach(Math.round(d * 10) / 10.0, a.getTravelKm());
+    /** Distance to the event from the student's nearest place (home, college or where they are now) and their travel range. */
+    public record Reach(double distanceKm, int travelKm, String from) { public boolean tooFar() { return travelKm > 0 && distanceKm > travelKm; } }
+    /** Nearest of the student's places to a point: [km, which place]; null when no place is known. */
+    static Object[] nearest(Availability a, double[] college, double lat, double lng) {
+        Object[] best = null;
+        if (a != null && a.hasHome()) best = pick(best, km(a.getHomeLat(), a.getHomeLng(), lat, lng), "home");
+        if (college != null) best = pick(best, km(college[0], college[1], lat, lng), "college");
+        if (a != null && a.nowFresh()) best = pick(best, km(a.getNowLat(), a.getNowLng(), lat, lng), "where you are now");
+        return best;
     }
-    public Reach reach(User student, Event e) { return reach(repo.findByUser(student).orElse(null), e); }
-    private static boolean within(Availability a, Double lat, Double lng) {
-        return lat == null || lng == null || a == null || !a.hasHome() || km(a.getHomeLat(), a.getHomeLng(), lat, lng) <= a.getTravelKm();
+    private static Object[] pick(Object[] best, double d, String from) { return best == null || d < (double) best[0] ? new Object[]{d, from} : best; }
+    public static Reach reach(Availability a, double[] college, Event e) {
+        if (a == null || a.getTravelKm() == null || e.getVenueLat() == null || e.getVenueLng() == null) return null;
+        Object[] n = nearest(a, college, e.getVenueLat(), e.getVenueLng());
+        if (n == null) return null;
+        return new Reach(Math.round((double) n[0] * 10) / 10.0, a.getTravelKm(), (String) n[1]);
+    }
+    public Reach reach(User student, Event e) {
+        double[] college = profiles.findByUser(student).map(p -> CollegePlaces.of(p.getCollege())).orElse(null);
+        return reach(repo.findByUser(student).orElse(null), college, e);
+    }
+    private static boolean within(Availability a, double[] college, Double lat, Double lng) {
+        if (lat == null || lng == null || a == null || a.getTravelKm() == null || a.anywhere()) return true;
+        Object[] n = nearest(a, college, lat, lng);
+        return n == null || (double) n[0] <= a.getTravelKm();
+    }
+    private Map<Long, double[]> collegeOfVerified() {
+        Map<Long, double[]> m = new HashMap<>();
+        for (StudentProfile p : profiles.findByStatus(ProfileStatus.VERIFIED)) m.put(p.getUser().getId(), CollegePlaces.of(p.getCollege()));
+        return m;
     }
 
     /** The calendar days (India time) an event from start to end touches; at most a week. */
@@ -93,19 +114,42 @@ public class AvailabilityService {
         m.put("homeLat", a == null ? null : a.getHomeLat());
         m.put("homeLng", a == null ? null : a.getHomeLng());
         m.put("travelKm", a == null ? null : a.getTravelKm());
+        boolean now = a != null && a.nowFresh();
+        m.put("nowLat", now ? a.getNowLat() : null); m.put("nowLng", now ? a.getNowLng() : null);
+        m.put("nowUntil", now ? a.getNowAt().plus(java.time.Duration.ofDays(3)) : null);
+        m.put("autoJoin", a != null && Boolean.TRUE.equals(a.getAutoJoin()));
+        m.put("autoEagerness", a == null || a.getAutoEagerness() == null ? "MEDIUM" : a.getAutoEagerness().name());
         return m;
     }
-    public record TravelRequest(String area, Double lat, Double lng, Integer km) {}
+    /** spot = "home" (default) or "now" (where the student is at the moment, used for 3 days). */
+    public record TravelRequest(String area, Double lat, Double lng, Integer km, String spot) {}
     @Transactional
     public Map<String, Object> saveTravel(User student, TravelRequest r) {
-        if (r == null || r.lat() == null || r.lng() == null || !inIndia(r.lat(), r.lng()))
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose where you live.");
-        if (r.km() == null || r.km() < 1 || r.km() > 300) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose how far you can travel (1 to 300 km).");
-        String area = r.area() == null || r.area().isBlank() ? "My location" : r.area().trim();
+        if (r == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose how far you can travel.");
         Availability a = repo.findByUser(student).orElseGet(() -> { Availability x = new Availability(); x.setUser(student); return x; });
-        a.setHomeArea(area.length() > 120 ? area.substring(0, 120) : area);
-        a.setHomeLat(Math.round(r.lat() * 1e4) / 1e4); a.setHomeLng(Math.round(r.lng() * 1e4) / 1e4);   // about 10 m: enough, and no more precise than needed
-        a.setTravelKm(r.km());
+        boolean now = "now".equalsIgnoreCase(r.spot());
+        if (r.lat() != null || r.lng() != null || now) {
+            if (r.lat() == null || r.lng() == null || !inIndia(r.lat(), r.lng())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "That place is not in India.");
+            double lat = Math.round(r.lat() * 1e4) / 1e4, lng = Math.round(r.lng() * 1e4) / 1e4;   // about 10 m: enough, and no more precise than needed
+            if (now) { a.setNowLat(lat); a.setNowLng(lng); a.setNowAt(Instant.now()); }
+            else {
+                String area = r.area() == null || r.area().isBlank() ? "My place" : r.area().trim();
+                a.setHomeArea(area.length() > 120 ? area.substring(0, 120) : area); a.setHomeLat(lat); a.setHomeLng(lng);
+            }
+        }
+        Integer km = r.km() != null ? r.km() : a.getTravelKm();
+        if (km == null || km < 0 || km > 300) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose how far you can travel, or no limit.");
+        a.setTravelKm(km);
+        return view(repo.save(a));
+    }
+    public record AutoRequest(Boolean on, Eagerness eagerness) {}
+    @Transactional
+    public Map<String, Object> saveAuto(User student, AutoRequest r) {
+        Availability a = repo.findByUser(student).orElseGet(() -> { Availability x = new Availability(); x.setUser(student); return x; });
+        boolean on = r != null && Boolean.TRUE.equals(r.on());
+        if (on && a.getTravelKm() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Set your travel range first.");
+        a.setAutoJoin(on);
+        if (r != null && r.eagerness() != null) a.setAutoEagerness(r.eagerness());
         return view(repo.save(a));
     }
     public Map<String, Object> mine(User student) { return view(repo.findByUser(student).orElse(null)); }
@@ -148,10 +192,11 @@ public class AvailabilityService {
         if (start == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose when the event starts.");
         Set<LocalDate> days = days(start, end);
         Map<Long, Availability> all = byUser();
+        Map<Long, double[]> college = collegeOfVerified();
         int free = 0, notFree = 0, unknown = 0, tooFar = 0;
         List<User> pool = pool(zones);
         for (User u : pool) switch (fit(all.get(u.getId()), days)) {
-            case "FREE" -> { if (within(all.get(u.getId()), lat, lng)) free++; else tooFar++; }
+            case "FREE" -> { if (within(all.get(u.getId()), college.get(u.getId()), lat, lng)) free++; else tooFar++; }
             case "NOT_FREE" -> notFree++;
             default -> unknown++;
         }
@@ -165,13 +210,14 @@ public class AvailabilityService {
         LocalDate today = today();
         Map<Long, Availability> all = byUser();
         List<Availability> shared = new ArrayList<>();
+        Map<Long, double[]> college = collegeOfVerified();
         List<User> pool = pool(zones);
         for (User u : pool) { Availability a = all.get(u.getId()); if (a != null && a.hasUpcoming(today)) shared.add(a); }
         List<Map<String, Object>> out = new ArrayList<>();
         int best = 0;
         for (int i = 0; i < Availability.DAYS; i++) {
             LocalDate d = today.plusDays(i);
-            int free = 0; for (Availability a : shared) if (a.freeOn(d) && within(a, lat, lng)) free++;
+            int free = 0; for (Availability a : shared) if (a.freeOn(d) && within(a, college.get(a.getUser().getId()), lat, lng)) free++;
             best = Math.max(best, free);
             out.add(Map.of("date", d.toString(), "free", free));
         }
