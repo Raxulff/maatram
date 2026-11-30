@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { createPortal } from "react-dom";
 import { BrowserRouter, Routes, Route, Navigate, useNavigate } from "react-router-dom";
 import QRCode from "qrcode";
 import "@fontsource-variable/plus-jakarta-sans";
@@ -407,8 +408,52 @@ const EAGER = [["LOW", "Low", "I can come if needed"], ["MEDIUM", "Medium", "I'd
 const STATUS_TEXT = { DRAFT: "Draft", PUBLISHED: "Open for applications", APPLICATIONS_CLOSED: "Applications closed", ALLOCATED: "Seats allocated", ONGOING: "Happening now", COMPLETED: "Completed" };
 
 /* ---------- shared building blocks ---------- */
-function PageHead({ kicker, title, sub, children }) {
-  return <header className="pageHead">
+/** Each tab has its own address (#/events, #/events/12), so links, Back and refresh all work. */
+function useHashTab(defaultTab, allowed) {
+  const read = () => { const h = decodeURIComponent(window.location.hash.replace(/^#\/?/, "")); const [t, ...rest] = h.split("/");
+    return { tab: allowed.includes(t) ? t : defaultTab, sub: rest.join("/") || null }; };
+  const [st, setSt] = useState(read);
+  useEffect(() => { const on = () => { setSt(read()); window.scrollTo({ top: 0, behavior: "smooth" }); }; window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); }, []);
+  const go = (tab, sub) => { const h = "#/" + tab + (sub ? "/" + sub : ""); if (window.location.hash !== h) window.location.hash = h; else setSt(read()); };
+  return [st.tab, st.sub, go];
+}
+
+let tickSink = null;
+/** A big animated tick after something was done (accepted, submitted, verified...). */
+const showTick = text => tickSink && tickSink(text);
+function TickHost() {
+  const [t, setT] = useState(null);
+  useEffect(() => { tickSink = text => setT({ text, k: Date.now() }); return () => { tickSink = null; }; }, []);
+  useEffect(() => { if (!t) return; const h = setTimeout(() => setT(null), 1500); return () => clearTimeout(h); }, [t]);
+  if (!t) return null;
+  return createPortal(<div className="tickHost" key={t.k} role="status" aria-live="polite">
+    <div className="tickCard"><svg viewBox="0 0 80 80" className="tickSvgBig" aria-hidden="true"><circle cx="40" cy="40" r="34"/><path d="M24 41l11 11 22-24"/></svg>
+      {Array.from({ length: 10 }).map((_, i) => <i key={i} className="tickRay" style={{ "--a": `${i * 36}deg` }}/>)}
+      <b>{t.text}</b></div></div>, document.body);
+}
+
+const HERO_ART = {
+  ticket: <g className="artInner"><rect x="14" y="22" width="92" height="50" rx="10" fill="#ffd45a"/><path d="M14 47a7 7 0 0 0 0-0" /><circle cx="14" cy="47" r="8" fill="#1c150a"/><circle cx="106" cy="47" r="8" fill="#1c150a"/>
+    <path d="M70 26v42" stroke="#1c150a" strokeWidth="2" strokeDasharray="4 4"/><path d="M26 38h34M26 48h26M26 58h20" stroke="#1c150a" strokeWidth="4" strokeLinecap="round"/><path d="M80 40l4 8 9 1-7 6 2 9-8-5-8 5 2-9-7-6 9-1z" fill="#1c150a"/></g>,
+  shield: <g className="artInner"><path d="M60 10l38 14v24c0 22-16 36-38 44-22-8-38-22-38-44V24z" fill="#ffd45a"/><path d="M60 18l30 11v19c0 17-12 29-30 36z" fill="#f0a800"/>
+    <path d="M43 50l12 12 24-26" stroke="#1c150a" strokeWidth="7" fill="none" strokeLinecap="round" strokeLinejoin="round"/></g>,
+  qr: <g className="artInner"><rect x="22" y="12" width="76" height="76" rx="12" fill="#fff7dc"/>
+    {[[30, 20], [70, 20], [30, 60]].map(([x, y]) => <g key={x + "" + y}><rect x={x} y={y} width="20" height="20" rx="4" fill="#1c150a"/><rect x={x + 6} y={y + 6} width="8" height="8" fill="#ffd45a"/></g>)}
+    {[[60, 40], [70, 50], [80, 62], [62, 72], [76, 76], [52, 60]].map(([x, y]) => <rect key={x + "" + y} x={x} y={y} width="7" height="7" fill="#1c150a"/>)}<rect className="qrScan" x="22" y="14" width="76" height="4" rx="2" fill="#f0a800"/></g>,
+  people: <g className="artInner"><circle cx="40" cy="38" r="13" fill="#ffd45a"/><path d="M18 80c2-16 12-24 22-24s20 8 22 24z" fill="#ffd45a"/><circle cx="80" cy="34" r="15" fill="#f0a800"/><path d="M56 80c2-18 13-27 24-27s22 9 24 27z" fill="#f0a800"/></g>,
+};
+function HeroArt({ kind }) {
+  return <div className={`heroArt ha-${kind}`} aria-hidden="true">
+    <span className="capGlow"/>
+    <svg viewBox="0 0 120 96" width="120" height="96">{HERO_ART[kind]}</svg>
+    {Array.from({ length: 7 }).map((_, i) => <i key={i} className={`gc g${i}`}/>)}
+    {Array.from({ length: 5 }).map((_, i) => <b key={i} className={`spark k${i}`}/>)}
+  </div>;
+}
+
+function PageHead({ kicker, title, sub, children, art }) {
+  return <header className={`pageHead ${art ? "hasArt" : ""}`}>
+    {art && <HeroArt kind={art}/>}
     <div className="phText"><p className="phKicker">{kicker}</p><h2>{title}</h2>{sub && <p className="phSub">{sub}</p>}</div>
     {children && <div className="phSide">{children}</div>}
   </header>;
@@ -439,7 +484,7 @@ function HomeReadiness({ h, isAnchor }) {
   const [msg, setMsg] = useState(""); const [busy, setBusy] = useState(false);
   async function remind() {
     setBusy(true); setMsg("");
-    try { const r = await api("/api/office/remind-availability", { method: "POST" }); setMsg(r.sent ? `Reminder sent to ${r.sent} student${r.sent === 1 ? "" : "s"}.` : "Everyone is ready. No reminder needed."); }
+    try { const r = await api("/api/office/remind-availability", { method: "POST" }); if (r.sent) showTick(`Reminder sent to ${r.sent}`); setMsg(r.sent ? `Reminder sent to ${r.sent} student${r.sent === 1 ? "" : "s"}.` : "Everyone is ready. No reminder needed."); }
     catch (e) { setMsg(e.message); } finally { setBusy(false); }
   }
   const evs = h.upcomingEvents || [];
@@ -471,7 +516,7 @@ function OfficeHome({ me, goTo }) {
   const isAnchor = me.role === "ANCHOR";
   if (!h) return <section className="panel"><Skeleton rows={4}/></section>;
   return <>
-    <PageHead kicker={isAnchor ? "Anchor" : "Zone in-charge"} title={isAnchor ? me.college : h.zone || me.zone}
+    <PageHead art="shield" kicker={isAnchor ? "Anchor" : "Zone in-charge"} title={isAnchor ? me.college : h.zone || me.zone}
       sub={isAnchor ? `${h.zone || "No zone yet"} · you verify the students of this college` : `${(h.colleges || []).length} colleges · you accept the contributions of this zone`}>
       <span className="roleSeal">{isAnchor ? "Anchor" : "Zone in-charge"}</span>
     </PageHead>
@@ -540,6 +585,7 @@ function ReviewQueue({ me }) {
       await api(kind === "profile" ? `/api/moderator/profiles/${item.id}/${action}` : `/api/office/contributions/${item.id}/${action}`, { method: "POST", body: JSON.stringify({ reason }) });
       setNotice(action === "verify" ? `${kind === "profile" ? item.name : item.studentName || "Contribution"}: ${kind === "profile" ? "verified" : "accepted"}.` : "Rejected. The student can see the reason.");
       kind === "profile" ? setProfiles(profiles.filter(p => p.id !== item.id)) : setContributions(contributions.filter(c => c.id !== item.id));
+      showTick(action === "verify" ? "Accepted" : "Returned to the student");
     } catch (err) { setNotice(err.message); } finally { setBusyId(null); }
   }
   const match = (...vals) => !q.trim() || vals.join(" ").toLowerCase().includes(q.trim().toLowerCase());
@@ -547,7 +593,7 @@ function ReviewQueue({ me }) {
   const cColleges = [...new Set((contributions || []).map(c => c.college).filter(Boolean))].sort();
   const cList = (contributions || []).filter(c => (!college || c.college === college) && match(c.studentName, c.title, c.college));
   return <>
-    <PageHead kicker="Verification" title={isZone ? "Contributions to review" : "Students to verify"}
+    <PageHead art="shield" kicker="Verification" title={isZone ? "Contributions to review" : "Students to verify"}
       sub={isZone ? `${me.zone} · accept real volunteering, reject with a reason` : `${me.college} · only students of your college appear here`}>
       <div className="phCount"><b>{isZone ? (contributions || []).length : (profiles || []).length}</b><span>waiting</span></div>
     </PageHead>
@@ -612,7 +658,7 @@ function StudentDirectory({ me }) {
     .sort((a, b) => a.name.localeCompare(b.name));
   const count = k => all.filter(r => k === "ALL" || r.status === k).length;
   return <>
-    <PageHead kicker="Students" title="Your students" sub={`${scope} · ${all.length} student${all.length === 1 ? "" : "s"} · tap a student to see their profile and contributions`}/>
+    <PageHead art="people" kicker="Students" title="Your students" sub={`${scope} · ${all.length} student${all.length === 1 ? "" : "s"} · tap a student to see their profile and contributions`}/>
     <Notice text={notice} onClose={() => setNotice("")}/>
     <section className="panel">
       <div className="bigSearch"><span aria-hidden="true">&#8981;</span><input placeholder="Search by name, college, branch, degree or batch..." value={q} onChange={e => setQ(e.target.value)}/>{q && <button type="button" className="toastClose" aria-label="Clear" onClick={() => setQ("")}>&#10005;</button>}</div>
@@ -674,12 +720,12 @@ function StudentProfileSheet({ id, me, onClose, onChanged, review = false, onDec
     let reason = "";
     if (action === "reject") { reason = await askText(`Why are you rejecting ${d.name}? They will see this reason and can fix their details.`, { title: "Reject student", placeholder: "Reason (required)", confirmText: "Reject", danger: true }); if (!reason) return; }
     setDeciding(true);
-    try { await api(`/api/moderator/profiles/${id}/${action}${action === "verify" ? "?acceptContributions=true" : ""}`, { method: "POST", body: JSON.stringify({ reason }) }); onDecided ? onDecided(action, d.name) : onClose(); }
+    try { await api(`/api/moderator/profiles/${id}/${action}${action === "verify" ? "?acceptContributions=true" : ""}`, { method: "POST", body: JSON.stringify({ reason }) }); showTick(action === "verify" ? `${d.name.split(" ")[0]} verified` : "Returned with your reason"); onDecided ? onDecided(action, d.name) : onClose(); }
     catch (e) { setMsg(e.message); } finally { setDeciding(false); }
   }
   const years = d ? [...new Set(d.contributions.map(c => c.year || (c.date ? Number(String(c.date).slice(0, 4)) : 0)))].sort((a, b) => b - a) : [];
   const accepted = d ? d.contributions.filter(c => c.status === "VERIFIED").length : 0;
-  return <div className="sheetBack" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
+  return createPortal(<div className="sheetBack" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
     <div className="sheet" role="dialog" aria-modal="true" aria-label="Student profile">
       {!d ? <div className="sheetBody">{err ? <p className="formError">{err}</p> : <Skeleton rows={6}/>}<button type="button" className="btn" onClick={onClose}>Close</button></div> : <>
         <header className="sheetHead">
@@ -752,7 +798,7 @@ function StudentProfileSheet({ id, me, onClose, onChanged, review = false, onDec
         </div>
       </>}
     </div>
-  </div>;
+  </div>, document.body);
 }
 
 /* ---------- reports ---------- */
@@ -867,7 +913,7 @@ function TravelRange({ data, onSaved }) {
   const [area, setArea] = useState(data.homeArea && !placeBy(data.homeArea) ? "" : (data.homeArea || ""));
   const [pos, setPos] = useState(data.homeLat != null ? { lat: data.homeLat, lng: data.homeLng, label: data.homeArea } : null);
   const [km, setKm] = useState(data.travelKm ?? 20);
-  const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false); const [locating, setLocating] = useState(false);
+  const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false); const [locating, setLocating] = useState(false); const [savedAt, setSavedAt] = useState(0);
   const pickArea = name => { setArea(name); const p = placeBy(name); if (p) setPos({ lat: p[1], lng: p[2], label: p[0] }); setMsg(null); };
   const [link, setLink] = useState("");
   function locate(then) {
@@ -887,19 +933,25 @@ function TravelRange({ data, onSaved }) {
   function hereNow() {
     locate(async (lat, lng) => {
       try { const r = await api("/api/student/travel", { method: "PUT", body: JSON.stringify({ lat, lng, km, spot: "now" }) }); onSaved(r);
-        setMsg({ ok: true, text: "Saved. For the next 3 days, events near where you are now count as within reach too." }); }
+        setSavedAt(Date.now()); showTick("Location shared for 3 days"); }
       catch (e) { setMsg({ ok: false, text: e.message }); }
     });
   }
   async function save() {
     setBusy(true); setMsg(null);
-    try { const r = await api("/api/student/travel", { method: "PUT", body: JSON.stringify(pos ? { area: pos.label, lat: pos.lat, lng: pos.lng, km } : { km }) }); onSaved(r);
-      setMsg({ ok: true, text: (km === 0 ? "Saved. No limit: every event counts as within reach." : `Saved. Events within ${km} km of your ${r.homeArea ? "home or " : ""}college${r.nowUntil ? " or where you are now" : ""} are within reach.`) + (r.autoJoinedNow ? ` You were joined to ${r.autoJoinedNow} event${r.autoJoinedNow === 1 ? "" : "s"} automatically.` : "") }); }
+    try { const r = await api("/api/student/travel", { method: "PUT", body: JSON.stringify(pos ? { area: pos.label, lat: pos.lat, lng: pos.lng, km } : { km }) }); onSaved(r); setSavedAt(Date.now());
+      if (r.autoJoinedNow) showTick(`Joined ${r.autoJoinedNow} event${r.autoJoinedNow === 1 ? "" : "s"} for you`); }
     catch (e) { setMsg({ ok: false, text: e.message }); } finally { setBusy(false); }
   }
   const changed = data.travelKm == null || km !== data.travelKm || (pos && (pos.lat !== data.homeLat || pos.lng !== data.homeLng));
+  const first = useRef(true);
+  useEffect(() => {                                   // saves by itself a moment after any change
+    if (first.current) { first.current = false; return; }
+    if (!changed) return; const t = setTimeout(save, 450); return () => clearTimeout(t);
+  }, [km, pos]);
   return <section className="panel avPanel travelPanel">
-    <div className="avTitle"><i>1</i><div><h3>Travel range</h3><span>How far you can go for an event, from your home, your college or wherever you are. Events farther than this are marked "Too far for you".</span></div></div>
+    <div className="avTitle"><i>1</i><div><h3>Travel range</h3><span>How far you can go for an event, from your home, your college or wherever you are. Saved by itself as you choose.</span></div>
+      <span className={`autoSaved ${busy ? "busy" : savedAt ? "done" : ""}`} key={savedAt}>{busy ? "Saving..." : savedAt ? "\u2713 Saved" : ""}</span></div>
     <div className="trRow">
       <label className="trField">Where is your home?
         <select value={area} onChange={e => pickArea(e.target.value)}>
@@ -918,7 +970,7 @@ function TravelRange({ data, onSaved }) {
     <div className="awayRow"><div><b>Away from home?</b><span>At a hostel, on a trip or at a relative's place: share where you are now and nearby events count too, for 3 days.</span></div>
       <button type="button" className="softBtn" disabled={locating || data.travelKm == null} title={data.travelKm != null ? "" : "Save your travel range first"} onClick={hereNow}>{"\u{1F4CD} I am here now"}</button></div>
     {msg && <p className={`joinMsg ${msg.ok ? "ok" : "bad"}`} role="status">{msg.text}</p>}
-    <div className="trActions"><button type="button" className="joinBtn sm" disabled={busy || !changed} onClick={save}>{busy ? "Saving..." : "Save travel range"}</button></div>
+
   </section>;
 }
 
@@ -940,6 +992,8 @@ function StudentAvailability() {
   const [saved, setSaved] = useState(null); const [picked, setPicked] = useState(() => new Set());
   const [msg, setMsg] = useState(null); const [saving, setSaving] = useState(false); const [dirty, setDirty] = useState(false);
   useEffect(() => { api("/api/student/availability").then(d => { setSaved(d); setPicked(new Set(d.dates)); }).catch(e => setMsg({ ok: false, text: e.message })); }, []);
+  const [justSaved, setJustSaved] = useState(0); const saveRef = useRef(null);
+  useEffect(() => { if (!dirty) return; const t = setTimeout(() => saveRef.current && saveRef.current(), 650); return () => clearTimeout(t); }, [picked, dirty]);
   if (!saved) return msg ? <Notice text={msg.text} onClose={() => setMsg(null)}/> : <Skeleton/>;
   const days = dayList(saved.from, saved.days);
   const change = next => { setPicked(next); setDirty(true); setMsg(null); };
@@ -947,10 +1001,11 @@ function StudentAvailability() {
   const addWhere = fn => change(new Set([...picked, ...days.filter(fn)]));
   async function save() {
     setSaving(true); setMsg(null);
-    try { const r = await api("/api/student/availability", { method: "PUT", body: JSON.stringify({ dates: [...picked].sort() }) }); setSaved(r); setPicked(new Set(r.dates)); setDirty(false);
-      setMsg({ ok: true, text: (r.dates.length ? `Saved. Maatram knows you are free on ${r.dates.length} day${r.dates.length === 1 ? "" : "s"}.` : "Saved. No days ticked.") + (r.autoJoinedNow ? ` You were joined to ${r.autoJoinedNow} event${r.autoJoinedNow === 1 ? "" : "s"} automatically.` : "") }); }
+    try { const r = await api("/api/student/availability", { method: "PUT", body: JSON.stringify({ dates: [...picked].sort() }) }); setSaved(s0 => ({ ...s0, ...r })); setDirty(false); setJustSaved(Date.now());
+      if (r.autoJoinedNow) showTick(`Joined ${r.autoJoinedNow} event${r.autoJoinedNow === 1 ? "" : "s"} for you`); }
     catch (e) { setMsg({ ok: false, text: e.message }); } finally { setSaving(false); }
   }
+  saveRef.current = save;
   const lead = dowIndex(days[0]);
   return <section className="evPage">
     <header className="evHero">
@@ -964,7 +1019,8 @@ function StudentAvailability() {
     </header>
     <TravelRange data={saved} onSaved={r => setSaved(r)}/>
     <section className="panel avPanel">
-      <div className="avTitle"><i>2</i><div><h3>Free days</h3><span>Tick the days you can volunteer.</span></div></div>
+      <div className="avTitle"><i>2</i><div><h3>Free days</h3><span>Tick the days you can volunteer. Every tap is saved by itself.</span></div>
+        <span className={`autoSaved ${saving || dirty ? "busy" : justSaved ? "done" : ""}`} key={justSaved}>{saving || dirty ? "Saving..." : justSaved ? "\u2713 Saved" : ""}</span></div>
       <div className="avQuick">
         <button type="button" className="softBtn" onClick={() => addWhere(d => dowIndex(d) >= 5)}>+ All weekends</button>
         <button type="button" className="softBtn" onClick={() => addWhere(d => dowIndex(d) < 5)}>+ All weekdays</button>
@@ -985,10 +1041,6 @@ function StudentAvailability() {
     </section>
     <AutoJoinPanel data={saved} onSaved={r => setSaved(s0 => ({ ...s0, ...r }))}/>
     {msg && <p className={`joinMsg ${msg.ok ? "ok" : "bad"}`} role="status">{msg.text}</p>}
-    <div className="avSave">
-      <span>{dirty ? `${picked.size} day${picked.size === 1 ? "" : "s"} ticked · not saved yet` : saved.updatedAt ? `Last saved ${new Date(saved.updatedAt).toLocaleDateString([], { day: "numeric", month: "short" })}.` : "Not saved yet."}</span>
-      <button type="button" className="joinBtn" disabled={saving || !dirty} onClick={save}>{saving ? "Saving..." : "Save my days"}</button>
-    </div>
   </section>;
 }
 
@@ -998,7 +1050,8 @@ function AutoJoinPanel({ data, onSaved }) {
   async function save(next, e = eag) {
     setBusy(true); setMsg(null);
     try { const r = await api("/api/student/auto", { method: "PUT", body: JSON.stringify({ on: next, eagerness: e }) }); onSaved(r);
-      setMsg({ ok: true, text: !next ? "Automatic joining is off. You choose every event yourself." : r.autoJoinedNow ? `On. You were joined to ${r.autoJoinedNow} open event${r.autoJoinedNow === 1 ? "" : "s"} that fit${r.autoJoinedNow === 1 ? "s" : ""}.` : "On. New events on your free days within your range will join you automatically." }); }
+      showTick(!next ? "Automatic joining off" : r.autoJoinedNow ? `Joined ${r.autoJoinedNow} event${r.autoJoinedNow === 1 ? "" : "s"} for you` : "Automatic joining on");
+      setMsg({ ok: true, text: !next ? "You choose every event yourself." : "New events on your free days within your range will join you automatically." }); }
     catch (err) { setMsg({ ok: false, text: err.message }); } finally { setBusy(false); }
   }
   return <section className="panel avPanel autoPanel">
@@ -1093,8 +1146,8 @@ function evState(ev) {
   return [(ev.myStatus || "info").toLowerCase(), m[ev.myStatus] || STATUS_TEXT[ev.status] || ev.status];
 }
 
-function StudentEvents({ spocFor = [], onSetAvailability }) {
-  const [events, setEvents] = useState(null); const [notice, setNotice] = useState(""); const [openId, setOpenId] = useState(null);
+function StudentEvents({ spocFor = [], onSetAvailability, openId = null, onOpen, onBack }) {
+  const [events, setEvents] = useState(null); const [notice, setNotice] = useState("");
   async function load() { try { setEvents(await api("/api/student/events")); } catch (err) { setNotice(err.message); setEvents([]); } }
   useEffect(() => { load(); }, []);
   async function respond(id, response, eagerness) {
@@ -1109,13 +1162,15 @@ function StudentEvents({ spocFor = [], onSetAvailability }) {
   const open = all.filter(e => e.status === "PUBLISHED" && e.myResponse !== "ACCEPTED" && !isFar(e));
   const far = all.filter(e => e.status === "PUBLISHED" && e.myResponse !== "ACCEPTED" && isFar(e)).sort((a, b) => a.distanceKm - b.distanceKm);
   const past = all.filter(e => !going.includes(e) && !open.includes(e) && !far.includes(e));
-  const current = events && events.find(e => e.id === openId);
-  const card = (ev, i) => <EventTicket key={ev.id} i={i} ev={ev} spoc={spocFor.includes(ev.title) && ev.myStatus === "SELECTED"} onOpen={() => setOpenId(ev.id)}/>;
+  const current = events && openId && events.find(e => String(e.id) === String(openId));
+  const card = (ev, i) => <EventTicket key={ev.id} i={i} ev={ev} spoc={spocFor.includes(ev.title) && ev.myStatus === "SELECTED"} onOpen={() => onOpen(ev.id)}/>;
   const section = (title, list, hint) => list.length > 0 && <section className="tktSection">
     <h3 className="tktHead">{title} <span className="countPill">{list.length}</span>{hint && <small className="muted">{hint}</small>}</h3>
     <div className="tktList">{list.map(card)}</div></section>;
+  if (current) return <EventSheet key={current.id} ev={current} spoc={spocFor.includes(current.title) && current.myStatus === "SELECTED"} onClose={onBack} respond={respond} onSetAvailability={onSetAvailability}/>;
   return <section className="evPage">
-    <header className="evHero">
+    <header className="evHero hasArt">
+      <HeroArt kind="ticket"/>
       <div><p className="evKicker">Opportunities</p><h2>Events for you</h2>
         <p>Open an event to see the details, who is going and your place in the queue.</p></div>
       <div className="evCount"><strong><CountUp value={open.length}/></strong><span>open near you</span></div>
@@ -1129,7 +1184,6 @@ function StudentEvents({ spocFor = [], onSetAvailability }) {
       {section("Too far for you", far, "beyond your travel range")}
       {section("Earlier", past)}
     </>}
-    {current && <EventSheet key={current.id} ev={current} spoc={spocFor.includes(current.title) && current.myStatus === "SELECTED"} onClose={() => setOpenId(null)} respond={respond} onSetAvailability={onSetAvailability ? () => { setOpenId(null); onSetAvailability(); } : null}/>}
   </section>;
 }
 
@@ -1187,10 +1241,10 @@ function EventSheet({ ev, spoc, onClose, respond, onSetAvailability }) {
   const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
-    const prev = document.body.style.overflow; document.body.style.overflow = "hidden";
+    window.scrollTo({ top: 0, behavior: "smooth" });
     const onKey = e => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey); if (ref.current) ref.current.focus();
-    return () => { document.body.style.overflow = prev; window.removeEventListener("keydown", onKey); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
   }, []);
   const open = ev.status === "PUBLISHED";
   const accepted = ev.myResponse === "ACCEPTED", declined = ev.myResponse === "DECLINED";
@@ -1201,6 +1255,7 @@ function EventSheet({ ev, spoc, onClose, respond, onSetAvailability }) {
     setBusy(true); setMsg(null);
     const r = await respond(ev.id, response, eagerness);
     setBusy(false); setMsg(r.ok ? { ok: true, text: okText } : { ok: false, text: r.msg });
+    if (r.ok) showTick(okText.split(". ")[0].replace(/!$/, "!"));
   }
   async function accept() {
     if (!pick) { setMsg({ ok: false, text: "First choose how eager you are." }); return; }
@@ -1215,10 +1270,10 @@ function EventSheet({ ev, spoc, onClose, respond, onSetAvailability }) {
   const editNote = !answered ? "After you accept, you can change your answer 2 times. After that you can only decline."
     : locked ? (declined ? "You declined this event. Your answer is final." : "You have used both changes. You can still decline.")
     : `You can change your answer ${left} more time${left === 1 ? "" : "s"}. After that you can only decline.`;
-  return <div className="sheetBack" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
-    <div className="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabIndex={-1} ref={ref}>
+  return <section className="eventPage">
+    <button type="button" className="backLink" onClick={onClose}>&larr; All events</button>
+    <div className="sheet pageSheet" aria-labelledby="sheetTitle" tabIndex={-1} ref={ref}>
       <header className="sheetHead">
-        <button type="button" className="sheetX" onClick={onClose} aria-label="Close">&#10005;</button>
         <div className="sheetDate"><b>{dayOf(ev.startAt)}</b><span>{monOf(ev.startAt)}</span></div>
         <div className="sheetTitle">
           <span className={`evPill ${cls}`}>{label}</span>
@@ -1274,7 +1329,7 @@ function EventSheet({ ev, spoc, onClose, respond, onSetAvailability }) {
         {msg && !open && <p className={`joinMsg ${msg.ok ? "ok" : "bad"}`} role="status">{msg.text}</p>}
       </div>
     </div>
-  </div>;
+  </section>;
 }
 
 const emptyEvent={title:"",description:"",venue:"",locationLink:"",startAt:"",endAt:"",applyDeadline:"",capacity:10,buffer:2,whatsappLink:"",venueLat:"",venueLng:"",venueArea:""};
@@ -1285,7 +1340,7 @@ function ZoneAttendance({ me }) {
   useEffect(() => { load(); }, []);
   const ev = list && list.find(e => e.id === openId);
   return <>
-    <PageHead kicker="Attendance" title="Events in your zone" sub={`${me.zone} · scan each student's QR at entry and at exit. Only students with both get the event counted.`}/>
+    <PageHead art="qr" kicker="Attendance" title="Events in your zone" sub={`${me.zone} · scan each student's QR at entry and at exit. Only students with both get the event counted.`}/>
     <Notice text={notice} onClose={() => setNotice("")}/>
     <section className="panel">
       {list === null ? <Skeleton/> : list.length === 0 ? <div className="allDone soft"><span>&#128197;</span><b>No events to run right now</b><p>Events of your zone appear here once seats are allocated.</p></div> :
@@ -1314,7 +1369,7 @@ function AttendancePanel({ ev, onChanged, onClose, say }) {
     if (ev.status === "COMPLETED") { reason = await askText(`Why change ${who(r)} to ${status.toLowerCase()}?`, { title: "Correct attendance", placeholder: "Reason (required)", confirmText: "Save" }); if (!reason) return; }
     if (await call("attendance/manual", { email: r.email, status, reason })) say(`${who(r)} marked ${status.toLowerCase()}.`);
   }
-  async function scanCode(c) { const r = c && c.trim() && await call("attendance/scan", { token: c.trim() }); if (r) { say(r.step === "OUT" ? `Exit recorded: ${r.name || r.studentEmail}. This event now counts for them.` : `Entry recorded: ${r.name || r.studentEmail}. Scan their QR again when they leave.`); setCode(""); } }
+  async function scanCode(c) { const r = c && c.trim() && await call("attendance/scan", { token: c.trim() }); if (r) { showTick(r.step === "OUT" ? `Exit: ${r.name || "recorded"}` : `Entry: ${r.name || "recorded"}`); say(r.step === "OUT" ? `Exit recorded: ${r.name || r.studentEmail}. This event now counts for them.` : `Entry recorded: ${r.name || r.studentEmail}. Scan their QR again when they leave.`); setCode(""); } }
   async function markExit(r) {
     let reason = "";
     if (ev.status === "COMPLETED") { reason = await askText(`Why are you marking ${who(r)}'s exit now?`, { title: "Mark exit", placeholder: "Reason (required)", confirmText: "Mark exit" }); if (!reason) return; }
@@ -1657,6 +1712,7 @@ function ContributionWizard({ draftKey, onSubmitted, onCancel }) {
   const [years, setYears] = useState(null); const [step, setStep] = useState(0);
   const [cards, setCards] = useState(() => { try { return JSON.parse(localStorage.getItem(draftKey)) || {}; } catch { return {}; } });
   const [savedAt, setSavedAt] = useState(null); const [err, setErr] = useState(""); const [confirm, setConfirm] = useState(false); const [busy, setBusy] = useState(false);
+  useEffect(() => { try { localStorage.setItem(draftKey, JSON.stringify(cards)); setSavedAt(new Date()); } catch {} }, [cards]);   // the draft saves itself
   const top = useRef(null);
   useEffect(() => { api("/api/student/contributions/years").then(setYears).catch(e => setErr(e.message)); }, []);
   useEffect(() => { if (top.current) top.current.scrollIntoView({ behavior: "smooth", block: "start" }); }, [step]);
@@ -1695,7 +1751,7 @@ function ContributionWizard({ draftKey, onSubmitted, onCancel }) {
       category: st.k, year: c.year ? Number(c.year) : null, place: c.place?.trim() || null, count: String(c.count ?? "").trim() ? Number(c.count) : null,
       period: c.period?.trim() || null, title: c.title?.trim() || null, description: c.description?.trim() || null, proofUrl: c.proofUrl?.trim() || null })));
     setBusy(true); setErr("");
-    try { await api("/api/student/contributions/batch", { method: "POST", body: JSON.stringify({ entries }) }); localStorage.removeItem(draftKey); onSubmitted(); }
+    try { await api("/api/student/contributions/batch", { method: "POST", body: JSON.stringify({ entries }) }); localStorage.removeItem(draftKey); showTick("Submitted to your anchor"); onSubmitted(); }
     catch (e) { setErr(e.message); } finally { setBusy(false); }
   }
   const yearLabel = y => `${y} · Year ${years.indexOf(Number(y)) + 1}`;
@@ -1726,9 +1782,8 @@ function ContributionWizard({ draftKey, onSubmitted, onCancel }) {
       {err && <p className="formError">{err}</p>}
       <div className="wizFoot">
         <button type="button" className="btn" disabled={step === 0} onClick={() => go(step - 1)}>&larr; Back</button>
-        <span className="wizSaved">{savedAt ? `✓ Saved at ${savedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</span>
-        <button type="button" className="btn" onClick={saveStep}>Save</button>
-        <button type="button" className="joinBtn sm" onClick={() => go(step + 1)}>{list.some(c => !isEmpty(s, c)) ? "Save & next →" : "Skip →"}</button>
+        <span className="wizSaved">{savedAt ? "\u2713 Draft kept on this device" : ""}</span>
+        <button type="button" className="joinBtn sm" onClick={() => go(step + 1)}>{list.some(c => !isEmpty(s, c)) ? "Next \u2192" : "Skip \u2192"}</button>
       </div>
     </section> : <section className="wizCard">
       <div className="wizHead"><span className="cIcon c-other">&#10003;</span><div><p className="wizKicker">Last step</p><h3>Check before you submit</h3><span>Your anchor and zone in-charge will see exactly this.</span></div></div>
@@ -1778,7 +1833,7 @@ function FixContribution({ c, onDone, onCancel }) {
     for (const k of st.need) if (!String(f[k] ?? "").trim()) { setErr(`Fill in "${st.fields.find(x => x[0] === k)[1].replace(/ \(.*\)/, "")}".`); return; }
     setBusy(true); setErr("");
     try { await api(`/api/student/contributions/${c.id}/resubmit`, { method: "PUT", body: JSON.stringify({ category: c.category, year: f.year ? Number(f.year) : null, place: f.place || null,
-        count: String(f.count ?? "").trim() ? Number(f.count) : null, period: f.period || null, title: f.title || null, description: f.description || null, proofUrl: f.proofUrl || null }) }); onDone(); }
+        count: String(f.count ?? "").trim() ? Number(f.count) : null, period: f.period || null, title: f.title || null, description: f.description || null, proofUrl: f.proofUrl || null }) }); showTick("Sent again"); onDone(); }
     catch (e) { setErr(e.message); } finally { setBusy(false); }
   }
   if (!years) return err ? <p className="formError">{err}</p> : null;
@@ -1859,7 +1914,7 @@ function Celebration({ name, onDone }) {
     }, 5200);
     return () => { clearTimeout(t1); clearTimeout(t2); };
   }, []);
-  return <div className={`celeb ${phase}`} role="dialog" aria-modal="true" aria-label="Congratulations">
+  return createPortal(<div className={`celeb ${phase}`} role="dialog" aria-modal="true" aria-label="Congratulations">
     {phase !== "dust" && <div ref={card} className={`celebCard ${phase}`}>
       {phase === "submitted" ? <>
         <div className="subTick" aria-hidden="true"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-16"/></svg></div>
@@ -1876,7 +1931,7 @@ function Celebration({ name, onDone }) {
       <i key={i} style={{ "--x": `${Math.random() * 100}vw`, "--d": `${Math.random() * 0.9}s`, "--t": `${2.2 + Math.random() * 1.8}s`, "--r": `${Math.random() * 720 - 360}deg`, "--w": `${6 + Math.random() * 8}px` }}/>)}</div>}
     <div ref={host} className="dustHost"/>
     <button type="button" className="celebSkip" onClick={finish}>Skip &rarr;</button>
-  </div>;
+  </div>, document.body);
 }
 
 function OutsideVolunteering({ list, onAdded }) {
@@ -1887,7 +1942,7 @@ function OutsideVolunteering({ list, onAdded }) {
     if (f.proofUrl.trim() && !/^https?:\/\//i.test(f.proofUrl.trim())) { setMsg({ ok: false, text: "The proof link must start with https://" }); return; }
     setBusy(true); setMsg(null);
     try { await api("/api/student/contributions/outside", { method: "POST", body: JSON.stringify({ ...f, organisation: f.organisation.trim(), title: f.title.trim(), description: f.description.trim() || null, proofUrl: f.proofUrl.trim() || null }) });
-      setF(blank); setOpen(false); setMsg({ ok: true, text: "Sent to your zone in-charge for checking." }); onAdded(); }
+      setF(blank); setOpen(false); setMsg({ ok: true, text: "Sent to your zone in-charge for checking." }); showTick("Claim sent"); onAdded(); }
     catch (e) { setMsg({ ok: false, text: e.message }); } finally { setBusy(false); }
   }
   const [cls, text] = [{ VERIFIED: "accepted", PENDING: "pending", REJECTED: "rejected" }, { VERIFIED: "Accepted", PENDING: "In review", REJECTED: "Rejected" }];
@@ -1912,7 +1967,8 @@ function StudentDashboard({me}) {
   const [stats,setStats]=useState({submittedCount:0,verifiedCount:0,currentContributionUnlocked:false});
   const [celebrate,setCelebrate]=useState(false);
   const [notice,setNotice]=useState("");
-  const [tab,setTab]=useState("profile"); const [contacts,setContacts]=useState(null);
+  const [tab, sub, goTab] = useHashTab("profile", ["profile","contribution","events","availability","settings"]); const setTab = t => goTab(t);
+  const [contacts,setContacts]=useState(null);
   const [loadState,setLoadState]=useState("loading");
   async function load() {
     try { const dashboard=await api("/api/student/dashboard"); setProfile(dashboard.profile); setStats(dashboard); setLoadState("ready"); }
@@ -2053,7 +2109,7 @@ function StudentDashboard({me}) {
     </div>}
     {tab==="profile" && profile.status==="VERIFIED" && <OutsideVolunteering list={contributions.filter(c=>c.kind==="OUTSIDE")} onAdded={load}/>}
     {tab==="availability" && <StudentAvailability/>}
-    {tab==="events" && (profile.status==="VERIFIED" ? <StudentEvents spocFor={stats.spocFor||[]} onSetAvailability={()=>setTab("availability")}/> :
+    {tab==="events" && (profile.status==="VERIFIED" ? <StudentEvents spocFor={stats.spocFor||[]} onSetAvailability={()=>setTab("availability")} openId={sub} onOpen={id=>goTab("events", String(id))} onBack={()=>goTab("events")}/> :
       <WaitingForVerification status={profile.status}/>)}
     
     </div>
@@ -2224,7 +2280,8 @@ function OfficeDashboard({ me }) {
     ZONE_INCHARGE: [["profile", "profile", "Home"], ["attendance", "events", "Attendance"], ["verification", "verify", "Verification"], ["students", "students", "Students"], ["settings", "settings", "Settings"]],
   };
   const items = NAVS[me.role] || [["profile", "profile", "Profile"], ["settings", "settings", "Settings"]];
-  const [tab, setTab] = useState("profile");
+  const [tab, , goTab] = useHashTab("profile", ["profile", "students", "staff", "events", "reports", "settings", "verification", "attendance"]);
+  const setTab = t => goTab(t);
   return <div className="plannerLayout">
     <SideNav items={items} tab={tab} setTab={setTab} label="Official navigation"/>
     <div className="plannerContent stackGap">
@@ -2267,7 +2324,7 @@ function Dashboard() {
 }
 
 function App() {
-  return <BrowserRouter><DialogHost/><Routes>
+  return <BrowserRouter><DialogHost/><TickHost/><Routes>
     <Route path="/login" element={<AuthPage portal="STUDENT"/>}/>
     <Route path="/admin" element={<AuthPage portal="ADMIN"/>}/>
     <Route path="/" element={<Dashboard/>}/>

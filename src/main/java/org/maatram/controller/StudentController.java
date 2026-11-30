@@ -123,11 +123,8 @@ public class StudentController {
         User user=current(auth);
         if (!contribution.getStudent().getId().equals(user.getId()))
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,"You cannot edit another student's contribution");
-        if (contribution.getStatus()!=ContributionStatus.PENDING)
-            throw new ResponseStatusException(HttpStatus.CONFLICT,"Only pending contributions can be edited");
-        contribution.setTitle(request.title()); contribution.setDescription(request.description());
-        contribution.setDate(request.date()); contribution.setProofUrl(request.proofUrl());
-        return contributions.save(contribution);
+        // sent work is checked as it was sent; if the anchor returns it, the student fixes it with "resubmit"
+        throw new ResponseStatusException(HttpStatus.CONFLICT,"Sent contributions cannot be edited. If your anchor returns one, fix it and send it again.");
     }
     /** Submitted contributions are never removed by the student: the anchor checks them, and returns them if something is wrong. */
     @DeleteMapping("/contributions/{id}")
@@ -136,7 +133,7 @@ public class StudentController {
     }
     /** Fix a returned contribution and send it again. */
     @PutMapping("/contributions/{id}/resubmit")
-    public Contribution resubmit(Authentication auth, @PathVariable Long id, @RequestBody WorkEntry entry) {
+    public Contribution resubmit(Authentication auth, @PathVariable Long id, @Valid @RequestBody WorkEntry entry) {
         return service.resubmit(current(auth), id, entry);
     }
     @GetMapping("/dashboard")

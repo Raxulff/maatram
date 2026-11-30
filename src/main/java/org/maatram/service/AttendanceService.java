@@ -52,24 +52,42 @@ public class AttendanceService {
     private void log(User actor, String action, Event e, String before, String after, String reason) {
         audit.save(new AuditLog(actor.getId(), action, "event", e.getId(), before, after, reason));
     }
+    /** The office, or the zone in-charge of the event's zone. */
+    private void requireOfficial(Event e, User u) {
+        if (u.getRole() == Role.MODERATOR) return;
+        if (u.getRole() == Role.ZONE_INCHARGE && u.getZone() != null && EventZones.forZone(e.getZone(), u.getZone())) return;
+        throw err(HttpStatus.FORBIDDEN, "Only the zone in-charge of this event or the office can do this");
+    }
     private void requireRole(Event e, User u, EventRoleType... any) {
         if (u.getRole() == Role.MODERATOR) return;                      // the office can always take attendance
         // the zone in-charge of the event's zone takes attendance at the venue
         if (u.getRole() == Role.ZONE_INCHARGE && u.getZone() != null && EventZones.forZone(e.getZone(), u.getZone())) return;
-        for (EventRoleType t : any) if (roles.existsByEventAndUserAndRole(e, u, t)) return;
+        boolean stillSelected = applications.findByEventAndStudent(e, u).map(a -> a.getStatus() == ApplicationStatus.SELECTED).orElse(false);
+        if (stillSelected) for (EventRoleType t : any) if (roles.existsByEventAndUserAndRole(e, u, t)) return;
         throw err(HttpStatus.FORBIDDEN, "You do not hold the required role for this event");
     }
+    @org.springframework.beans.factory.annotation.Autowired private CollegeIndex collegeIndex;
+    /** Who may hand out roles at this event: the office, the zone in-charge of its zone, or an anchor whose college is in its zone. */
+    private void requireAssigner(Event e, User actor) {
+        if (!ASSIGNERS.contains(actor.getRole())) throw err(HttpStatus.FORBIDDEN, "Not allowed to assign event roles");
+        if (actor.getRole() == Role.MODERATOR) return;
+        String zone = actor.getRole() == Role.ZONE_INCHARGE ? actor.getZone() : collegeIndex.zoneOf(actor.getCollege());
+        if (zone != null && EventZones.forZone(e.getZone(), zone)) return;
+        throw err(HttpStatus.FORBIDDEN, "This event is outside your zone");
+    }
+    private static final java.time.ZoneId IST = java.time.ZoneId.of("Asia/Kolkata");
 
     // ---------------- per-event roles ----------------
 
     @Transactional
     public EventRoleAssignment assign(User actor, Long eventId, String email, EventRoleType type) {
-        if (!ASSIGNERS.contains(actor.getRole())) throw err(HttpStatus.FORBIDDEN, "Not allowed to assign event roles");
         if (type == null) throw err(HttpStatus.BAD_REQUEST, "Role must be SPOC or SPEAKER");
-        Event e = event(eventId);
+        Event e = event(eventId); requireAssigner(e, actor);
         if (e.getStatus() == EventStatus.COMPLETED) throw err(HttpStatus.CONFLICT, "Event is completed");
         User u = users.findByEmail(email == null ? "" : email.trim().toLowerCase())
                 .orElseThrow(() -> err(HttpStatus.NOT_FOUND, "No user with that email. They must sign in once first."));
+        boolean selected = applications.findByEventAndStudent(e, u).map(a -> a.getStatus() == ApplicationStatus.SELECTED).orElse(false);
+        if (u.getRole() != Role.STUDENT || !selected) throw err(HttpStatus.BAD_REQUEST, "Only a student selected for this event can be its " + type);
         if (roles.existsByEventAndUserAndRole(e, u, type)) throw err(HttpStatus.CONFLICT, "Already assigned");
         var a = roles.save(new EventRoleAssignment(e, u, type, actor.getId()));
         log(actor, "ROLE_ASSIGNED", e, null, type + ":" + u.getEmail(), null);
@@ -80,8 +98,8 @@ public class AttendanceService {
 
     @Transactional
     public void unassign(User actor, Long assignmentId) {
-        if (!ASSIGNERS.contains(actor.getRole())) throw err(HttpStatus.FORBIDDEN, "Not allowed to assign event roles");
         var a = roles.findById(assignmentId).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Assignment not found"));
+        requireAssigner(a.getEvent(), actor);
         log(actor, "ROLE_REMOVED", a.getEvent(), a.getRole() + ":" + a.getUser().getEmail(), null, null);
         roles.delete(a);
     }
@@ -120,9 +138,11 @@ public class AttendanceService {
 
     @Transactional
     public Event open(User actor, Long eventId) {
-        Event e = event(eventId); requireRole(e, actor, EventRoleType.SPOC);
+        Event e = event(eventId); requireOfficial(e, actor);
         if (e.getStatus() == EventStatus.ONGOING) return e;
         if (e.getStatus() != EventStatus.ALLOCATED) throw err(HttpStatus.CONFLICT, "Attendance can open only after allocation");
+        if (e.getStartAt() != null && Instant.now().isBefore(e.getStartAt().minus(java.time.Duration.ofHours(12))))
+            throw err(HttpStatus.CONFLICT, "Attendance opens on the day of the event (up to 12 hours before it starts)");
         e.setStatus(EventStatus.ONGOING); events.save(e);
         log(actor, "ATTENDANCE_OPENED", e, "ALLOCATED", "ONGOING", null);
         return e;
@@ -130,8 +150,9 @@ public class AttendanceService {
 
     @Transactional
     public Map<String, Object> complete(User actor, Long eventId) {
-        Event e = event(eventId); requireRole(e, actor, EventRoleType.SPOC);
+        Event e = event(eventId); requireOfficial(e, actor);
         if (e.getStatus() != EventStatus.ONGOING) throw err(HttpStatus.CONFLICT, "Event is not ongoing");
+        if (e.getStartAt() != null && Instant.now().isBefore(e.getStartAt())) throw err(HttpStatus.CONFLICT, "The event has not started yet");
         int absent = 0, created = 0;
         for (var app : applications.findByEvent(e)) {
             if (app.getStatus() != ApplicationStatus.SELECTED) continue;
@@ -171,7 +192,7 @@ public class AttendanceService {
             }
             var c = new Contribution();
             c.setStudent(a.getStudent()); c.setTitle(contributionTitle(e)); c.setDescription("Attended via Maatram app");
-            c.setDate(e.getStartAt().atZone(ZoneOffset.UTC).toLocalDate());
+            c.setDate(e.getStartAt().atZone(IST).toLocalDate());
             c.setSource(ContributionSource.APP_ATTENDANCE); c.setStatus(ContributionStatus.VERIFIED);
             c.setKind(ContributionKind.CURRENT); c.setVerifiedBy(actor.getId()); c.setVerifiedAt(Instant.now());
             contributions.save(c);
@@ -235,6 +256,7 @@ public class AttendanceService {
         if (usedNonces.putIfAbsent(f[3], issued + QR_TTL_SECONDS * 1000 + 5000) != null)
             throw err(HttpStatus.CONFLICT, "This QR code was already used");
         User student = users.findById(uid).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Student not found"));
+        if (student.getId().equals(spoc.getId())) throw err(HttpStatus.FORBIDDEN, "You cannot record your own attendance. Ask the zone in-charge or another helper to scan you.");
         var app = applications.findByEventAndStudent(e, student).orElse(null);
         if (app == null || app.getStatus() != ApplicationStatus.SELECTED)
             throw err(HttpStatus.FORBIDDEN, "Student is not selected for this event. Use a manual walk-in with a reason.");
@@ -262,7 +284,7 @@ public class AttendanceService {
 
     @Transactional
     public Map<String, Object> manual(User actor, Long eventId, String email, AttendanceStatus status, String reason) {
-        Event e = event(eventId); requireRole(e, actor, EventRoleType.SPOC, EventRoleType.SPEAKER);
+        Event e = event(eventId); requireOfficial(e, actor);
         if (e.getStatus() != EventStatus.ONGOING && e.getStatus() != EventStatus.COMPLETED)
             throw err(HttpStatus.CONFLICT, "Attendance is not open");
         if (status == null) throw err(HttpStatus.BAD_REQUEST, "Status is required");
@@ -290,7 +312,7 @@ public class AttendanceService {
     /** Record the exit of a student who checked in but left without scanning out. */
     @Transactional
     public Map<String, Object> checkout(User actor, Long eventId, String email, String reason) {
-        Event e = event(eventId); requireRole(e, actor, EventRoleType.SPOC, EventRoleType.SPEAKER);
+        Event e = event(eventId); requireOfficial(e, actor);
         if (e.getStatus() != EventStatus.ONGOING && e.getStatus() != EventStatus.COMPLETED) throw err(HttpStatus.CONFLICT, "Attendance is not open");
         User student = users.findByEmail(email == null ? "" : email.trim().toLowerCase()).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "No user with that email"));
         Attendance a = attendance.findByEventAndStudent(e, student).orElseThrow(() -> err(HttpStatus.CONFLICT, "This student has not checked in"));

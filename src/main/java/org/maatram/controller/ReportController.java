@@ -86,9 +86,10 @@ public class ReportController {
                 if (a.getResponse() == ApplicationResponse.ACCEPTED) accepted++;
             }
             Map<AttendanceStatus, Long> att = new EnumMap<>(AttendanceStatus.class);
-            for (Attendance a : attendance.findByEvent(e)) att.merge(a.getStatus(), 1L, Long::sum);
+            long inAndOut = 0;
+            for (Attendance a : attendance.findByEvent(e)) { att.merge(a.getStatus(), 1L, Long::sum); if (a.completed()) inAndOut++; }
             long selected = byStatus.getOrDefault(ApplicationStatus.SELECTED, 0L);
-            long present = att.getOrDefault(AttendanceStatus.PRESENT, 0L);
+            long present = inAndOut;                                   // entry and exit both recorded
             Map<String, Object> r = new LinkedHashMap<>();
             r.put("id", e.getId()); r.put("title", e.getTitle()); r.put("venue", e.getVenue()); r.put("status", e.getStatus());
             r.put("startAt", e.getStartAt()); r.put("capacity", e.getCapacity()); r.put("buffer", e.getBuffer());
@@ -235,7 +236,7 @@ public class ReportController {
                 "Verified contributions", "Events attended", "No-shows (6 months)"));
         for (StudentProfile p : profiles.findAll()) {
             long verified = contributions.findByStudent(p.getUser()).stream().filter(c -> c.getStatus() == ContributionStatus.VERIFIED).count();
-            long attended = attendance.findAll().stream().filter(a -> a.getStudent().getId().equals(p.getUser().getId()) && a.getStatus() == AttendanceStatus.PRESENT).count();
+            long attended = attendance.findAll().stream().filter(a -> a.getStudent().getId().equals(p.getUser().getId()) && a.completed()).count();
             long noShows = attendance.countByStudentAndStatusAndMarkedAtAfter(p.getUser(), AttendanceStatus.ABSENT, sixMonths);
             sb.append(line(p.getName(), p.getUser().getEmail(), p.getCollege(), p.getBranch(), p.getDegree(), p.getVolunteeringType(), p.getStatus(),
                     verified, attended, noShows));

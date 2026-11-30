@@ -30,7 +30,7 @@ public class JwtFilter extends OncePerRequestFilter {
                 DecodedJWT decoded = jwtService.verify(header.substring(7));
                 Long uid = decoded.getClaim("uid").asLong();
                 User user = users.findById(uid).orElse(null);
-                if (user != null) {
+                if (user != null && user.getStaffStatus() == null) {          // disabled officials are signed out immediately
                     UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
                             user.getEmail(), null,
                             List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name())));

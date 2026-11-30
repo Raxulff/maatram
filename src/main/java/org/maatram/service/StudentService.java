@@ -188,6 +188,8 @@ public class StudentService {
     public java.util.List<Contribution> createBatch(User user, BatchRequest r) {
         if (contributions.findByStudent(user).stream().anyMatch(c -> c.getKind() == ContributionKind.PREVIOUS))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "You already sent your previous contributions. If your anchor returns one, fix it and send it again.");
+        if (profiles.findByUser(user).isEmpty()) throw new ResponseStatusException(HttpStatus.CONFLICT, "Finish your profile first, then add your contributions");
+        if (r.entries().stream().anyMatch(java.util.Objects::isNull)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "One of the cards is empty");
         java.util.List<Integer> years = collegeYears(user);
         java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
         java.util.List<Contribution> ready = new java.util.ArrayList<>();
@@ -242,6 +244,10 @@ public class StudentService {
 
     public Contribution createContribution(User user, ContributionRequest request) {
         ContributionKind kind=request.kind()==null ? ContributionKind.PREVIOUS : request.kind();
+        if (kind==ContributionKind.CURRENT)
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Maatram events are counted automatically from attendance");
+        if (kind==ContributionKind.OUTSIDE)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Use the Outside volunteering form for work with other organisations");
         if (kind==ContributionKind.PREVIOUS && contributions.findByStudent(user).stream().anyMatch(x -> x.getKind()==ContributionKind.PREVIOUS))
             throw new ResponseStatusException(HttpStatus.CONFLICT,"You already sent your previous contributions");
         if (request.date().isAfter(java.time.LocalDate.now().plusDays(1)))

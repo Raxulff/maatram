@@ -55,7 +55,6 @@ public class AllocationService {
 
     // ---------------- run allocation ----------------
 
-    @Transactional
     /** Accepted-volunteering points of every student (see VolunteerPoints). */
     public Map<Long, Integer> pointsByStudent() {
         Map<Long, Integer> m = new HashMap<>();
@@ -109,13 +108,17 @@ public class AllocationService {
         StudentProfile p = profileOf.get(a.getStudent().getId());
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("name", p == null ? "Student" : p.getName()); m.put("college", p == null ? null : p.getCollege());
-        m.put("points", points.getOrDefault(a.getStudent().getId(), 0));
-        m.put("eagerness", VolunteerPoints.eagerness(a.getEagerness()));
+        boolean mine = viewer != null && viewer.getId().equals(a.getStudent().getId());
+        if (viewer == null || mine) {                       // officials see everything; a student sees only their own points
+            m.put("points", points.getOrDefault(a.getStudent().getId(), 0));
+            m.put("eagerness", VolunteerPoints.eagerness(a.getEagerness()));
+        }
         m.put("outcome", outcome); m.put("rank", a.getPriorityRank()); m.put("auto", a.isAutoJoined());
         m.put("me", viewer != null && viewer.getId().equals(a.getStudent().getId()));
         return m;
     }
 
+    @Transactional
     public Map<String, Object> run(User actor, Long eventId) {
         return runInternal(event(eventId), actor.getId());
     }

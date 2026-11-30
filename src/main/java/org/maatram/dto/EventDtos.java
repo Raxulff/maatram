@@ -6,9 +6,9 @@ import java.time.Instant;
 
 public class EventDtos {
     public record EventRequest(
-            @NotBlank String title, String description, @NotBlank String venue, String zone,
+            @NotBlank @Size(max = 200) String title, @Size(max = 4000) String description, @NotBlank @Size(max = 250) String venue, @Size(max = 250) String zone,
             @NotNull Instant startAt, @NotNull Instant endAt, @NotNull Instant applyDeadline,
-            @NotNull @Min(1) Integer capacity, @Min(0) Integer buffer, String whatsappLink, String locationLink,
+            @NotNull @Min(1) @Max(5000) Integer capacity, @Min(0) @Max(5000) Integer buffer, @Size(max = 250) String whatsappLink, @Size(max = 1000) String locationLink,
             Double venueLat, Double venueLng) {}
 
     public record InstructionRequest(@NotNull org.maatram.model.EventInstruction.Type type,

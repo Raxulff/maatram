@@ -251,7 +251,7 @@ public class StaffController {
             String hay = (p.getName() + " " + p.getUser().getEmail() + " " + p.getCollege() + " " + p.getBranch() + " " + p.getDegree()).toLowerCase();
             // every word typed must appear somewhere, in any order and case, so "kumar asha" or "asha vels" still find the student
             boolean all = true;
-            if (search != null) for (String w : search.trim().toLowerCase().split("\s+")) if (!w.isEmpty() && !hay.contains(w)) { all = false; break; }
+            if (search != null) for (String w : search.trim().toLowerCase().split("\\s+")) if (!w.isEmpty() && !hay.contains(w)) { all = false; break; }
             if (!all) continue;
             if (college != null && !college.isBlank() && !norm(p.getCollege()).contains(norm(college))) continue;
             long verified = accepted.getOrDefault(p.getUser().getId(), 0L);
@@ -316,6 +316,7 @@ public class StaffController {
     @PreAuthorize("hasAnyRole('MODERATOR','ZONE_INCHARGE')")
     public Map<String, Object> welfare(Authentication auth, @PathVariable Long id, @RequestBody WelfareRequest r) {
         StudentProfile p = profiles.findById(id).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Student not found"));
+        if (!visible(actor(auth), p)) throw err(HttpStatus.NOT_FOUND, "Student not found");
         String before = p.getWelfareNote();
         String note = r.note() == null ? null : r.note().trim();
         if (note != null && note.length() > 2000) throw err(HttpStatus.BAD_REQUEST, "Note is too long");
@@ -330,6 +331,7 @@ public class StaffController {
     @PreAuthorize("hasAnyRole('MODERATOR','ZONE_INCHARGE')")
     public Map<String, Object> update(Authentication auth, @PathVariable Long id, @RequestBody StudentUpdate r) {
         StudentProfile p = profiles.findById(id).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Student not found"));
+        if (!visible(actor(auth), p)) throw err(HttpStatus.NOT_FOUND, "Student not found");
         if (r.reason() == null || r.reason().isBlank()) throw err(HttpStatus.BAD_REQUEST, "A reason is required");
         String before = p.getName() + " | " + p.getCollege() + " | " + p.getBranch() + " | " + p.getDegree() + " | " + p.getVerificationMode();
         if (r.name() != null && !r.name().isBlank()) p.setName(r.name().trim());

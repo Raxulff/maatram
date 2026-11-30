@@ -30,6 +30,7 @@ public class EventController {
     private User current(Authentication auth) { return users.findByEmail(auth.getName()).orElseThrow(); }
     @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.AllocationService allocationService;
     @org.springframework.beans.factory.annotation.Autowired private org.maatram.repository.StudentProfileRepository profileRepo;
+    @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.CollegeIndex collegeIndex;
 
     /** Who said yes to an event, in seat order (name and college only). Students see the events open to them. */
     @GetMapping("/api/student/events/{id}/board")
@@ -43,7 +44,14 @@ public class EventController {
     @GetMapping("/api/office/events/{id}/board")
     @PreAuthorize("hasAnyRole('MODERATOR','ZONE_INCHARGE','ANCHOR')")
     public java.util.List<java.util.Map<String, Object>> officeBoard(Authentication auth, @PathVariable Long id) {
-        return allocationService.board(events.findById(id).orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND)), null);
+        var e = events.findById(id).orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND));
+        User me = current(auth);
+        if (me.getRole() != org.maatram.model.Role.MODERATOR) {
+            String zone = me.getRole() == org.maatram.model.Role.ZONE_INCHARGE ? me.getZone() : collegeIndex.zoneOf(me.getCollege());
+            if (zone == null || !org.maatram.service.EventZones.forZone(e.getZone(), zone))
+                throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Event not found");
+        }
+        return allocationService.board(e, null);
     }
 
     // ---- Moderator ----

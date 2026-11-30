@@ -127,9 +127,9 @@ class AvailabilityTest {
         mvc.perform(as(delete("/api/student/contributions/" + schoolId), s)).andExpect(status().isForbidden());
         // the anchor (here the office) returns one; the student fixes it and sends it again
         User mod = user(Role.MODERATOR, null);
-        mvc.perform(as(put("/api/student/contributions/" + schoolId + "/resubmit").contentType(MediaType.APPLICATION_JSON).content("{\"year\":2025,\"place\":\"GHS Avadi\"}"), s)).andExpect(status().isConflict());
+        mvc.perform(as(put("/api/student/contributions/" + schoolId + "/resubmit").contentType(MediaType.APPLICATION_JSON).content("{\"category\":\"SCHOOL_VISIT\",\"year\":2025,\"place\":\"GHS Avadi\"}"), s)).andExpect(status().isConflict());
         mvc.perform(as(post("/api/office/contributions/" + schoolId + "/reject").contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Please give the full school name\"}"), mod)).andExpect(status().isOk());
-        mvc.perform(as(put("/api/student/contributions/" + schoolId + "/resubmit").contentType(MediaType.APPLICATION_JSON).content("{\"year\":2025,\"place\":\"Government Higher Secondary School, Avadi\",\"proofUrl\":\"https://drive.google.com/s\"}"), s))
+        mvc.perform(as(put("/api/student/contributions/" + schoolId + "/resubmit").contentType(MediaType.APPLICATION_JSON).content("{\"category\":\"SCHOOL_VISIT\",\"year\":2025,\"place\":\"Government Higher Secondary School, Avadi\",\"proofUrl\":\"https://drive.google.com/s\"}"), s))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING")).andExpect(jsonPath("$.rejectReason").doesNotExist())
                 .andExpect(jsonPath("$.title").value("School visit: Government Higher Secondary School, Avadi"));
     }
@@ -231,7 +231,7 @@ class AvailabilityTest {
         // the board: the newbie gets the seat although less eager, the busy volunteer waits; only name and college are shown
         mvc.perform(as(get("/api/student/events/" + id + "/board"), newbie)).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].me").value(true)).andExpect(jsonPath("$[0].outcome").value("SEAT")).andExpect(jsonPath("$[0].points").value(0))
-                .andExpect(jsonPath("$[1].points").value(35)).andExpect(jsonPath("$[1].outcome").value("OUT")).andExpect(jsonPath("$[1].email").doesNotExist());
+                .andExpect(jsonPath("$[1].points").doesNotExist()).andExpect(jsonPath("$[1].outcome").value("OUT")).andExpect(jsonPath("$[1].email").doesNotExist());
         Event e = events.findById(id).orElseThrow(); e.setStatus(EventStatus.DRAFT); events.save(e);
     }
 
