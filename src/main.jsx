@@ -475,6 +475,7 @@ function ReviewQueue({ me }) {
   const isZone = me.role === "ZONE_INCHARGE"; const showProfiles = !isZone;
   const [profiles, setProfiles] = useState(null); const [contributions, setContributions] = useState(null); const [notice, setNotice] = useState("");
   const [q, setQ] = useState(""); const [college, setCollege] = useState(""); const [busyId, setBusyId] = useState(null);
+  const [reviewId, setReviewId] = useState(null); const [viewId, setViewId] = useState(null);
   async function load() {
     if (showProfiles) { try { setProfiles(await api("/api/moderator/profiles/pending")); } catch { setProfiles([]); } }
     try { setContributions(await api("/api/office/contributions/pending")); } catch { setContributions([]); }
@@ -509,13 +510,12 @@ function ReviewQueue({ me }) {
     {showProfiles && <section className="panel">
       <h3 className="secTitle">Student profiles <span className="countPill">{pList.length}</span></h3>
       {profiles === null ? <Skeleton/> : pList.length === 0 ? <div className="allDone"><span>&#10003;</span><b>All caught up</b><p>No student is waiting for verification.</p></div> :
-        <div className="cardList">{pList.map(p => <article className="qCard" key={p.id}>
+        <div className="cardList">{pList.map(p => <article className="qCard qClick" key={p.id} role="button" tabIndex={0} onClick={() => setReviewId(p.id)} onKeyDown={e => { if (e.key === "Enter") setReviewId(p.id); }}>
           <span className="cAvatar lg">{p.name.split(" ").map(x => x[0]).slice(0, 2).join("").toUpperCase()}</span>
           <div className="qMain"><strong>{p.name}</strong>
             <span>{[p.degree, p.branch].filter(v => v && v !== "Not provided").join(" · ") || (p.user?.email?.endsWith("@students.maatram.invalid") ? "From the Maatram student list · not signed in yet" : "Details not given")}{p.batchStart ? ` · Batch ${p.batchStart}-${p.batchEnd}` : ""}</span>
-            {p.phone && <a className="tel" href={`tel:${p.phone}`}>&#9742; {p.phone}</a>}</div>
-          <div className="qActions"><button className="btn primary sm" disabled={busyId === "profile" + p.id} onClick={() => decide("profile", p, "verify")}>Verify</button>
-            <button className="btn sm danger" disabled={busyId === "profile" + p.id} onClick={() => decide("profile", p, "reject")}>Reject</button></div>
+            {p.phone && <a className="tel" href={`tel:${p.phone}`} onClick={e => e.stopPropagation()}>&#9742; {p.phone}</a>}</div>
+          <div className="qActions"><button type="button" className="btn primary sm" onClick={e => { e.stopPropagation(); setReviewId(p.id); }}>Review profile &rarr;</button></div>
         </article>)}</div>}
     </section>}
 
@@ -526,7 +526,7 @@ function ReviewQueue({ me }) {
         <div className="cardList">{cList.map(c => <article className="qCard" key={c.id}>
           <span className={`cIcon c-${(c.category || "OTHER").toLowerCase()}`}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={CAT_ICONS[c.category] || CAT_ICONS.OTHER}/></svg></span>
           <div className="qMain"><strong>{c.title}</strong>
-            <span><b>{c.studentName || "Student"}</b> · {c.college}{c.batch ? ` · ${c.batch}` : ""}</span>
+            <span><b>{c.studentName || "Student"}</b> · {c.college}{c.batch ? ` · ${c.batch}` : ""}{c.profileId && <> · <button type="button" className="linkBtn inline" onClick={() => setViewId(c.profileId)}>View student</button></>}</span>
             <span className="muted">{contribMeta(c)}</span>
             {safeUrl(c.proofUrl) ? <a className="proof" href={c.proofUrl} target="_blank" rel="noopener noreferrer">{c.category === "PHYSICAL_VERIFICATION" ? "View photos" : "View proof"}</a> : <span className="noProof">{c.category === "TELE_VERIFICATION" ? "No proof needed" : "No proof attached"}</span>}</div>
           {isZone ? <div className="qActions"><button className="btn primary sm" disabled={busyId === "contribution" + c.id} onClick={() => decide("contribution", c, "verify")}>Accept</button>
@@ -534,6 +534,9 @@ function ReviewQueue({ me }) {
             : <div className="qActions"><Badge tone="amber">Zone in-charge reviews</Badge></div>}
         </article>)}</div>}
     </section>
+    {reviewId && <StudentProfileSheet id={reviewId} me={me} review onClose={() => setReviewId(null)} onChanged={load}
+      onDecided={(action, name) => { setNotice(action === "verify" ? `${name} is verified. They can now join events.` : `${name} was rejected. They can see your reason.`); setProfiles(ps => (ps || []).filter(x => x.id !== reviewId)); }}/>}
+    {viewId && <StudentProfileSheet id={viewId} me={me} onClose={() => setViewId(null)} onChanged={load}/>}
   </>;
 }
 
@@ -578,7 +581,7 @@ function StudentDirectory({ me }) {
 }
 
 const STATUS_PILL = { VERIFIED: ["accepted", "Accepted"], PENDING: ["pending", "In review"], REJECTED: ["rejected", "Rejected"] };
-function StudentProfileSheet({ id, me, onClose, onChanged }) {
+function StudentProfileSheet({ id, me, onClose, onChanged, review = false, onDecided }) {
   const [d, setD] = useState(null); const [err, setErr] = useState(""); const [edit, setEdit] = useState(false);
   const [form, setForm] = useState({}); const [msg, setMsg] = useState("");
   const canEdit = me.role === "MODERATOR" || me.role === "ZONE_INCHARGE";
@@ -596,6 +599,21 @@ function StudentProfileSheet({ id, me, onClose, onChanged }) {
     try { await api(`/api/office/students/${id}/welfare`, { method: "PUT", body: JSON.stringify({ note: form.note }) }); setMsg("Welfare note saved."); load(); }
     catch (e) { setMsg(e.message); }
   }
+  const [checks, setChecks] = useState({}); const [deciding, setDeciding] = useState(false);
+  const reviewing = review && d && d.status === "PENDING";
+  const checklist = !d ? [] : [
+    ["details", "Name, college and batch are correct"],
+    ["college", `${d.name.split(" ")[0]} really studies at ${d.college}`],
+    ...(d.contributions.length ? [["work", `The ${d.contributions.length} contribution${d.contributions.length === 1 ? "" : "s"} they submitted look genuine`]] : []),
+  ];
+  const allChecked = checklist.every(([k]) => checks[k]);
+  async function decide(action) {
+    let reason = "";
+    if (action === "reject") { reason = await askText(`Why are you rejecting ${d.name}? They will see this reason and can fix their details.`, { title: "Reject student", placeholder: "Reason (required)", confirmText: "Reject", danger: true }); if (!reason) return; }
+    setDeciding(true);
+    try { await api(`/api/moderator/profiles/${id}/${action}`, { method: "POST", body: JSON.stringify({ reason }) }); onDecided && onDecided(action, d.name); onClose(); }
+    catch (e) { setMsg(e.message); } finally { setDeciding(false); }
+  }
   const years = d ? [...new Set(d.contributions.map(c => c.year || (c.date ? Number(String(c.date).slice(0, 4)) : 0)))].sort((a, b) => b - a) : [];
   const accepted = d ? d.contributions.filter(c => c.status === "VERIFIED").length : 0;
   return <div className="sheetBack" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}>
@@ -611,6 +629,7 @@ function StudentProfileSheet({ id, me, onClose, onChanged }) {
           </div>
         </header>
         <div className="sheetBody">
+          {reviewing && <p className="reviewHint">&#128269; Check {d.name.split(" ")[0]}'s details, contributions and photos below. The checklist and your decision are at the bottom.</p>}
           <div className="factGrid">
             <div className="fact"><span>Course</span><b>{[d.degree, d.branch].filter(v => v && v !== "Not provided").join(" · ") || "Not given"}</b></div>
             <div className="fact"><span>Contact</span><b>{d.phone || "No phone"}</b><small>{shownEmail(d.email) || "No email"}</small></div>
@@ -656,6 +675,16 @@ function StudentProfileSheet({ id, me, onClose, onChanged }) {
             <button type="button" className="btn primary sm" onClick={saveDetails}>Save details</button>
           </div>}
           {msg && <p className="joinMsg ok" role="status">{msg}</p>}
+          {reviewing && <div className="reviewBox">
+            <h3 className="sheetH">Before you decide</h3>
+            <ul className="checkList">{checklist.map(([k, text]) => <li key={k}>
+              <label className={checks[k] ? "on" : ""}><input type="checkbox" checked={!!checks[k]} onChange={e => setChecks({ ...checks, [k]: e.target.checked })}/>
+                <span className="ckBox" aria-hidden="true">{checks[k] && <TickMark/>}</span>{text}</label></li>)}</ul>
+            <div className="reviewActions">
+              <button type="button" className="declineBtn" disabled={deciding} onClick={() => decide("reject")}>Reject with a reason</button>
+              <button type="button" className="joinBtn" disabled={deciding || !allChecked} onClick={() => decide("verify")}>{deciding ? "Saving..." : allChecked ? `\u2713 Verify ${d.name.split(" ")[0]}` : `Tick all ${checklist.length} to verify`}</button>
+            </div>
+          </div>}
         </div>
       </>}
     </div>

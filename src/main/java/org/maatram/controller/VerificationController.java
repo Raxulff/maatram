@@ -99,7 +99,7 @@ public class VerificationController {
         m.put("status", c.getStatus()); m.put("rejectReason", c.getRejectReason());
         m.put("studentName", p == null ? null : p.getName()); m.put("college", p == null ? null : p.getCollege());
         m.put("batch", p == null || p.getBatchStart() == null ? null : p.getBatchStart() + "-" + p.getBatchEnd());
-        m.put("zone", zoneOf(c.getStudent()));
+        m.put("zone", zoneOf(c.getStudent())); m.put("profileId", p == null ? null : p.getId());
         return m;
     }
 
