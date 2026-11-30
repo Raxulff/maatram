@@ -94,6 +94,14 @@ public class StudentController {
     public Contribution createContribution(Authentication auth, @Valid @RequestBody ContributionRequest request) {
         return service.createContribution(current(auth),request);
     }
+    /** The college years this student can report work for. */
+    @GetMapping("/contributions/years")
+    public List<Integer> years(Authentication auth) { return service.collegeYears(current(auth)); }
+    /** All cards of the contribution wizard, saved together. */
+    @PostMapping("/contributions/batch")
+    public List<Contribution> createBatch(Authentication auth, @Valid @RequestBody BatchRequest request) {
+        return service.createBatch(current(auth), request);
+    }
     @GetMapping("/contributions")
     public List<Contribution> getContributions(Authentication auth) { return service.getOwnContributions(current(auth)); }
     @GetMapping("/contributions/{id}")
@@ -113,7 +121,7 @@ public class StudentController {
         if (contribution.getStatus()!=ContributionStatus.PENDING)
             throw new ResponseStatusException(HttpStatus.CONFLICT,"Only pending contributions can be edited");
         contribution.setTitle(request.title()); contribution.setDescription(request.description());
-        contribution.setDate(request.date()); contribution.setHours(request.hours()); contribution.setProofUrl(request.proofUrl());
+        contribution.setDate(request.date()); contribution.setProofUrl(request.proofUrl());
         return contributions.save(contribution);
     }
     @DeleteMapping("/contributions/{id}")

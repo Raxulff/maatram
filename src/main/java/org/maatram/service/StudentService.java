@@ -113,6 +113,95 @@ public class StudentService {
     }
 
     @Transactional
+    private static void checkLink(String url) {
+        if (url == null || url.isBlank()) return;
+        try {
+            URI uri = URI.create(url.trim());
+            if (!uri.isAbsolute() || (!"http".equalsIgnoreCase(uri.getScheme()) && !"https".equalsIgnoreCase(uri.getScheme()))) throw new IllegalArgumentException();
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The photos link must start with https:// (for example a Google Drive link)");
+        }
+    }
+
+    /** The college years a student can report work for: from the batch start to this year (or the last 4 years without a batch). */
+    public java.util.List<Integer> collegeYears(User user) {
+        int now = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).getYear();
+        StudentProfile p = profiles.findByUser(user).orElse(null);
+        int from = p != null && p.getBatchStart() != null ? p.getBatchStart() : now - 3;
+        int to = p != null && p.getBatchEnd() != null ? Math.min(p.getBatchEnd(), now) : now;
+        java.util.List<Integer> years = new java.util.ArrayList<>();
+        for (int y = Math.max(from, now - 8); y <= to; y++) years.add(y);
+        if (years.isEmpty()) years.add(now);
+        return years;
+    }
+
+    private static ResponseStatusException bad(String m) { return new ResponseStatusException(HttpStatus.BAD_REQUEST, m); }
+    private static String clean(String v) { return v == null || v.isBlank() ? null : v.trim(); }
+    private static String label(ContributionCategory c) {
+        return switch (c) { case PHYSICAL_VERIFICATION -> "Physical verification"; case TELE_VERIFICATION -> "Tele-verification";
+            case PALM_SEED -> "Palm seed plantation"; case SCHOOL_VISIT -> "School visit"; default -> "Other volunteering"; };
+    }
+
+    /** The whole contribution wizard in one go: every card is checked first, then all are saved (nothing half-saved). */
+    @Transactional
+    public java.util.List<Contribution> createBatch(User user, BatchRequest r) {
+        java.util.List<Integer> years = collegeYears(user);
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
+        java.util.List<Contribution> ready = new java.util.ArrayList<>();
+        int n = 0;
+        for (WorkEntry e : r.entries()) {
+            n++;
+            String where = label(e.category()) + ", card " + n + ": ";
+            if (e.category() == ContributionCategory.SPOC) throw bad(where + "SPOC roles are added by the office");
+            boolean needsYear = e.category() != ContributionCategory.OTHER;
+            if (needsYear && e.year() == null) throw bad(where + "choose the year");
+            if (e.year() != null && !years.contains(e.year())) throw bad(where + "choose one of your college years");
+            String place = clean(e.place()), link = clean(e.proofUrl());
+            Contribution c = new Contribution();
+            c.setStudent(user); c.setCategory(e.category()); c.setKind(ContributionKind.PREVIOUS); c.setYear(e.year());
+            java.time.LocalDate date = e.year() == null ? today : java.time.LocalDate.of(e.year(), 12, 31);
+            c.setDate(date.isAfter(today) ? today : date);
+            switch (e.category()) {
+                case PHYSICAL_VERIFICATION -> {
+                    if (place == null) throw bad(where + "enter the place");
+                    if (e.count() == null) throw bad(where + "enter how many verifications");
+                    c.setPlace(place); c.setCount(e.count()); c.setTitle("Physical verification at " + place);
+                }
+                case TELE_VERIFICATION -> {
+                    if (e.count() == null) throw bad(where + "enter how many calls");
+                    c.setCount(e.count()); c.setPeriod(clean(e.period()));
+                    c.setTitle("Tele-verification: " + e.count() + " call" + (e.count() == 1 ? "" : "s"));
+                    link = null;                                                   // tele-verification has no proof
+                }
+                case PALM_SEED -> {
+                    if (place == null) throw bad(where + "enter the place");
+                    c.setPlace(place); c.setCount(e.count());
+                    c.setTitle("Palm seed plantation at " + place + (e.count() == null ? "" : " (" + e.count() + " seeds)"));
+                }
+                case SCHOOL_VISIT -> {
+                    if (place == null) throw bad(where + "enter the school name");
+                    c.setPlace(place); c.setTitle("School visit: " + place);
+                }
+                default -> {
+                    String title = clean(e.title());
+                    if (title == null) throw bad(where + "give it a title");
+                    c.setTitle(title); c.setDescription(clean(e.description()));
+                }
+            }
+            if (link != null) { try { checkLink(link); } catch (ResponseStatusException x) { throw bad(where + "the link must start with https://"); } }
+            c.setProofUrl(link);
+            ready.add(c);
+        }
+        java.util.List<Contribution> out = contributions.saveAll(ready);
+        StudentProfile p = profiles.findByUser(user).orElse(null);
+        if (p != null) {
+            String msg = p.getName() + " from " + p.getCollege() + " submitted " + out.size() + " contribution" + (out.size() == 1 ? "" : "s") + " for review.";
+            notifier.zoneInchargesOfCollege(p.getCollege(), "CONTRIBUTION_WAITING", msg);
+            notifier.anchorsOfCollege(p.getCollege(), "CONTRIBUTION_SUBMITTED", msg);
+        }
+        return out;
+    }
+
     public Contribution createContribution(User user, ContributionRequest request) {
         ContributionKind kind=request.kind()==null ? ContributionKind.PREVIOUS : request.kind();
         if (request.date().isAfter(java.time.LocalDate.now().plusDays(1)))
@@ -133,7 +222,7 @@ public class StudentService {
         }
         Contribution contribution=new Contribution();
         contribution.setStudent(user); contribution.setTitle(request.title()); contribution.setDescription(request.description());
-        contribution.setDate(request.date()); contribution.setHours(request.hours()); contribution.setProofUrl(request.proofUrl());
+        contribution.setDate(request.date()); contribution.setProofUrl(request.proofUrl());
         contribution.setKind(kind);
         contribution.setCategory(request.category());
         Contribution saved=contributions.save(contribution);

@@ -14,7 +14,13 @@ public class Contribution {
     @Column(nullable=false) private String title;
     @Column(length=2000) private String description;
     @Column(nullable=false) private LocalDate date;
-    private Integer hours;
+    /** College year the work was done in (year-wise physical / tele-verification entries). */
+    @Column(name = "work_year") private Integer year;
+    @Column(length = 120) private String place;
+    /** How many verifications (physical) or calls (tele). */
+    @Column(name = "work_count") private Integer count;
+    /** When in that year, e.g. "June to August" (tele-verification). */
+    @Column(length = 120) private String period;
     private String proofUrl;
     @Enumerated(EnumType.STRING) @Column(nullable=false)
     private ContributionSource source = ContributionSource.SELF_CLAIMED;
@@ -33,7 +39,10 @@ public class Contribution {
     public String getTitle() { return title; } public void setTitle(String title) { this.title = title; }
     public String getDescription() { return description; } public void setDescription(String description) { this.description = description; }
     public LocalDate getDate() { return date; } public void setDate(LocalDate date) { this.date = date; }
-    public Integer getHours() { return hours; } public void setHours(Integer hours) { this.hours = hours; }
+    public Integer getYear() { return year; } public void setYear(Integer v) { year = v; }
+    public String getPlace() { return place; } public void setPlace(String v) { place = v; }
+    public Integer getCount() { return count; } public void setCount(Integer v) { count = v; }
+    public String getPeriod() { return period; } public void setPeriod(String v) { period = v; }
     public String getProofUrl() { return proofUrl; } public void setProofUrl(String proofUrl) { this.proofUrl = proofUrl; }
     public ContributionSource getSource() { return source; } public void setSource(ContributionSource source) { this.source = source; }
     public ContributionStatus getStatus() { return status; } public void setStatus(ContributionStatus status) { this.status = status; }

@@ -164,12 +164,12 @@ class OnboardingFlowTest {
     void profileCountsOnlyAnchorAcceptedContributions() throws Exception {
         User student = user(Role.STUDENT), mod = user(Role.MODERATOR);
         send(student, null, null).andExpect(status().isOk());
-        String body = "{\"title\":\"Plantation\",\"description\":\"Planted\",\"date\":\"2025-01-10\",\"hours\":6,\"kind\":\"PREVIOUS\",\"category\":\"PALM_SEED\"}";
+        String body = "{\"title\":\"Plantation\",\"description\":\"Planted\",\"date\":\"2025-01-10\",\"kind\":\"PREVIOUS\",\"category\":\"PALM_SEED\"}";
         String saved = mvc.perform(as(post("/api/student/contributions").contentType(MediaType.APPLICATION_JSON).content(body), student))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.category").value("PALM_SEED")).andReturn().getResponse().getContentAsString();
         String cid = saved.replaceAll(".*?\"id\":(\\d+).*", "$1");
         // a student can add several contributions, of different kinds, one after another
-        String second = "{\"title\":\"School visit\",\"description\":\"Taught\",\"date\":\"2025-02-10\",\"hours\":3,\"kind\":\"PREVIOUS\",\"category\":\"SCHOOL_VISIT\"}";
+        String second = "{\"title\":\"School visit\",\"description\":\"Taught\",\"date\":\"2025-02-10\",\"kind\":\"PREVIOUS\",\"category\":\"SCHOOL_VISIT\"}";
         mvc.perform(as(post("/api/student/contributions").contentType(MediaType.APPLICATION_JSON).content(second), student)).andExpect(status().isOk());
         mvc.perform(as(post("/api/student/contributions").contentType(MediaType.APPLICATION_JSON).content(second), student)).andExpect(status().isOk());
         // pending: nothing is counted yet

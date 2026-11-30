@@ -38,7 +38,7 @@ class InstructionVisibilityTest {
         }
         for (int i = 0; i < verified; i++) {
             Contribution c = new Contribution(); c.setStudent(u); c.setTitle("t"); c.setDate(java.time.LocalDate.now());
-            c.setHours(1); c.setStatus(ContributionStatus.VERIFIED); contributions.save(c);
+            c.setStatus(ContributionStatus.VERIFIED); contributions.save(c);
         }
         return u;
     }

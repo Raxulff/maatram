@@ -18,9 +18,14 @@ public class StudentDtos {
     public record ContributionRequest(@NotBlank @Size(max=200) String title,
                                       @Size(max=2000) String description,
                                       @NotNull LocalDate date,
-                                      @NotNull @Min(1) @Max(10000) Integer hours,
                                       @Size(max=1000) String proofUrl,
                                       ContributionKind kind,
                                       org.maatram.model.ContributionCategory category) {}
+    /** One card of the contribution wizard. Which fields matter depends on the category. */
+    public record WorkEntry(@NotNull org.maatram.model.ContributionCategory category, Integer year,
+                            @Size(max=120) String place, @Min(1) @Max(100000) Integer count, @Size(max=120) String period,
+                            @Size(max=200) String title, @Size(max=2000) String description, @Size(max=1000) String proofUrl) {}
+    /** Everything the student did, sent together at the end of the wizard. */
+    public record BatchRequest(@NotNull @Size(min=1, max=60) java.util.List<@jakarta.validation.Valid WorkEntry> entries) {}
     public record DecisionRequest(String reason, @Size(max=1000) String comment) {}
 }

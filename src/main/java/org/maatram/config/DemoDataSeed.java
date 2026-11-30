@@ -51,6 +51,8 @@ public class DemoDataSeed {
         ContributionCategory.SCHOOL_VISIT, new String[]{"Taught basic computers at a government school", "Career guidance session for class 12"},
         ContributionCategory.OTHER, new String[]{"Blood donation camp volunteer", "Food drive packing", "Library book sorting"});
 
+    private static final String[] PLACES = {"Tambaram", "Avadi", "Poonamallee", "Chengalpattu", "Kanchipuram", "Tiruvallur", "Velachery", "Ambattur", "Guduvanchery", "Sriperumbudur"};
+
     @EventListener(ApplicationReadyEvent.class)
     @org.springframework.core.annotation.Order(10)
     public void seed() {
@@ -109,7 +111,9 @@ public class DemoDataSeed {
                 Contribution c = new Contribution();
                 c.setStudent(p.getUser()); c.setCategory(cat); c.setKind(ContributionKind.PREVIOUS);
                 String[] t = TITLES.get(cat); c.setTitle(t[rnd.nextInt(t.length)]); c.setDescription("Done with the Maatram team.");
-                c.setDate(from.plusDays(rnd.nextInt((int) Math.min(span, 900)))); c.setHours(1 + rnd.nextInt(10));
+                c.setDate(from.plusDays(rnd.nextInt((int) Math.min(span, 900)))); c.setYear(c.getDate().getYear());
+                if (cat == ContributionCategory.PHYSICAL_VERIFICATION) { c.setPlace(PLACES[rnd.nextInt(PLACES.length)]); c.setCount(1 + rnd.nextInt(12)); c.setTitle("Physical verification at " + c.getPlace()); }
+                if (cat == ContributionCategory.TELE_VERIFICATION) { c.setCount(5 + rnd.nextInt(40)); c.setTitle("Tele-verification: " + c.getCount() + " calls"); }
                 int roll = rnd.nextInt(100);
                 User zi = zoneIc.get(norm(zoneOfUser.get(p.getUser().getId())));
                 if (roll < 65) { c.setStatus(ContributionStatus.VERIFIED); c.setVerifiedBy(zi == null ? mod.getId() : zi.getId()); c.setVerifiedAt(now.minus(Duration.ofDays(rnd.nextInt(60)))); c.setVerificationComment("Verified"); }

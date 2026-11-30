@@ -494,7 +494,6 @@ function ReviewQueue({ me }) {
   const pList = (profiles || []).filter(p => match(p.name, p.branch, p.degree));
   const cColleges = [...new Set((contributions || []).map(c => c.college).filter(Boolean))].sort();
   const cList = (contributions || []).filter(c => (!college || c.college === college) && match(c.studentName, c.title, c.college));
-  const catLabel = k => (CATEGORIES.find(x => x[0] === k) || [0, "Other"])[1];
   return <>
     <PageHead kicker="Verification" title={isZone ? "Contributions to review" : "Students to verify"}
       sub={isZone ? `${me.zone} · accept real volunteering, reject with a reason` : `${me.college} · only students of your college appear here`}>
@@ -528,8 +527,8 @@ function ReviewQueue({ me }) {
           <span className={`cIcon c-${(c.category || "OTHER").toLowerCase()}`}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={CAT_ICONS[c.category] || CAT_ICONS.OTHER}/></svg></span>
           <div className="qMain"><strong>{c.title}</strong>
             <span><b>{c.studentName || "Student"}</b> · {c.college}{c.batch ? ` · ${c.batch}` : ""}</span>
-            <span className="muted">{catLabel(c.category)} · {c.date} · {c.hours} h{c.description ? ` · ${c.description}` : ""}</span>
-            {safeUrl(c.proofUrl) ? <a className="proof" href={c.proofUrl} target="_blank" rel="noopener noreferrer">View proof</a> : <span className="noProof">No proof attached</span>}</div>
+            <span className="muted">{contribMeta(c)}</span>
+            {safeUrl(c.proofUrl) ? <a className="proof" href={c.proofUrl} target="_blank" rel="noopener noreferrer">{c.category === "PHYSICAL_VERIFICATION" ? "View photos" : "View proof"}</a> : <span className="noProof">{c.category === "TELE_VERIFICATION" ? "No proof needed" : "No proof attached"}</span>}</div>
           {isZone ? <div className="qActions"><button className="btn primary sm" disabled={busyId === "contribution" + c.id} onClick={() => decide("contribution", c, "verify")}>Accept</button>
             <button className="btn sm danger" disabled={busyId === "contribution" + c.id} onClick={() => decide("contribution", c, "reject")}>Reject</button></div>
             : <div className="qActions"><Badge tone="amber">Zone in-charge reviews</Badge></div>}
@@ -1252,12 +1251,229 @@ function OfficeEvents() {
   </section>;
 }
 
+/* ---------- year-wise previous work (physical verification by place, tele-verification calls) ---------- */
+const YEARLY = ["PHYSICAL_VERIFICATION", "TELE_VERIFICATION"];
+const contribMeta = c => [(CATEGORIES.find(x => x[0] === c.category) || [0, "Other"])[1], c.year ? String(c.year) : c.date, c.place,
+  c.count ? `${c.count} ${c.category === "TELE_VERIFICATION" ? (c.count === 1 ? "call" : "calls") : (c.count === 1 ? "verification" : "verifications")}` : null,
+  c.period, c.description].filter(Boolean).join(" · ");
+
+function YearSummary({ list }) {
+  const by = {};
+  for (const c of list) {
+    if (!c.year || !YEARLY.includes(c.category) || c.status === "REJECTED") continue;
+    const y = by[c.year] || (by[c.year] = { pv: 0, places: 0, calls: 0 });
+    if (c.category === "PHYSICAL_VERIFICATION") { y.pv += c.count || 0; y.places++; } else y.calls += c.count || 0;
+  }
+  const years = Object.keys(by).sort();
+  if (!years.length) return null;
+  return <div className="yrSummary">{years.map(y => <div key={y}><b>{y}</b>
+    <span>{by[y].pv} physical{by[y].places ? ` · ${by[y].places} place${by[y].places === 1 ? "" : "s"}` : ""}</span><span>{by[y].calls} tele calls</span></div>)}</div>;
+}
+
+/* ---------- contribution wizard: one kind of work per step, save each, check, submit ---------- */
+const URL_HINT = "https://drive.google.com/...";
+const WIZ = [
+  { k: "PHYSICAL_VERIFICATION", title: "Physical verification", q: "Did you visit families to verify them? Add each place.", item: "Place", add: "+ Add another place",
+    fields: [["year", "Year"], ["place", "Place", "e.g. Tambaram"], ["count", "How many physical verifications", "e.g. 5", "number"], ["proofUrl", "Photos link (Google Drive, optional)", URL_HINT, "url"]], need: ["year", "place", "count"] },
+  { k: "TELE_VERIFICATION", title: "Tele-verification", q: "Did you call applicants to verify them? No proof needed.", item: "Year", add: "+ Add another year",
+    fields: [["year", "Year"], ["count", "How many calls", "e.g. 40", "number"], ["period", "When (optional)", "e.g. June to August"]], need: ["year", "count"] },
+  { k: "PALM_SEED", title: "Palm seed plantation", q: "Did you plant palm seeds? Add each place.", item: "Place", add: "+ Add another place",
+    fields: [["year", "Year"], ["place", "Place", "e.g. Adyar river bank"], ["count", "How many seeds (optional)", "e.g. 120", "number"], ["proofUrl", "Photos link (optional)", URL_HINT, "url"]], need: ["year", "place"] },
+  { k: "SCHOOL_VISIT", title: "School visit", q: "Did you visit schools? Add each school.", item: "School", add: "+ Add school visit",
+    fields: [["place", "School name", "e.g. Govt High School, Avadi"], ["year", "Year"], ["proofUrl", "Photos link (optional)", URL_HINT, "url"]], need: ["place", "year"], pair: true },
+  { k: "OTHER", title: "Other volunteering", q: "Anything else you did with Maatram?", item: "Activity", add: "+ Add another activity",
+    fields: [["title", "Title", "e.g. Blood donation camp"], ["description", "Description (optional)", "What you did, where, with whom", "textarea"], ["proofUrl", "Drive link (optional)", URL_HINT, "url"]], need: ["title"] },
+];
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+function cardLine(k, c) {
+  switch (k) {
+    case "PHYSICAL_VERIFICATION": return [c.year, c.place, plural(Number(c.count), "verification", "verifications"), c.proofUrl && "photos linked"];
+    case "TELE_VERIFICATION": return [c.year, plural(Number(c.count), "call", "calls"), c.period];
+    case "PALM_SEED": return [c.year, c.place, c.count && plural(Number(c.count), "seed", "seeds"), c.proofUrl && "photos linked"];
+    case "SCHOOL_VISIT": return [c.place, c.year, c.proofUrl && "photos linked"];
+    default: return [c.title, c.description, c.proofUrl && "link added"];
+  }
+}
+
+function ContributionWizard({ draftKey, onSubmitted, onCancel }) {
+  const [years, setYears] = useState(null); const [step, setStep] = useState(0);
+  const [cards, setCards] = useState(() => { try { return JSON.parse(localStorage.getItem(draftKey)) || {}; } catch { return {}; } });
+  const [savedAt, setSavedAt] = useState(null); const [err, setErr] = useState(""); const [confirm, setConfirm] = useState(false); const [busy, setBusy] = useState(false);
+  const top = useRef(null);
+  useEffect(() => { api("/api/student/contributions/years").then(setYears).catch(e => setErr(e.message)); }, []);
+  useEffect(() => { if (top.current) top.current.scrollIntoView({ behavior: "smooth", block: "start" }); }, [step]);
+  const s = WIZ[step]; const list = s ? (cards[s.k] || []) : [];
+  const blank = st => Object.fromEntries(st.fields.map(([f]) => [f, f === "year" && years ? String(years[years.length - 1]) : ""]));
+  const isEmpty = (st, c) => st.fields.every(([f]) => f === "year" || !String(c[f] ?? "").trim());
+  const setCard = (i, f, v) => setCards({ ...cards, [s.k]: list.map((c, j) => j === i ? { ...c, [f]: v } : c) });
+  function check(st, arr) {
+    for (let i = 0; i < arr.length; i++) {
+      const c = arr[i], name = `${st.item} ${i + 1}`;
+      for (const f of st.need) if (!String(c[f] ?? "").trim()) return `${name}: fill in "${st.fields.find(x => x[0] === f)[1].replace(/ \(.*\)/, "")}".`;
+      if (String(c.count ?? "").trim() && !(Number(c.count) >= 1)) return `${name}: the number must be 1 or more.`;
+      if (String(c.proofUrl ?? "").trim() && !/^https?:\/\//i.test(c.proofUrl.trim())) return `${name}: the link must start with https://`;
+    }
+    return "";
+  }
+  function saveStep() {
+    if (!s) return true;
+    const cleaned = list.filter(c => !isEmpty(s, c)), e = check(s, cleaned);
+    if (e) { setErr(e); return false; }
+    const next = { ...cards, [s.k]: cleaned };
+    setCards(next); localStorage.setItem(draftKey, JSON.stringify(next)); setSavedAt(new Date()); setErr("");
+    return true;
+  }
+  const go = n => { if (saveStep()) { setStep(n); setErr(""); } };
+  const total = WIZ.reduce((n, st) => n + (cards[st.k] || []).length, 0);
+  async function submit() {
+    const entries = WIZ.flatMap(st => (cards[st.k] || []).map(c => ({
+      category: st.k, year: c.year ? Number(c.year) : null, place: c.place?.trim() || null, count: String(c.count ?? "").trim() ? Number(c.count) : null,
+      period: c.period?.trim() || null, title: c.title?.trim() || null, description: c.description?.trim() || null, proofUrl: c.proofUrl?.trim() || null })));
+    setBusy(true); setErr("");
+    try { await api("/api/student/contributions/batch", { method: "POST", body: JSON.stringify({ entries }) }); localStorage.removeItem(draftKey); onSubmitted(); }
+    catch (e) { setErr(e.message); } finally { setBusy(false); }
+  }
+  const yearLabel = y => `${y} · Year ${years.indexOf(Number(y)) + 1}`;
+  function field(c, i, [f, label, ph, type]) {
+    const id = `w-${s.k}-${i}-${f}`;
+    const input = f === "year" ? <select id={id} value={c.year} onChange={e => setCard(i, "year", e.target.value)}>{years.map(y => <option key={y} value={y}>{yearLabel(y)}</option>)}</select>
+      : type === "textarea" ? <textarea id={id} rows="3" value={c[f]} onChange={e => setCard(i, f, e.target.value)} placeholder={ph} maxLength={2000}/>
+      : <input id={id} type={type || "text"} min={type === "number" ? 1 : undefined} inputMode={type === "number" ? "numeric" : undefined} value={c[f]} onChange={e => setCard(i, f, e.target.value)} placeholder={ph} maxLength={type === "url" ? 1000 : 200}/>;
+    const [main, opt] = label.split(" (");
+    return <label key={f} htmlFor={id}>{main}{opt && <small> ({opt}</small>}{input}</label>;
+  }
+  if (!years) return err ? <p className="formError">{err}</p> : <Skeleton rows={3}/>;
+  return <div className="wiz" ref={top}>
+    <ol className="wizSteps" aria-label="Steps">
+      {[...WIZ.map(w => w.title), "Check & submit"].map((t, i) => { const n = i < WIZ.length ? (cards[WIZ[i].k] || []).length : 0;
+        return <li key={t} className={i === step ? "now" : i < step ? "done" : ""}>
+          <button type="button" onClick={() => go(i)} aria-current={i === step ? "step" : undefined}><i>{i < step ? "✓" : i + 1}</i><span>{t}</span>{n > 0 && <em>{n}</em>}</button></li>; })}
+    </ol>
+    {s ? <section className="wizCard" key={s.k}>
+      <div className="wizHead"><span className={`cIcon c-${s.k.toLowerCase()}`}><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={CAT_ICONS[s.k]}/></svg></span>
+        <div><p className="wizKicker">Step {step + 1} of {WIZ.length + 1}</p><h3>{s.title}</h3><span>{s.q}</span></div></div>
+      {list.length === 0 && <div className="wizEmpty">Nothing added yet. Add one below, or skip this step if you did not do it.</div>}
+      {list.map((c, i) => <div className="placeCard" key={i}>
+        <div className="placeTop"><b>{s.item} {i + 1}</b><button type="button" className="busyX" aria-label={`Remove ${s.item} ${i + 1}`} onClick={() => setCards({ ...cards, [s.k]: list.filter((_, j) => j !== i) })}>&#10005;</button></div>
+        {s.pair ? <><div className="pairRow">{s.fields.slice(0, 2).map(fd => field(c, i, fd))}</div>{s.fields.slice(2).map(fd => field(c, i, fd))}</> : s.fields.map(fd => field(c, i, fd))}
+      </div>)}
+      <button type="button" className="addPlace" onClick={() => setCards({ ...cards, [s.k]: [...list, blank(s)] })}>{s.add}</button>
+      {err && <p className="formError">{err}</p>}
+      <div className="wizFoot">
+        <button type="button" className="btn" disabled={step === 0} onClick={() => go(step - 1)}>&larr; Back</button>
+        <span className="wizSaved">{savedAt ? `✓ Saved at ${savedAt.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}</span>
+        <button type="button" className="btn" onClick={saveStep}>Save</button>
+        <button type="button" className="joinBtn sm" onClick={() => go(step + 1)}>{list.some(c => !isEmpty(s, c)) ? "Save & next →" : "Skip →"}</button>
+      </div>
+    </section> : <section className="wizCard">
+      <div className="wizHead"><span className="cIcon c-other">&#10003;</span><div><p className="wizKicker">Last step</p><h3>Check before you submit</h3><span>Your anchor and zone in-charge will see exactly this.</span></div></div>
+      {total === 0 ? <div className="wizEmpty">You have not added anything yet. Go back and add what you did.</div> :
+        WIZ.map((st, idx) => (cards[st.k] || []).length > 0 && <div className="revGroup" key={st.k}>
+          <div className="revTop"><b>{st.title}</b><em>{(cards[st.k] || []).length}</em><button type="button" className="linkBtn" onClick={() => setStep(idx)}>Edit</button></div>
+          <ul>{cards[st.k].map((c, i) => <li key={i}>{cardLine(st.k, c).filter(Boolean).join(" · ")}</li>)}</ul></div>)}
+      {total > 0 && WIZ.some(st => !(cards[st.k] || []).length) && <p className="muted revSkip">Skipped: {WIZ.filter(st => !(cards[st.k] || []).length).map(st => st.title).join(", ")}</p>}
+      {total > 0 && <label className="confirmRow"><input type="checkbox" checked={confirm} onChange={e => setConfirm(e.target.checked)}/> I confirm these details are true.</label>}
+      {err && <p className="formError">{err}</p>}
+      <div className="wizFoot">
+        <button type="button" className="btn" onClick={() => setStep(WIZ.length - 1)}>&larr; Back</button>
+        {onCancel ? <button type="button" className="btn" onClick={onCancel}>Cancel</button> : <span/>}
+        <span/>
+        <button type="button" className="joinBtn sm" disabled={!confirm || busy || total === 0} onClick={submit}>{busy ? "Submitting..." : `Submit ${plural(total, "contribution", "contributions")}`}</button>
+      </div>
+    </section>}
+  </div>;
+}
+
+function SubmittedView({ profile, contributions, onAddMore }) {
+  const n = st => contributions.filter(c => c.status === st).length;
+  return <div className="subWrap">
+    <div className="subCard">
+      <div className="subTick" aria-hidden="true"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-16"/></svg></div>
+      <p className="wizKicker">Contribution</p>
+      <h2>Submitted</h2>
+      <p>{profile.status === "VERIFIED" ? "You are a verified volunteer. Each contribution is counted once your zone in-charge accepts it."
+        : `Your anchor at ${profile.college} will check your details. Events unlock as soon as you are approved.`}</p>
+      <div className="subStats"><span><b>{n("PENDING")}</b>In review</span><span><b>{n("VERIFIED")}</b>Accepted</span><span><b>{n("REJECTED")}</b>Need changes</span></div>
+      <YearSummary list={contributions}/>
+      <button type="button" className="btn" onClick={onAddMore}>+ Add more contributions</button>
+    </div>
+  </div>;
+}
+
+/* ---------- approval celebration: gold card, confetti, then it turns to dust and events open ---------- */
+function drawCelebration(w, h, name) {
+  const cv = document.createElement("canvas"); cv.width = Math.round(w); cv.height = Math.round(h);
+  const g = cv.getContext("2d"), r = 30;
+  const grad = g.createLinearGradient(0, 0, w, h); grad.addColorStop(0, "#fff1b8"); grad.addColorStop(0.45, "#ffcf3d"); grad.addColorStop(1, "#e7a300");
+  g.fillStyle = grad; g.beginPath(); g.moveTo(r, 0); g.arcTo(w, 0, w, h, r); g.arcTo(w, h, 0, h, r); g.arcTo(0, h, 0, 0, r); g.arcTo(0, 0, w, 0, r); g.closePath(); g.fill();
+  g.textAlign = "center"; g.fillStyle = "#2a1d00";
+  g.beginPath(); g.arc(w / 2, 64, 34, 0, Math.PI * 2); g.fillStyle = "#1c150a"; g.fill();
+  g.fillStyle = "#ffd45a"; g.font = "700 34px system-ui, sans-serif"; g.fillText("★", w / 2, 76);
+  g.fillStyle = "#5a4310"; g.font = "800 12px system-ui, sans-serif"; g.fillText("APPROVED BY YOUR ANCHOR", w / 2, 128);
+  g.fillStyle = "#1c150a"; g.font = `600 ${w < 420 ? 26 : 34}px "Fraunces Variable", Georgia, serif`; g.fillText(`Congratulations${name ? `, ${name}` : ""}!`, w / 2, 172);
+  g.fillStyle = "#3d2e08"; g.font = "500 15px system-ui, sans-serif";
+  g.fillText("You are now a verified Maatram volunteer.", w / 2, 206); g.fillText("Events are unlocked.", w / 2, 228);
+  return cv;
+}
+function dustify(source, rect, host, done) {
+  const W = source.width, H = source.height, data = source.getContext("2d").getImageData(0, 0, W, H).data, N = 36;
+  const layers = Array.from({ length: N }, () => new ImageData(W, H));
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4; if (!data[i + 3]) continue;
+    const l = Math.min(N - 1, Math.floor(N * (Math.random() + 2 * x / W) / 3)), d = layers[l].data;
+    d[i] = data[i]; d[i + 1] = data[i + 1]; d[i + 2] = data[i + 2]; d[i + 3] = data[i + 3];
+  }
+  layers.forEach((img, i) => {
+    const cv = document.createElement("canvas"); cv.width = W; cv.height = H; cv.getContext("2d").putImageData(img, 0, 0);
+    Object.assign(cv.style, { position: "fixed", left: rect.left + "px", top: rect.top + "px", width: rect.width + "px", height: rect.height + "px", pointerEvents: "none" });
+    host.appendChild(cv);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      cv.style.setProperty("--dl", `${i * 38}ms`);                       // timing lives in CSS (.dustHost canvas)
+      const a = (Math.random() - 0.5) * Math.PI / 2.2;
+      cv.style.transform = `translate(${70 + 120 * Math.cos(a)}px, ${-60 + 120 * Math.sin(a)}px) rotate(${(Math.random() - 0.5) * 28}deg)`;
+      cv.style.opacity = "0"; cv.style.filter = "blur(1.5px)";
+    }));
+  });
+  setTimeout(done, N * 38 + 1700);
+}
+function Celebration({ name, onDone }) {
+  const [phase, setPhase] = useState("submitted"); const card = useRef(null), host = useRef(null), finished = useRef(false);
+  const finish = () => { if (!finished.current) { finished.current = true; onDone(); } };
+  useEffect(() => {
+    const t1 = setTimeout(() => setPhase("gold"), 1300);
+    const t2 = setTimeout(async () => {
+      if (!card.current) return;
+      try { await document.fonts.ready; } catch {}
+      const rect = card.current.getBoundingClientRect();
+      const cv = drawCelebration(rect.width, rect.height, name);
+      setPhase("dust"); dustify(cv, rect, host.current, finish);
+    }, 5200);
+    return () => { clearTimeout(t1); clearTimeout(t2); };
+  }, []);
+  return <div className={`celeb ${phase}`} role="dialog" aria-modal="true" aria-label="Congratulations">
+    {phase !== "dust" && <div ref={card} className={`celebCard ${phase}`}>
+      {phase === "submitted" ? <>
+        <div className="subTick" aria-hidden="true"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-16"/></svg></div>
+        <p className="wizKicker">Contribution</p><h2>Submitted</h2><p>Waiting for your anchor...</p>
+      </> : <>
+        <div className="celebMedal" aria-hidden="true">&#9733;</div>
+        <p className="celebKicker">Approved by your anchor</p>
+        <h2>Congratulations{name ? `, ${name}` : ""}!</h2>
+        <p>You are now a verified Maatram volunteer.<br/>Events are unlocked.</p>
+      </>}
+    </div>}
+    {phase === "gold" && <div className="confetti" aria-hidden="true">{Array.from({ length: 70 }).map((_, i) =>
+      <i key={i} style={{ "--x": `${Math.random() * 100}vw`, "--d": `${Math.random() * 0.9}s`, "--t": `${2.2 + Math.random() * 1.8}s`, "--r": `${Math.random() * 720 - 360}deg`, "--w": `${6 + Math.random() * 8}px` }}/>)}</div>}
+    <div ref={host} className="dustHost"/>
+    <button type="button" className="celebSkip" onClick={finish}>Skip &rarr;</button>
+  </div>;
+}
+
 function StudentDashboard({me}) {
   const [profile,setProfile]=useState(null); const [contributions,setContributions]=useState([]);
   const [stats,setStats]=useState({submittedCount:0,verifiedCount:0,currentContributionUnlocked:false});
-  const [form,setForm]=useState({title:"",description:"",date:"",hours:1,proofUrl:"",category:"PHYSICAL_VERIFICATION"});
-  const [previousForm,setPreviousForm]=useState({title:"",description:"",date:"",hours:1,proofUrl:"",category:"PHYSICAL_VERIFICATION"});
-  const [notice,setNotice]=useState(""); const [loading,setLoading]=useState(false); const [errors,setErrors]=useState({});
+  const [addingMore,setAddingMore]=useState(false); const [celebrate,setCelebrate]=useState(false);
+  const [notice,setNotice]=useState("");
   const [tab,setTab]=useState("profile"); const [contacts,setContacts]=useState(null);
   const [loadState,setLoadState]=useState("loading");
   async function load() {
@@ -1271,32 +1487,19 @@ function StudentDashboard({me}) {
     try { setContacts(await api("/api/student/contacts")); } catch {}
   }
   useEffect(()=>{load();},[]);
-  async function addContribution(e,kind) {
-    e.preventDefault();
-    const values=kind==="PREVIOUS"?previousForm:form;
-    if(!values.title.trim() || !values.date || Number(values.hours)<1) {
-      setErrors({form:"Complete the title, date and hours before submitting."}); return;
-    }
-    setLoading(true); setErrors({});
-    try {
-      await api("/api/student/contributions",{method:"POST",body:JSON.stringify({...values,hours:Number(values.hours),kind})});
-      if(kind==="PREVIOUS") setPreviousForm({title:"",description:"",date:"",hours:1,proofUrl:"",category:values.category||"PHYSICAL_VERIFICATION"});
-      else setForm({title:"",description:"",date:"",hours:1,proofUrl:"",category:"PHYSICAL_VERIFICATION"});
-      setNotice("Submitted. Add another one if you did more volunteering.");
-      load();
-    } catch(err){ setErrors({form:err.message}); }
-    finally { setLoading(false); }
-  }
+  const celebKey = `maatram_celebrated_${me?.id||me?.email||""}`;
+  useEffect(()=>{ if (profile && profile.status==="VERIFIED" && !localStorage.getItem(celebKey)) setCelebrate(true); },[profile]);
   async function deleteContribution(id) {
     if(!(await askConfirm("Delete this pending contribution?",{title:"Delete contribution",confirmText:"Delete",danger:true}))) return;
     try { await api(`/api/student/contributions/${id}`,{method:"DELETE"}); setNotice("Contribution deleted"); load(); }
-    catch(err){ setErrors({form:err.message}); }
+    catch(err){ setNotice(err.message); }
   }
   if (loadState==="loading") return <section className="panel" style={{margin:24}}><p className="muted">Loading your profile...</p></section>;
   if (loadState==="error") return <section className="panel" style={{margin:24}}><p className="formError">Could not reach the server. Your details are safe.</p><button className="btn primary" onClick={()=>{setLoadState("loading");load();}}>Try again</button></section>;
   if (!profile) return <ProfileForm onCreated={load}/>;
   const NAV=[["profile","profile","Profile"],["contribution","contribution","Contribution"],["events","events","Events"],["availability","availability","Availability"],["settings","settings","Settings"]];
   return <div className="plannerLayout">
+    {celebrate && <Celebration name={(profile.name||"").split(" ")[0]} onDone={()=>{ localStorage.setItem(celebKey,"1"); setCelebrate(false); setTab("events"); window.scrollTo({top:0}); }}/>}
     <SideNav items={NAV} tab={tab} setTab={setTab} label="Student navigation"/>
     <div className="dashboardShell plannerContent">
     {tab==="settings" && <section className="panel settingsPanel">
@@ -1388,48 +1591,28 @@ function StudentDashboard({me}) {
     {tab==="contribution" && <div className="ctab">
       <header className="ctHead">
         <div><p className="ctKicker">Contribution</p><h2>Share what you have done</h2>
-          <p>Add a contribution and it goes to your college anchor and your zone in-charge. It is counted once it is accepted.</p></div>
+          <p>Go step by step: physical verification, tele-verification, palm seeds, school visits and anything else. Save each step, check everything, then submit once.</p></div>
         <div className="ctSteps" aria-hidden="true"><span><i>1</i>Add</span><b/><span><i>2</i>Review</span><b/><span><i>3</i>Counted</span></div>
       </header>
-
-      <div className="ctGrid">
-        <form className="ctForm" onSubmit={e=>addContribution(e,"PREVIOUS")}>
-          <h3>New contribution</h3>
-          <div className="ctTypes" role="radiogroup" aria-label="Type of contribution">
-            {CATEGORIES.filter(([k])=>k!=="SPOC").map(([k,label])=>
-              <button type="button" role="radio" aria-checked={previousForm.category===k} key={k} className={`ctType c-${k.toLowerCase()} ${previousForm.category===k?"on":""}`}
-                onClick={()=>setPreviousForm({...previousForm,category:k})}>
-                <span className="cIcon"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={CAT_ICONS[k]}/></svg></span>
-                <span>{label}</span>
-              </button>)}
-          </div>
-          <div className="ctFields">
-            <div className="field full"><label>Title</label><input value={previousForm.title} onChange={e=>setPreviousForm({...previousForm,title:e.target.value})} placeholder="e.g. Planted 120 palm seeds" required/></div>
-            <div className="field full"><label>Describe it</label><textarea value={previousForm.description} onChange={e=>setPreviousForm({...previousForm,description:e.target.value})} placeholder="Where it was, what you did, who was with you" required/></div>
-            <div className="field"><label>Date</label><input type="date" max={new Date().toISOString().slice(0,10)} value={previousForm.date} onChange={e=>setPreviousForm({...previousForm,date:e.target.value})} required/></div>
-            <div className="field"><label>Hours</label><input type="number" min="1" max="10000" value={previousForm.hours} onChange={e=>setPreviousForm({...previousForm,hours:e.target.value})} required/></div>
-            <div className="field full"><label>Proof link <small>(optional)</small></label><input type="url" value={previousForm.proofUrl} onChange={e=>setPreviousForm({...previousForm,proofUrl:e.target.value})} placeholder="https://drive.google.com/..."/></div>
-          </div>
-          {errors.form && <p className="formError">{errors.form}</p>}
-          {notice && <p className="formSuccess">{notice}</p>}
-          <button className="primaryButton ctSubmit" disabled={loading}>{loading?"Submitting...":"Submit contribution"}</button>
-          <p className="ctHint">Done more than one kind of volunteering? Pick another type and submit again. Add as many as you like.</p>
-        </form>
-
-        <aside className="ctList">
-          <h3>Your submissions</h3>
-          {contributions.length===0 ? <div className="ctEmpty"><div className="ctEmptyArt" aria-hidden="true">&#127793;</div><strong>Nothing yet</strong><p>Your first contribution will appear here with its status.</p></div> :
+      {notice && <Notice text={notice} onClose={()=>setNotice("")}/>}
+      {(addingMore || contributions.filter(c=>c.kind!=="CURRENT").length===0)
+        ? <ContributionWizard draftKey={`maatram_contrib_draft_${me?.id||me?.email||""}`} onSubmitted={()=>{setAddingMore(false); load(); window.scrollTo({top:0,behavior:"smooth"});}} onCancel={contributions.length?()=>setAddingMore(false):null}/>
+        : <>
+          <SubmittedView profile={profile} contributions={contributions} onAddMore={()=>setAddingMore(true)}/>
+          <aside className="ctList subList">
+            <h3>Your submissions</h3>
             <ol className="ctTimeline">{contributions.map(c=>{const st=c.status==="VERIFIED"?"accepted":c.status.toLowerCase();
               return <li key={c.id} className={`ctItem ${st}`}>
                 <span className="ctDot" aria-hidden="true"/>
                 <div className="ctBody">
                   <div className="ctTop"><strong>{c.title}</strong><span className={`ctStatus ${st}`}>{c.status==="VERIFIED"?"Accepted":c.status==="PENDING"?"In review":"Rejected"}</span></div>
-                  <span className="ctMeta">{(CATEGORIES.find(x=>x[0]===c.category)||[0,"Other"])[1]} · {c.date} · {c.hours} h</span>
+                  <span className="ctMeta">{contribMeta(c)}</span>
+                  {safeUrl(c.proofUrl) && <a className="proof" href={c.proofUrl} target="_blank" rel="noopener noreferrer">{c.category === "OTHER" ? "Link" : "Photos"}</a>}
                   {c.rejectReason && <span className="formError">Reason: {c.rejectReason}</span>}
                   {c.status==="PENDING" && <button type="button" className="ctDelete" onClick={()=>deleteContribution(c.id)}>Remove</button>}
-                </div></li>;})}</ol>}
-        </aside>
-      </div>
+                </div></li>;})}</ol>
+          </aside>
+        </>}
     </div>}
     {tab==="availability" && <StudentAvailability/>}
     {tab==="events" && (profile.status==="VERIFIED" ? <StudentEvents spocFor={stats.spocFor||[]} onSetAvailability={()=>setTab("availability")}/> :

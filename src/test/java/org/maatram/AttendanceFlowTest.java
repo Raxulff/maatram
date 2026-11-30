@@ -111,7 +111,7 @@ class AttendanceFlowTest {
             var c = contributions.findByStudent(u).stream().filter(x -> x.getSource() == ContributionSource.APP_ATTENDANCE).toList();
             assertEquals(1, c.size());
             assertEquals(ContributionStatus.VERIFIED, c.get(0).getStatus());
-            assertEquals(3, c.get(0).getHours());
+            assertEquals(ContributionKind.CURRENT, c.get(0).getKind());
         }
         assertTrue(contributions.findByStudent(absent).isEmpty());
 

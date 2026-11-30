@@ -152,7 +152,6 @@ public class AttendanceService {
             var c = new Contribution();
             c.setStudent(a.getStudent()); c.setTitle(contributionTitle(e)); c.setDescription("Attended via Maatram app");
             c.setDate(e.getStartAt().atZone(ZoneOffset.UTC).toLocalDate());
-            c.setHours((int) Math.max(1, Math.round(java.time.Duration.between(e.getStartAt(), e.getEndAt()).toMinutes() / 60.0)));
             c.setSource(ContributionSource.APP_ATTENDANCE); c.setStatus(ContributionStatus.VERIFIED);
             c.setKind(ContributionKind.CURRENT); c.setVerifiedBy(actor.getId()); c.setVerifiedAt(Instant.now());
             contributions.save(c);

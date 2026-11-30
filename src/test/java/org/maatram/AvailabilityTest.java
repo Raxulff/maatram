@@ -94,6 +94,39 @@ class AvailabilityTest {
         events.deleteAll(java.util.List.of(exam, free, weekday));
     }
 
+    private org.springframework.test.web.servlet.ResultActions batch(User s, String entries) throws Exception {
+        return mvc.perform(as(post("/api/student/contributions/batch").contentType(MediaType.APPLICATION_JSON).content("{\"entries\":[" + entries + "]}"), s));
+    }
+
+    @Test
+    void theContributionWizardSavesEveryStepTogether() throws Exception {
+        User s = user(Role.STUDENT, ProfileStatus.PENDING);
+        var p = profiles.findByUser(s).orElseThrow(); p.setBatchStart(2024); p.setBatchEnd(2028); profiles.save(p);
+        int thisYear = LocalDate.now(AvailabilityService.IST).getYear();
+        mvc.perform(as(get("/api/student/contributions/years"), s)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0]").value(2024)).andExpect(jsonPath("$.length()").value(thisYear - 2024 + 1));
+        String all = String.join(",",
+                "{\"category\":\"PHYSICAL_VERIFICATION\",\"year\":2024,\"place\":\"Tambaram\",\"count\":5,\"proofUrl\":\"https://drive.google.com/x\"}",
+                "{\"category\":\"PHYSICAL_VERIFICATION\",\"year\":2025,\"place\":\"Avadi\",\"count\":3}",
+                "{\"category\":\"TELE_VERIFICATION\",\"year\":2025,\"count\":40,\"period\":\"June to August\",\"proofUrl\":\"https://x.y\"}",
+                "{\"category\":\"PALM_SEED\",\"year\":2024,\"place\":\"Adyar\",\"count\":120}",
+                "{\"category\":\"SCHOOL_VISIT\",\"year\":2025,\"place\":\"Govt High School, Avadi\",\"proofUrl\":\"https://drive.google.com/s\"}",
+                "{\"category\":\"OTHER\",\"title\":\"Blood camp\",\"description\":\"Helped register donors\"}");
+        batch(s, all).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(6))
+                .andExpect(jsonPath("$[0].title").value("Physical verification at Tambaram")).andExpect(jsonPath("$[0].year").value(2024))
+                .andExpect(jsonPath("$[2].proofUrl").doesNotExist())                      // tele-verification never keeps a proof
+                .andExpect(jsonPath("$[3].title").value("Palm seed plantation at Adyar (120 seeds)"))
+                .andExpect(jsonPath("$[4].title").value("School visit: Govt High School, Avadi"))
+                .andExpect(jsonPath("$[5].kind").value("PREVIOUS")).andExpect(jsonPath("$[0].hours").doesNotExist());
+        // one bad card refuses the whole submission, and nothing is half-saved
+        batch(s, "{\"category\":\"SCHOOL_VISIT\",\"year\":2024,\"place\":\"A\"},{\"category\":\"PHYSICAL_VERIFICATION\",\"year\":2024,\"place\":\"B\"}")
+                .andExpect(status().isBadRequest()).andExpect(status().reason(org.hamcrest.Matchers.containsString("card 2")));
+        batch(s, "{\"category\":\"TELE_VERIFICATION\",\"year\":2019,\"count\":4}").andExpect(status().isBadRequest());
+        batch(s, "{\"category\":\"PALM_SEED\",\"year\":2024,\"place\":\"X\",\"proofUrl\":\"javascript:alert(1)\"}").andExpect(status().isBadRequest());
+        batch(s, "{\"category\":\"SPOC\",\"year\":2024}").andExpect(status().isBadRequest());
+        mvc.perform(as(get("/api/student/contributions"), s)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(6));
+    }
+
     private Event event(String title, LocalDate day) {
         Event e = new Event();
         e.setTitle(title); e.setVenue("V");

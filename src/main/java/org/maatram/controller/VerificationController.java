@@ -95,7 +95,7 @@ public class VerificationController {
         StudentProfile p = profiles.findByUser(c.getStudent()).orElse(null);
         java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
         m.put("id", c.getId()); m.put("title", c.getTitle()); m.put("description", c.getDescription()); m.put("date", c.getDate());
-        m.put("hours", c.getHours()); m.put("proofUrl", c.getProofUrl()); m.put("category", c.getCategory()); m.put("kind", c.getKind());
+        m.put("year", c.getYear()); m.put("place", c.getPlace()); m.put("count", c.getCount()); m.put("period", c.getPeriod()); m.put("proofUrl", c.getProofUrl()); m.put("category", c.getCategory()); m.put("kind", c.getKind());
         m.put("status", c.getStatus()); m.put("rejectReason", c.getRejectReason());
         m.put("studentName", p == null ? null : p.getName()); m.put("college", p == null ? null : p.getCollege());
         m.put("batch", p == null || p.getBatchStart() == null ? null : p.getBatchStart() + "-" + p.getBatchEnd());

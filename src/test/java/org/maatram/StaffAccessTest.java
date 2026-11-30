@@ -42,7 +42,7 @@ class StaffAccessTest {
     }
     private Contribution contribution(User u) {
         Contribution c = new Contribution();
-        c.setStudent(u); c.setTitle("t"); c.setDate(LocalDate.now()); c.setHours(2); c.setStatus(ContributionStatus.PENDING);
+        c.setStudent(u); c.setTitle("t"); c.setDate(LocalDate.now()); c.setStatus(ContributionStatus.PENDING);
         return contributions.save(c);
     }
     private ResultActions login(String email, String password, String portal) throws Exception {

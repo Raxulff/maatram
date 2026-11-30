@@ -44,7 +44,7 @@ class ReallocationTest {
         profiles.save(p);
         for (int i = 0; i < verifiedContributions; i++) {
             Contribution c = new Contribution();
-            c.setStudent(u); c.setTitle("t" + i); c.setDate(LocalDate.now()); c.setHours(2); c.setStatus(ContributionStatus.VERIFIED);
+            c.setStudent(u); c.setTitle("t" + i); c.setDate(LocalDate.now()); c.setStatus(ContributionStatus.VERIFIED);
             contributions.save(c);
         }
         return u;
