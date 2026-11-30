@@ -1218,3 +1218,47 @@ button.evGo { border:0 !important; background:linear-gradient(135deg,#ffe27a,#ff
   .celeb .subTick path, .subCard .subTick path { animation:tickDraw .7s .25s ease-out forwards !important; }
   .celeb { animation:sheetFade .3s both !important; }
 }
+
+/* =====================================================================
+   v10 - availability = tick your free days (student calendar, office day planner)
+   ===================================================================== */
+.avQuick { display:flex; flex-wrap:wrap; gap:8px; }
+.calGrid { display:grid; grid-template-columns:repeat(7, minmax(0,1fr)); gap:10px; }
+.calDow { text-align:center; font-size:12px; font-weight:800; letter-spacing:.1em; text-transform:uppercase; color:var(--muted); padding-bottom:2px; }
+.calDow.wk { color:var(--gold-deep); }
+.dayCell { position:relative; margin:0 !important; aspect-ratio:1 / 1.02; min-height:74px; padding:8px 4px !important; display:flex !important; flex-direction:column; align-items:center; justify-content:center; gap:2px;
+  border-radius:20px !important; border:1.5px solid #ece2c8 !important; background:#fffdf8 !important; color:var(--ink) !important;
+  transition:transform .18s cubic-bezier(.2,.8,.2,1), box-shadow .18s, border-color .18s, background .25s; }
+.dayCell:hover { transform:translateY(-3px); border-color:var(--gold) !important; box-shadow:0 14px 26px -16px rgba(178,122,0,.7); }
+.dayCell:focus-visible { outline:none; box-shadow:var(--ring); }
+.dayCell.wk { background:#fffaec !important; }
+.dayCell b { font-family:var(--serif); font-size:26px; font-weight:600; line-height:1; }
+.dcTop { font-size:11px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+.dcTick { position:absolute; top:7px; right:7px; width:22px; height:22px; border-radius:50%; display:grid; place-items:center; border:1.5px dashed #e3d6b2; }
+.dayCell.on { border-color:#e8b100 !important; background:linear-gradient(150deg,#ffe98f 0%,#ffc21a 60%,#f0a800 100%) !important; color:#1c150a !important;
+  box-shadow:0 16px 30px -14px rgba(240,168,0,.95); animation:tickPop .42s cubic-bezier(.2,1.6,.4,1); }
+.dayCell.on .dcTop { color:#5a4310; }
+.dayCell.on .dcTick { border:0; background:#1c150a; box-shadow:0 0 0 3px rgba(255,255,255,.55); animation:badgeIn .35s cubic-bezier(.2,1.6,.4,1); }
+.tickSvg { width:14px; height:14px; } .tickSvg path { fill:none; stroke:#ffd45a; stroke-width:3.2; stroke-linecap:round; stroke-linejoin:round; stroke-dasharray:22; stroke-dashoffset:22; animation:tickDraw .35s .1s ease-out forwards; }
+.dayCell.on::after { content:""; position:absolute; inset:-2px; border-radius:22px; border:2px solid #ffd45a; opacity:0; animation:ring .55s ease-out; pointer-events:none; }
+@keyframes tickPop { 0% { transform:scale(.88); } 60% { transform:scale(1.07); } 100% { transform:scale(1); } }
+@keyframes badgeIn { from { transform:scale(0) rotate(-90deg); } to { transform:none; } }
+@keyframes ring { from { opacity:.9; transform:scale(.92); } to { opacity:0; transform:scale(1.18); } }
+.calBlank { }
+.calGrid.plan { gap:6px; }
+.planCell { margin:0 !important; min-height:64px; padding:6px 2px !important; display:flex !important; flex-direction:column; align-items:center; justify-content:center; gap:1px;
+  border-radius:14px !important; border:1px solid rgba(46,158,87,.25) !important; background:rgba(46,158,87,var(--a)) !important; color:#0f3d20 !important; transition:transform .12s; }
+.planCell:hover { transform:scale(1.05); } .planCell.on { outline:3px solid var(--ink); outline-offset:1px; }
+.planCell span { font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; min-height:12px; }
+.planCell b { font-size:17px; font-weight:800; line-height:1.1; } .planCell em { font-style:normal; font-size:11.5px; font-weight:800; }
+@media (max-width:640px) {
+  .calGrid { gap:6px; } .dayCell { min-height:58px; border-radius:15px !important; } .dayCell b { font-size:20px; }
+  .dcTop { font-size:9.5px; } .dcTick { width:18px; height:18px; top:4px; right:4px; } .tickSvg { width:11px; height:11px; }
+  .planCell { min-height:54px; } .planCell b { font-size:15px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dayCell.on { animation:tickPop .42s cubic-bezier(.2,1.6,.4,1) !important; }
+  .dayCell.on .dcTick { animation:badgeIn .35s cubic-bezier(.2,1.6,.4,1) !important; }
+  .tickSvg path { animation:tickDraw .35s .1s ease-out forwards !important; }
+  .dayCell.on::after { animation:ring .55s ease-out !important; }
+}

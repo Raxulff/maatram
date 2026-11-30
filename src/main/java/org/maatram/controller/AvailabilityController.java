@@ -7,7 +7,6 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 import java.time.Instant;
-import java.time.LocalDate;
 import java.util.Map;
 
 @RestController
@@ -26,7 +25,7 @@ public class AvailabilityController {
     @PreAuthorize("hasRole('STUDENT')")
     public Map<String, Object> save(Authentication auth, @RequestBody AvailabilityService.AvailabilityRequest r) { return service.save(me(auth), r); }
 
-    /** Who can come: free / busy / outside usual times / not set, for verified students of the given zones. */
+    /** Who can come on the event day: free / not free / not shared yet, for verified students of the given zones. */
     @GetMapping("/api/office/availability/check")
     @PreAuthorize("hasRole('MODERATOR')")
     public Map<String, Object> check(@RequestParam Instant start, @RequestParam(required = false) Instant end,
@@ -34,12 +33,10 @@ public class AvailabilityController {
         return service.check(start, end, zones);
     }
 
-    /** Free students per day and part of the day, to pick the best time for an event. */
+    /** Free students on each of the next 30 days, to pick the best day for an event. */
     @GetMapping("/api/office/availability/heatmap")
     @PreAuthorize("hasRole('MODERATOR')")
-    public Map<String, Object> heatmap(@RequestParam(required = false, defaultValue = "") String zones,
-                                       @RequestParam(required = false) LocalDate from,
-                                       @RequestParam(required = false, defaultValue = "21") int days) {
-        return service.heatmap(zones, from, days);
+    public Map<String, Object> heatmap(@RequestParam(required = false, defaultValue = "") String zones) {
+        return service.heatmap(zones);
     }
 }

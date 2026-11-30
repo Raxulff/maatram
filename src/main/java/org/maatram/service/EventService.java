@@ -216,12 +216,12 @@ public class EventService {
     }
 
     private StudentEventView view(Event e, EventApplication a, User student) {
-        var fit = availability == null ? new AvailabilityService.Fit("UNKNOWN", null) : availability.fitFor(student, e.getStartAt(), e.getEndAt());
+        String fit = availability == null ? "UNKNOWN" : availability.fitFor(student, e.getStartAt(), e.getEndAt());
         return new StudentEventView(e.getId(), e.getTitle(), e.getDescription(), e.getVenue(), e.getZone(), e.getLocationLink(), e.getStartAt(),
                 e.getEndAt(), e.getApplyDeadline(), e.getStatus().name(),
                 a == null ? null : a.getResponse().name(), a == null ? null : a.getStatus().name(),
                 a == null || a.getEagerness() == null ? null : a.getEagerness().name(),
-                a == null ? MAX_EDITS : Math.max(0, MAX_EDITS - a.getEditCount()), fit.status(), fit.reason());
+                a == null ? MAX_EDITS : Math.max(0, MAX_EDITS - a.getEditCount()), fit);
     }
 
     /** After the first answer a student may change it this many times; after that they can only decline. */

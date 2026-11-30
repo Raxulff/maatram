@@ -12,13 +12,14 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.util.*;
 
 /**
- * Demo availability (SEED_DEMO=true), after the demo students exist: most demo students say when they are free
- * (weekend people, evening people, flexible ones), some colleges have semester exams coming up, a few students travel.
- * Only demo students without availability are filled, so it is safe on every start.
+ * Demo availability (SEED_DEMO=true): most demo students tick their free days in the next 30 days (weekend people,
+ * weekday people, flexible ones); colleges with exams coming up tick nothing during the exam weeks. Demo students
+ * whose ticked days have all passed get new ones on the next start, so the demo always looks current.
  */
 @Component
 public class AvailabilitySeed {
@@ -31,49 +32,51 @@ public class AvailabilitySeed {
         this.enabled = enabled; this.profiles = profiles; this.repo = repo;
     }
 
-    private static String pattern(Random rnd) {
-        char[] w = "0".repeat(Availability.SLOTS).toCharArray();
-        double kind = rnd.nextDouble();
-        for (int day = 0; day < 7; day++) for (int s = 0; s < 3; s++) {
-            boolean weekend = day >= 5;
-            double p = kind < 0.40 ? (weekend ? 0.9 : s == 2 ? 0.2 : 0.03)          // weekend volunteers
-                     : kind < 0.72 ? (weekend ? (s == 2 ? 0.4 : 0.6) : s == 2 ? 0.7 : 0.05)   // after-college evenings
-                     : kind < 0.88 ? 0.6                                           // flexible
-                     : (day == 6 && s == 0 ? 0.9 : 0.05);                          // rarely free
-            if (rnd.nextDouble() < p) w[day * 3 + s] = '1';
-        }
-        return new String(w);
-    }
-
     @EventListener(ApplicationReadyEvent.class)
     @Order(20)
     public void seed() {
         if (!enabled) return;
-        Set<Long> done = new HashSet<>();
-        for (Availability a : repo.findAll()) done.add(a.getUser().getId());
-        List<User> demo = new ArrayList<>();
+        LocalDate today = AvailabilityService.today();
+        Map<Long, Availability> existing = new HashMap<>();
+        for (Availability a : repo.findAll()) existing.put(a.getUser().getId(), a);
         Map<Long, String> collegeOf = new HashMap<>();
-        for (var p : profiles.findAll())
-            if (p.getUser().getEmail().endsWith(DemoDataSeed.DOMAIN) && !done.contains(p.getUser().getId())) { demo.add(p.getUser()); collegeOf.put(p.getUser().getId(), p.getCollege()); }
+        List<User> demo = new ArrayList<>();
+        for (var p : profiles.findAll()) {
+            User u = p.getUser();
+            if (!u.getEmail().endsWith(DemoDataSeed.DOMAIN)) continue;
+            Availability a = existing.get(u.getId());
+            if (a != null && a.hasUpcoming(today)) continue;
+            demo.add(u); collegeOf.put(u.getId(), p.getCollege());
+        }
         if (demo.isEmpty()) return;
-        demo.sort(Comparator.comparing(User::getEmail));
-        Random rnd = new Random(7);
-        LocalDate today = LocalDate.now(AvailabilityService.IST);
-        // about a third of the colleges have semester exams in the coming weeks
+        // about a third of the colleges have exams in the coming weeks (same colleges every time)
         Map<String, LocalDate[]> exams = new HashMap<>();
+        Random cr = new Random(7);
         for (String c : new TreeSet<>(collegeOf.values()))
-            if (rnd.nextDouble() < 0.35) { LocalDate s = today.plusDays(4 + rnd.nextInt(24)); exams.put(c, new LocalDate[]{s, s.plusDays(7 + rnd.nextInt(8))}); }
+            if (cr.nextDouble() < 0.35) { LocalDate s = today.plusDays(4 + cr.nextInt(18)); exams.put(c, new LocalDate[]{s, s.plusDays(6 + cr.nextInt(8))}); }
         int saved = 0;
         for (User u : demo) {
-            if (rnd.nextDouble() < 0.15) continue;                              // some students have not told us yet
-            Availability a = new Availability(); a.setUser(u); a.setWeekly(pattern(rnd));
+            Random rnd = new Random(u.getId() * 7919L + today.toEpochDay() / 30);
+            if (rnd.nextDouble() < 0.15) continue;                                // some students have not ticked anything yet
+            double kind = rnd.nextDouble();
             LocalDate[] ex = exams.get(collegeOf.get(u.getId()));
-            if (ex != null && rnd.nextDouble() < 0.85) a.getBusy().add(new Availability.BusyPeriod(ex[0], ex[1], "Semester exams"));
-            if (rnd.nextDouble() < 0.08) { LocalDate s = today.plusDays(2 + rnd.nextInt(30)); a.getBusy().add(new Availability.BusyPeriod(s, s.plusDays(2 + rnd.nextInt(4)), "Travel")); }
-            if (rnd.nextDouble() < 0.06) { LocalDate s = today.plusDays(1 + rnd.nextInt(30)); a.getBusy().add(new Availability.BusyPeriod(s, s.plusDays(1 + rnd.nextInt(3)), "Practicals")); }
-            a.setUpdatedAt(java.time.Instant.now().minusSeconds(3600L * rnd.nextInt(24 * 20)));
+            Availability a = existing.getOrDefault(u.getId(), null);
+            if (a == null) { a = new Availability(); a.setUser(u); }
+            a.getDates().clear();
+            for (int i = 0; i < Availability.DAYS; i++) {
+                LocalDate d = today.plusDays(i);
+                if (ex != null && !d.isBefore(ex[0]) && !d.isAfter(ex[1])) continue;  // exam weeks: not free
+                boolean weekend = d.getDayOfWeek() == DayOfWeek.SATURDAY || d.getDayOfWeek() == DayOfWeek.SUNDAY;
+                double p = kind < 0.45 ? (weekend ? 0.85 : 0.08)                 // weekend volunteers
+                         : kind < 0.70 ? (weekend ? 0.55 : 0.35)                 // some weekdays too
+                         : kind < 0.88 ? 0.5                                     // flexible
+                         : (d.getDayOfWeek() == DayOfWeek.SUNDAY ? 0.6 : 0.02);  // rarely free
+                if (rnd.nextDouble() < p) a.getDates().add(d);
+            }
+            if (a.getDates().isEmpty()) continue;
+            a.setUpdatedAt(java.time.Instant.now().minusSeconds(3600L * rnd.nextInt(24 * 10)));
             repo.save(a); saved++;
         }
-        log.info("Demo availability: {} students, {} colleges with exams coming up", saved, exams.size());
+        log.info("Demo availability: {} students ticked their free days, {} colleges with exams coming up", saved, exams.size());
     }
 }

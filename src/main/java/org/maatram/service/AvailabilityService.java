@@ -13,15 +13,12 @@ import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 /**
- * The availability planner: students say when they are usually free and when they are busy; the office sees,
- * before publishing, how many students of the chosen zones can actually come at a given time, and which
- * days and times suit most of them.
+ * The availability planner: students tick the days they are free in the next 30 days; the office sees, before
+ * publishing, how many students of the chosen zones are free on each day and on the day it picked.
  */
 @Service
 public class AvailabilityService {
     public static final ZoneId IST = ZoneId.of("Asia/Kolkata");
-    public static final String[] SLOT_NAMES = {"Morning", "Afternoon", "Evening"};
-    public static final int MAX_BUSY = 20, MAX_DAYS = 42;
 
     private final AvailabilityRepository repo;
     private final StudentProfileRepository profiles;
@@ -31,45 +28,37 @@ public class AvailabilityService {
         this.repo = repo; this.profiles = profiles; this.colleges = colleges;
     }
 
-    // ---------- time helpers ----------
-    public static int slotOf(int hour) { return hour < 12 ? 0 : hour < 17 ? 1 : 2; }
-    public static int index(LocalDate d, int slot) { return (d.getDayOfWeek().getValue() - 1) * 3 + slot; }
+    public static LocalDate today() { return LocalDate.now(IST); }
 
-    /** The weekly slots and the calendar dates (in India time) that an event from start to end touches. */
-    public record Window(Set<Integer> slots, Set<LocalDate> dates) {}
-    public static Window window(Instant start, Instant end) {
-        if (end == null || !end.isAfter(start)) end = start.plus(1, ChronoUnit.HOURS);
-        if (Duration.between(start, end).toDays() > 7) end = start.plus(7, ChronoUnit.DAYS);
-        Set<Integer> slots = new TreeSet<>(); Set<LocalDate> dates = new TreeSet<>();
-        for (Instant t = start; t.isBefore(end); t = t.plus(30, ChronoUnit.MINUTES)) {
-            ZonedDateTime z = t.atZone(IST);
-            dates.add(z.toLocalDate()); slots.add(index(z.toLocalDate(), slotOf(z.getHour())));
-        }
-        return new Window(slots, dates);
+    /** The calendar days (India time) an event from start to end touches; at most a week. */
+    public static Set<LocalDate> days(Instant start, Instant end) {
+        LocalDate first = start.atZone(IST).toLocalDate();
+        LocalDate last = end == null || !end.isAfter(start) ? first : end.minusSeconds(1).atZone(IST).toLocalDate();
+        if (ChronoUnit.DAYS.between(first, last) > 6) last = first.plusDays(6);
+        Set<LocalDate> out = new TreeSet<>();
+        for (LocalDate d = first; !d.isAfter(last); d = d.plusDays(1)) out.add(d);
+        return out;
     }
 
-    /** FREE (fits the weekly pattern), BUSY (inside a busy period), NOT_FREE (outside their usual free times) or UNKNOWN (not set). */
-    public record Fit(String status, String reason) {}
-    public static Fit fit(Availability a, Window w) {
-        if (a == null) return new Fit("UNKNOWN", null);
-        for (LocalDate d : w.dates()) { var b = a.busyOn(d); if (b != null) return new Fit("BUSY", b.getReason()); }
-        for (int s : w.slots()) if (!a.freeAt(s)) return new Fit("NOT_FREE", null);
-        return new Fit("FREE", null);
+    /** FREE (ticked every day of the event), NOT_FREE (has ticked days, but not these) or UNKNOWN (has not ticked anything). */
+    public static String fit(Availability a, Set<LocalDate> days) {
+        if (a == null || !a.hasUpcoming(today())) return "UNKNOWN";
+        for (LocalDate d : days) if (!a.freeOn(d)) return "NOT_FREE";
+        return "FREE";
     }
-    public Fit fitFor(User student, Instant start, Instant end) { return fit(repo.findByUser(student).orElse(null), window(start, end)); }
+    public String fitFor(User student, Instant start, Instant end) { return fit(repo.findByUser(student).orElse(null), days(start, end)); }
 
     // ---------- student side ----------
-    public record BusyIn(LocalDate from, LocalDate to, String reason) {}
-    public record AvailabilityRequest(String weekly, List<BusyIn> busy) {}
+    public record AvailabilityRequest(List<LocalDate> dates) {}
 
     public Map<String, Object> view(Availability a) {
+        LocalDate today = today();
+        List<String> upcoming = a == null ? List.of() : a.getDates().stream().filter(d -> !d.isBefore(today)).sorted().map(LocalDate::toString).toList();
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("set", a != null);
-        m.put("weekly", a == null ? "0".repeat(Availability.SLOTS) : a.getWeekly());
-        List<Map<String, Object>> busy = new ArrayList<>();
-        if (a != null) for (var b : a.getBusy()) busy.add(Map.of("from", b.getFromDate().toString(), "to", b.getToDate().toString(), "reason", b.getReason()));
-        busy.sort(Comparator.comparing(x -> (String) x.get("from")));
-        m.put("busy", busy);
+        m.put("set", !upcoming.isEmpty());
+        m.put("dates", upcoming);
+        m.put("from", today.toString());
+        m.put("days", Availability.DAYS);
         m.put("updatedAt", a == null ? null : a.getUpdatedAt());
         return m;
     }
@@ -77,24 +66,15 @@ public class AvailabilityService {
 
     @Transactional
     public Map<String, Object> save(User student, AvailabilityRequest r) {
-        if (r == null || r.weekly() == null || !r.weekly().matches("[01]{" + Availability.SLOTS + "}"))
-            throw bad("Choose your free times for the week.");
-        List<BusyIn> in = r.busy() == null ? List.of() : r.busy();
-        if (in.size() > MAX_BUSY) throw bad("You can add up to " + MAX_BUSY + " busy periods.");
-        LocalDate today = LocalDate.now(IST);
-        List<Availability.BusyPeriod> busy = new ArrayList<>();
-        for (BusyIn b : in) {
-            if (b == null || b.from() == null || b.to() == null) throw bad("Every busy period needs a start and an end date.");
-            if (b.to().isBefore(b.from())) throw bad("A busy period cannot end before it starts.");
-            if (ChronoUnit.DAYS.between(b.from(), b.to()) > 180) throw bad("A busy period can be at most 6 months long.");
-            if (b.to().isBefore(today)) continue;                           // already over: nothing to plan around
-            String reason = b.reason() == null || b.reason().isBlank() ? "Busy" : b.reason().trim();
-            if (reason.length() > 60) reason = reason.substring(0, 60);
-            busy.add(new Availability.BusyPeriod(b.from(), b.to(), reason));
+        LocalDate today = today(), last = today.plusDays(Availability.DAYS - 1);
+        Set<LocalDate> dates = new HashSet<>();
+        if (r != null && r.dates() != null) for (LocalDate d : r.dates()) {
+            if (d == null) continue;
+            if (d.isBefore(today) || d.isAfter(last)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose days from today up to " + Availability.DAYS + " days ahead.");
+            dates.add(d);
         }
         Availability a = repo.findByUser(student).orElseGet(() -> { Availability x = new Availability(); x.setUser(student); return x; });
-        a.setWeekly(r.weekly());
-        a.getBusy().clear(); a.getBusy().addAll(busy);
+        a.getDates().clear(); a.getDates().addAll(dates);
         a.setUpdatedAt(Instant.now());
         return view(repo.save(a));
     }
@@ -117,61 +97,48 @@ public class AvailabilityService {
         return m;
     }
 
-    /** How many students of these zones can come between start and end. */
+    /** How many students of these zones are free on the event's day(s). */
     public Map<String, Object> check(Instant start, Instant end, String zones) {
-        if (start == null) throw bad("Choose when the event starts.");
-        Window w = window(start, end);
+        if (start == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose when the event starts.");
+        Set<LocalDate> days = days(start, end);
         Map<Long, Availability> all = byUser();
-        int free = 0, busy = 0, notFree = 0, unknown = 0;
-        Map<String, Integer> reasons = new TreeMap<>();
+        int free = 0, notFree = 0, unknown = 0;
         List<User> pool = pool(zones);
-        for (User u : pool) {
-            Fit f = fit(all.get(u.getId()), w);
-            switch (f.status()) {
-                case "FREE" -> free++;
-                case "BUSY" -> { busy++; reasons.merge(f.reason(), 1, Integer::sum); }
-                case "NOT_FREE" -> notFree++;
-                default -> unknown++;
-            }
+        for (User u : pool) switch (fit(all.get(u.getId()), days)) {
+            case "FREE" -> free++;
+            case "NOT_FREE" -> notFree++;
+            default -> unknown++;
         }
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("total", pool.size()); m.put("free", free); m.put("busy", busy); m.put("notFree", notFree); m.put("unknown", unknown);
-        m.put("busyReasons", reasons);
+        m.put("total", pool.size()); m.put("free", free); m.put("notFree", notFree); m.put("unknown", unknown);
         return m;
     }
 
-    /** For each of the next days: how many students of these zones are free in the morning, afternoon and evening. */
-    public Map<String, Object> heatmap(String zones, LocalDate from, int days) {
-        if (from == null) from = LocalDate.now(IST).plusDays(1);
-        days = Math.max(1, Math.min(MAX_DAYS, days));
+    /** For each of the next 30 days: how many students of these zones ticked it as free. */
+    public Map<String, Object> heatmap(String zones) {
+        LocalDate today = today();
         Map<Long, Availability> all = byUser();
-        List<Availability> mine = new ArrayList<>();
+        List<Availability> shared = new ArrayList<>();
         List<User> pool = pool(zones);
-        for (User u : pool) { Availability a = all.get(u.getId()); if (a != null) mine.add(a); }
+        for (User u : pool) { Availability a = all.get(u.getId()); if (a != null && a.hasUpcoming(today)) shared.add(a); }
         List<Map<String, Object>> out = new ArrayList<>();
         int best = 0;
-        for (int i = 0; i < days; i++) {
-            LocalDate d = from.plusDays(i);
-            int[] free = new int[3]; int busy = 0;
-            for (Availability a : mine) {
-                if (a.busyOn(d) != null) { busy++; continue; }
-                for (int s = 0; s < 3; s++) if (a.freeAt(index(d, s))) free[s]++;
-            }
-            for (int f : free) best = Math.max(best, f);
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("date", d.toString()); m.put("free", free); m.put("busy", busy);
-            out.add(m);
+        for (int i = 0; i < Availability.DAYS; i++) {
+            LocalDate d = today.plusDays(i);
+            int free = 0; for (Availability a : shared) if (a.freeOn(d)) free++;
+            best = Math.max(best, free);
+            out.add(Map.of("date", d.toString(), "free", free));
         }
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("total", pool.size()); m.put("withAvailability", mine.size()); m.put("best", best); m.put("days", out);
+        m.put("total", pool.size()); m.put("withAvailability", shared.size()); m.put("best", best); m.put("days", out);
         return m;
     }
 
-    /** How many of these students have told us when they are free. */
+    /** How many of these students have ticked at least one coming day. */
     public long countSet(Collection<User> students) {
-        Set<Long> ids = new HashSet<>(); for (Availability a : repo.findAll()) ids.add(a.getUser().getId());
+        LocalDate today = today();
+        Set<Long> ids = new HashSet<>();
+        for (Availability a : repo.findAll()) if (a.hasUpcoming(today)) ids.add(a.getUser().getId());
         return students.stream().filter(u -> ids.contains(u.getId())).count();
     }
-
-    private static ResponseStatusException bad(String m) { return new ResponseStatusException(HttpStatus.BAD_REQUEST, m); }
 }
