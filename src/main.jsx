@@ -413,10 +413,20 @@ function PageHead({ kicker, title, sub, children }) {
     {children && <div className="phSide">{children}</div>}
   </header>;
 }
+function CountUp({ value, duration = 1100 }) {
+  const [shown, setShown] = useState(0); const from = useRef(0);
+  useEffect(() => {
+    const target = Number(value) || 0, start = from.current, t0 = performance.now(); let raf;
+    const step = t => { const k = Math.min(1, (t - t0) / duration), e = 1 - Math.pow(1 - k, 4);
+      const v = Math.round(start + (target - start) * e); setShown(v); if (k < 1) raf = requestAnimationFrame(step); else from.current = target; };
+    raf = requestAnimationFrame(step); return () => cancelAnimationFrame(raf);
+  }, [value]);
+  return <>{shown}</>;
+}
 function Kpi({ label, value, hint, tone = "", onClick }) {
   const Tag = onClick ? "button" : "div";
   return <Tag type={onClick ? "button" : undefined} className={`kpi ${tone} ${onClick ? "click" : ""}`} onClick={onClick}>
-    <strong>{value ?? 0}</strong><span>{label}</span>{hint && <small>{hint}</small>}{onClick && <i className="kpiGo" aria-hidden="true">&rarr;</i>}
+    <strong>{typeof value === "number" ? <CountUp value={value}/> : (value ?? 0)}</strong><span>{label}</span>{hint && <small>{hint}</small>}{onClick && <i className="kpiGo" aria-hidden="true">&rarr;</i>}
   </Tag>;
 }
 function Skeleton({ rows = 3 }) {
@@ -947,8 +957,9 @@ function StudentAvailability() {
       <div><p className="evKicker">Availability planner</p><h2>When and where can you volunteer?</h2>
         <p>Set how far you can travel and tick the days you are free in the next 30 days. Events get planned for the days and places most students can reach.</p></div>
       <div className="avAnim" aria-hidden="true">
+        <div className="avRoad"><i className="avCar">&#128663;</i><i className="avPin">&#128205;</i></div>
         <div className="avCal"><b/>{Array.from({ length: 15 }).map((_, i) => <span key={i} className={[1, 5, 6, 9, 12, 13].includes(i) ? `t t${[1, 5, 6, 9, 12, 13].indexOf(i)}` : ""}/>)}</div>
-        <div className="avCount"><strong>{picked.size}</strong><span>day{picked.size === 1 ? "" : "s"} free</span></div>
+        <div className="avCount"><strong key={picked.size} className="bump">{picked.size}</strong><span>day{picked.size === 1 ? "" : "s"} free</span></div>
       </div>
     </header>
     <TravelRange data={saved} onSaved={r => setSaved(r)}/>
@@ -1099,7 +1110,7 @@ function StudentEvents({ spocFor = [], onSetAvailability }) {
   const far = all.filter(e => e.status === "PUBLISHED" && e.myResponse !== "ACCEPTED" && isFar(e)).sort((a, b) => a.distanceKm - b.distanceKm);
   const past = all.filter(e => !going.includes(e) && !open.includes(e) && !far.includes(e));
   const current = events && events.find(e => e.id === openId);
-  const card = ev => <EventTicket key={ev.id} ev={ev} spoc={spocFor.includes(ev.title) && ev.myStatus === "SELECTED"} onOpen={() => setOpenId(ev.id)}/>;
+  const card = (ev, i) => <EventTicket key={ev.id} i={i} ev={ev} spoc={spocFor.includes(ev.title) && ev.myStatus === "SELECTED"} onOpen={() => setOpenId(ev.id)}/>;
   const section = (title, list, hint) => list.length > 0 && <section className="tktSection">
     <h3 className="tktHead">{title} <span className="countPill">{list.length}</span>{hint && <small className="muted">{hint}</small>}</h3>
     <div className="tktList">{list.map(card)}</div></section>;
@@ -1107,7 +1118,7 @@ function StudentEvents({ spocFor = [], onSetAvailability }) {
     <header className="evHero">
       <div><p className="evKicker">Opportunities</p><h2>Events for you</h2>
         <p>Open an event to see the details, who is going and your place in the queue.</p></div>
-      <div className="evCount"><strong>{open.length}</strong><span>open near you</span></div>
+      <div className="evCount"><strong><CountUp value={open.length}/></strong><span>open near you</span></div>
     </header>
     <Notice text={notice} onClose={() => setNotice("")}/>
     {onSetAvailability && <AvailabilityNudge onSet={onSetAvailability}/>}
@@ -1122,10 +1133,10 @@ function StudentEvents({ spocFor = [], onSetAvailability }) {
   </section>;
 }
 
-function EventTicket({ ev, spoc, onOpen }) {
+function EventTicket({ ev, spoc, onOpen, i = 0 }) {
   const [cls, label] = evState(ev); const d = new Date(ev.startAt);
   const seatsPct = ev.capacity ? Math.min(100, Math.round((ev.joined / ev.capacity) * 100)) : 0;
-  return <article className={`tkt s-${cls} ${isFar(ev) ? "isFar" : ""}`} role="button" tabIndex={0} aria-label={`Open ${ev.title}`}
+  return <article className={`tkt s-${cls} ${isFar(ev) ? "isFar" : ""}`} style={{ "--i": Math.min(i, 8) }} role="button" tabIndex={0} aria-label={`Open ${ev.title}`}
     onClick={onOpen} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
     <div className="tktStub"><span>{d.toLocaleDateString([], { weekday: "short" })}</span><b>{d.getDate()}</b><span>{d.toLocaleDateString([], { month: "short" })}</span></div>
     <div className="tktBody">
@@ -1161,7 +1172,7 @@ function WhoIsGoing({ ev }) {
     <p className="muted boardNote">{done ? "Final result of the allocation." : "Live order. If seats run out, students with fewer volunteering points go first, so everyone gets a turn. Ties go to the more eager student."}</p>
     {groups.map(([k, title, cap]) => { const list = shown.filter(r => r.outcome === k); if (!list.length) return null;
       return <div className="boardGroup" key={k}><div className={`boardHead b-${k.toLowerCase()}`}>{title}{cap ? ` · ${Math.min(cap, rows.filter(r => r.outcome === "SEAT").length)}/${cap}` : ""}</div>
-        <ol className="boardList">{list.map(r => <li key={r.position} className={r.me ? "me" : ""}>
+        <ol className="boardList">{list.map((r, ri) => <li key={r.position} className={r.me ? "me" : ""} style={{ "--i": Math.min(ri, 12) }}>
           <span className={`medal m${r.position <= 3 ? r.position : 0}`}>{r.position}</span>
           <div className="grow"><b>{r.name}{r.me ? " (you)" : ""}</b><small>{r.college}</small></div>
           <span className="pts" title="Volunteering points">&#11088; {r.points}</span>
@@ -1786,12 +1797,13 @@ function SubmittedView({ profile, contributions }) {
   const n = st => contributions.filter(c => c.status === st).length;
   return <div className="subWrap">
     <div className="subCard">
-      <div className="subTick" aria-hidden="true"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-16"/></svg></div>
+      <div className="subTick burstHost" aria-hidden="true"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7 7 15-16"/></svg>
+        {Array.from({ length: 12 }).map((_, i) => <i key={i} className="burst" style={{ "--a": `${i * 30}deg` }}/>)}</div>
       <p className="wizKicker">Contribution</p>
       <h2>Submitted</h2>
       <p>{profile.status === "VERIFIED" ? "You are a verified volunteer. Each contribution is counted once your zone in-charge accepts it."
         : `Your anchor at ${profile.college} will check your details. Events unlock as soon as you are approved.`}</p>
-      <div className="subStats"><span><b>{n("PENDING")}</b>In review</span><span><b>{n("VERIFIED")}</b>Accepted</span><span><b>{n("REJECTED")}</b>Returned to you</span></div>
+      <div className="subStats"><span><b><CountUp value={n("PENDING")}/></b>In review</span><span><b><CountUp value={n("VERIFIED")}/></b>Accepted</span><span><b><CountUp value={n("REJECTED")}/></b>Returned to you</span></div>
       <YearSummary list={contributions}/>
     </div>
   </div>;
@@ -1859,7 +1871,8 @@ function Celebration({ name, onDone }) {
         <p>You are now a verified Maatram volunteer.<br/>Events are unlocked.</p>
       </>}
     </div>}
-    {phase === "gold" && <div className="confetti" aria-hidden="true">{Array.from({ length: 70 }).map((_, i) =>
+    {phase === "gold" && <div className="celebRays" aria-hidden="true"/>}
+    {phase === "gold" && <div className="confetti" aria-hidden="true">{Array.from({ length: 110 }).map((_, i) =>
       <i key={i} style={{ "--x": `${Math.random() * 100}vw`, "--d": `${Math.random() * 0.9}s`, "--t": `${2.2 + Math.random() * 1.8}s`, "--r": `${Math.random() * 720 - 360}deg`, "--w": `${6 + Math.random() * 8}px` }}/>)}</div>}
     <div ref={host} className="dustHost"/>
     <button type="button" className="celebSkip" onClick={finish}>Skip &rarr;</button>
@@ -1943,7 +1956,9 @@ function StudentDashboard({me}) {
               <path d="M30 41 v18 c0 8 60 8 60 0 v-18 l-30 11 z" fill="#2a2214"/><path d="M30 44 c10 6 50 6 60 0" stroke="#e0a800" strokeWidth="3" fill="none"/></g>
             <g className="capTassel"><circle cx="60" cy="32" r="3" fill="#ffd45a"/><path d="M60 32 C 80 34 92 38 96 44 L96 64" stroke="#ffd45a" strokeWidth="2.5" fill="none" strokeLinecap="round"/><path d="M92 62 h8 l-1 12 h-6 z" fill="#ffd45a"/></g>
           </svg>
+          <span className="capGlow"/>
           {Array.from({ length: 9 }).map((_, i) => <i key={i} className={`gc g${i}`}/>)}
+          {Array.from({ length: 5 }).map((_, i) => <b key={i} className={`spark k${i}`}/>)}
         </div>
         {stats.isSpoc && <span className="spocBadge" title={`SPOC for ${(stats.spocFor||[]).join(", ")}`}>SPOC · {(stats.spocFor||[])[0]}{(stats.spocFor||[]).length>1?` +${stats.spocFor.length-1}`:""}</span>}
       </header>
@@ -2022,7 +2037,7 @@ function StudentDashboard({me}) {
         <div><p className="ctKicker">Contribution</p><h2>Share what you have done</h2>
           <p>Go step by step: physical verification, tele-verification, palm seeds, school visits and anything else. Save each step, check everything, then submit once.</p></div>
         <div className="ctFlow" aria-hidden="true">
-          <div className="cfTrack"><i className="cfRunner"/></div>
+          <div className="cfTrack"><i className="cfTrail"/><i className="cfRunner"/></div>
           <span className="cfStep c1"><i>&#9998;</i>Fill each step</span>
           <span className="cfStep c2"><i>&#128737;</i>Anchor checks</span>
           <span className="cfStep c3"><i>&#9733;</i>Counted</span>
