@@ -1614,3 +1614,64 @@ body.serverWaking::after { content:"Waking up the server, the first load can tak
 
 /* the nudge card and notices bounce in */
 .avNudge, .notice, .joinMsg, .fitNote { animation:popIn .55s cubic-bezier(.2,1.3,.4,1) both !important; }
+
+/* =====================================================================
+   v18 - no-lag pass: keep the motion, remove what forced full-page repaints
+   ===================================================================== */
+/* 1. the page background used to repaint the whole page on every frame; now it is its own fixed layer */
+body { background:var(--bg) !important; }
+body::before { content:""; position:fixed; inset:0; z-index:-1; pointer-events:none; transform:translateZ(0);
+  background:radial-gradient(900px 480px at 100% -10%, rgba(255,184,0,.16), transparent 60%), radial-gradient(700px 420px at -5% 100%, rgba(255,184,0,.10), transparent 60%), var(--bg); }
+
+/* 2. frosted-glass blur is recomputed whenever anything moves underneath: solid surfaces instead */
+.plannerHeader, .sideNav, .authCard, .pcAvatar, .dlgBack, .sheetBack, .avSave, .celeb { backdrop-filter:none !important; -webkit-backdrop-filter:none !important; }
+.plannerHeader { background:rgba(250,246,236,.97) !important; }
+.sideNav { background:rgba(255,253,248,.98) !important; }
+.sheetBack { background:rgba(20,15,6,.62) !important; }
+.celeb { background:radial-gradient(60vw 60vh at 50% 45%, rgba(255,205,60,.25), transparent 70%), rgba(18,13,4,.84) !important; }
+.avSave { background:rgba(255,253,248,.98) !important; }
+.dlgBack { background:rgba(22,19,13,.55) !important; }
+
+/* 3. filters on moving things re-render every frame */
+.gradCap svg { filter:none !important; }
+.gradCap::after { content:""; position:absolute; left:40px; bottom:6px; width:90px; height:14px; border-radius:50%; background:radial-gradient(closest-side, rgba(0,0,0,.45), transparent); }
+.cOrb { filter:none !important; }
+
+/* 4. glows: fade a ready-made halo instead of animating box-shadow */
+.medal.m1 { animation:medalPop 2.2s ease-in-out infinite !important; box-shadow:0 0 0 3px #fff3c4 !important; }
+.medal.m1::after { content:""; position:absolute; inset:-8px; border-radius:50%; background:radial-gradient(closest-side, rgba(255,200,40,.75), transparent); z-index:-1; animation:haloPulse 2.2s ease-in-out infinite; }
+@keyframes medalPop { 0%,100% { transform:scale(1); } 50% { transform:scale(1.08); } }
+@keyframes haloPulse { 0%,100% { opacity:0; transform:scale(.7); } 50% { opacity:1; transform:scale(1.1); } }
+.boardList li.me { position:relative; animation:slideInR .5s cubic-bezier(.2,.8,.2,1) both !important; box-shadow:inset 4px 0 0 #f0a800 !important; }
+.boardList li.me::after { content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none; box-shadow:0 0 0 4px rgba(240,168,0,.28); opacity:0; animation:fadePulse 2.4s ease-in-out .6s infinite; }
+@keyframes fadePulse { 0%,100% { opacity:0; } 50% { opacity:1; } }
+
+/* 5. never-ending sweeps: headers shine once, buttons only when hovered, the ticket stub shine is a moving layer */
+.evHero::after, .ctHead::after, .pcBanner::after { animation:shineSweep 1.6s ease-in-out .6s 1 both !important; }
+.joinBtn::after, .btn.primary::after, .primaryButton::after { animation:none !important; transform:translateX(-150%) skewX(-20deg); transition:transform .7s cubic-bezier(.2,.8,.2,1); }
+.joinBtn:hover::after, .btn.primary:hover::after, .primaryButton:hover::after { transform:translateX(330%) skewX(-20deg); }
+.tkt.s-accepted .tktStub::before, .tkt.s-selected .tktStub::before { animation:none !important; background:linear-gradient(105deg, transparent 35%, rgba(255,255,255,.55) 50%, transparent 65%) !important;
+  background-size:auto !important; transform:translateX(-100%); transition:transform .9s cubic-bezier(.2,.8,.2,1); }
+.tkt.s-accepted:hover .tktStub::before, .tkt.s-selected:hover .tktStub::before { transform:translateX(100%); }
+.pageHead::before, .evHero::before, .ctHead::before, .pcBanner::before { animation-duration:14s !important; }
+
+/* 6. let the browser decide which layers it needs; animate only what is on screen */
+.cfRunner, .cfStep i, .avCal span.t, .gc, .avCar, .capTassel { will-change:auto !important; }
+.dayCell { transition:transform .18s cubic-bezier(.2,.8,.2,1), border-color .18s !important; }
+.tkt { transition:transform .18s cubic-bezier(.2,.8,.2,1), border-color .18s !important; }
+.tkt:hover { box-shadow:var(--shadow) !important; }
+.kpi { transition:transform .2s !important; }
+
+
+/* v18b - the last two decorations that repainted every frame now fade a gold layer instead of changing colours */
+.avCal span.t { animation:dayTickScale 7s ease-in-out infinite !important; background:rgba(255,255,255,.12) !important; }
+.avCal span.t::before { content:""; position:absolute; inset:0; border-radius:inherit; background:#ffd45a; opacity:0; animation:dayTickMark 7s ease-in-out infinite; animation-delay:inherit; }
+@keyframes dayTickScale { 0%,6% { transform:scale(1); } 10% { transform:scale(1.35); } 14%,100% { transform:scale(1); } }
+.avCal .t1::before { animation-delay:.7s; } .avCal .t2::before { animation-delay:1.4s; } .avCal .t3::before { animation-delay:2.1s; } .avCal .t4::before { animation-delay:2.8s; } .avCal .t5::before { animation-delay:3.5s; }
+.avCal span.t::after { z-index:1; }
+.cfStep i { position:relative; animation:cfPop 6s ease-in-out infinite !important; background:rgba(255,255,255,.08) !important; }
+.cfStep i::before { content:""; position:absolute; inset:-1px; border-radius:50%; background:#ffd45a; opacity:0; z-index:-1; animation:cfFill 6s ease-in-out infinite; animation-delay:inherit; }
+.cfStep.c2 i { animation-delay:2.4s !important; } .cfStep.c3 i { animation-delay:4.9s !important; }
+.cfStep.c2 i::before { animation-delay:2.4s; } .cfStep.c3 i::before { animation-delay:4.9s; }
+@keyframes cfPop { 0%,100% { transform:scale(1); } 6% { transform:scale(1.18); } 16% { transform:scale(1); } }
+@keyframes cfFill { 0%,100% { opacity:0; } 6% { opacity:1; } 16% { opacity:.3; } 30% { opacity:0; } }
