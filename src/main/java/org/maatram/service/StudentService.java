@@ -58,7 +58,7 @@ public class StudentService {
         return digits;
     }
 
-    private static String norm(String v) { return v==null ? "" : v.trim().replaceAll("\\s+"," ").toLowerCase(); }
+    private static String norm(String v) { return org.maatram.service.Names.key(v); }
 
     public static final long EDIT_COOLDOWN_DAYS = 7;
 

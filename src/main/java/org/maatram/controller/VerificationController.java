@@ -27,7 +27,7 @@ public class VerificationController {
     }
     private User actor(Authentication auth) { return users.findByEmail(auth.getName()).orElseThrow(); }
 
-    private static String norm(String v) { return v==null ? "" : v.trim().replaceAll("\s+"," ").toLowerCase(); }
+    private static String norm(String v) { return org.maatram.service.Names.key(v); }
     /** Office sees everything; an anchor only the students of their own college. */
     private boolean canDecide(User actor, User student) {
         if (actor.getRole()==Role.MODERATOR) return true;

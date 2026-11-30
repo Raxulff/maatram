@@ -30,7 +30,7 @@ public class StaffController {
     }
     private User actor(Authentication auth) { return users.findByEmail(auth.getName()).orElseThrow(); }
     private static ResponseStatusException err(HttpStatus s, String m) { return new ResponseStatusException(s, m); }
-    private static String norm(String v) { return v == null ? "" : v.trim().replaceAll("\\s+", " ").toLowerCase(); }
+    private static String norm(String v) { return org.maatram.service.Names.key(v); }
 
     // ---------- official accounts: created and managed by the Office only ----------
 
@@ -176,8 +176,9 @@ public class StaffController {
                                               @RequestParam(required = false) String college) {
         User actor = actor(auth);
         List<Map<String, Object>> out = new ArrayList<>();
-        // student data is shown only in response to a search
-        if ((search == null || search.isBlank()) && (college == null || college.isBlank())) return out;
+        // officials see every student they are responsible for; search narrows the list
+        Map<Long, Long> accepted = new HashMap<>();
+        for (Contribution c : contributions.findByStatus(ContributionStatus.VERIFIED)) accepted.merge(c.getStudent().getId(), 1L, Long::sum);
         for (StudentProfile p : profiles.findAll()) {
             if (!visible(actor, p)) continue;
             String hay = (p.getName() + " " + p.getUser().getEmail() + " " + p.getCollege() + " " + p.getBranch() + " " + p.getDegree()).toLowerCase();
@@ -186,7 +187,7 @@ public class StaffController {
             if (search != null) for (String w : search.trim().toLowerCase().split("\s+")) if (!w.isEmpty() && !hay.contains(w)) { all = false; break; }
             if (!all) continue;
             if (college != null && !college.isBlank() && !norm(p.getCollege()).contains(norm(college))) continue;
-            long verified = contributions.findByStudent(p.getUser()).stream().filter(c -> c.getStatus() == ContributionStatus.VERIFIED).count();
+            long verified = accepted.getOrDefault(p.getUser().getId(), 0L);
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", p.getId()); m.put("email", p.getUser().getEmail()); m.put("name", p.getName()); m.put("college", p.getCollege());
             m.put("branch", p.getBranch()); m.put("degree", p.getDegree());
@@ -197,6 +198,48 @@ public class StaffController {
             out.add(m);
         }
         return out;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired private EventApplicationRepository applicationRepo;
+    @org.springframework.beans.factory.annotation.Autowired private AvailabilityRepository availabilityRepo;
+
+    /** One student's full profile for officials: details, travel range, free days, events and every contribution. */
+    @GetMapping("/students/{id}")
+    @PreAuthorize("hasAnyRole('MODERATOR','ZONE_INCHARGE','ANCHOR')")
+    public Map<String, Object> student(Authentication auth, @PathVariable Long id) {
+        StudentProfile p = profiles.findById(id).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Student not found"));
+        if (!visible(actor(auth), p)) throw err(HttpStatus.NOT_FOUND, "Student not found");   // never reveal students of other colleges / zones
+        User u = p.getUser();
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", p.getId()); m.put("name", p.getName()); m.put("email", u.getEmail()); m.put("phone", p.getPhone());
+        m.put("college", p.getCollege()); m.put("zone", zoneOfCollege(p.getCollege())); m.put("degree", p.getDegree()); m.put("branch", p.getBranch());
+        m.put("batch", p.getBatchStart() == null ? null : p.getBatchStart() + "-" + p.getBatchEnd()); m.put("status", p.getStatus());
+        m.put("verifiedAt", p.getVerifiedAt()); m.put("verifiedBy", p.getVerifiedBy() == null ? null : users.findById(p.getVerifiedBy()).map(User::getEmail).orElse(null));
+        m.put("memberSince", u.getCreatedAt()); m.put("welfareNote", p.getWelfareNote());
+        var av = availabilityRepo.findByUser(u).orElse(null);
+        java.time.LocalDate today = org.maatram.service.AvailabilityService.today();
+        m.put("homeArea", av == null ? null : av.getHomeArea()); m.put("travelKm", av == null ? null : av.getTravelKm());
+        m.put("freeDays", av == null ? List.of() : av.getDates().stream().filter(d -> !d.isBefore(today)).sorted().map(Object::toString).toList());
+        List<Map<String, Object>> cs = new ArrayList<>();
+        for (Contribution c : contributions.findByStudent(u)) {
+            Map<String, Object> x = new LinkedHashMap<>();
+            x.put("id", c.getId()); x.put("title", c.getTitle()); x.put("category", c.getCategory()); x.put("kind", c.getKind()); x.put("status", c.getStatus());
+            x.put("year", c.getYear()); x.put("date", c.getDate()); x.put("place", c.getPlace()); x.put("count", c.getCount()); x.put("period", c.getPeriod());
+            x.put("description", c.getDescription()); x.put("proofUrl", c.getProofUrl()); x.put("rejectReason", c.getRejectReason()); x.put("source", c.getSource());
+            cs.add(x);
+        }
+        cs.sort(Comparator.comparing((Map<String, Object> x) -> x.get("year") == null ? 0 : (Integer) x.get("year")).reversed());
+        m.put("contributions", cs);
+        List<Map<String, Object>> evs = new ArrayList<>();
+        for (EventApplication a : applicationRepo.findByStudent(u)) {
+            Map<String, Object> x = new LinkedHashMap<>();
+            x.put("title", a.getEvent().getTitle()); x.put("startAt", a.getEvent().getStartAt()); x.put("eventStatus", a.getEvent().getStatus());
+            x.put("status", a.getStatus()); x.put("eagerness", a.getEagerness());
+            evs.add(x);
+        }
+        evs.sort(Comparator.comparing((Map<String, Object> x) -> (java.time.Instant) x.get("startAt")).reversed());
+        m.put("events", evs);
+        return m;
     }
 
     /** Zone in-charge / Office: record welfare information about a student. */

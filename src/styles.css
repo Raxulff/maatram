@@ -1262,3 +1262,50 @@ button.evGo { border:0 !important; background:linear-gradient(135deg,#ffe27a,#ff
   .tickSvg path { animation:tickDraw .35s .1s ease-out forwards !important; }
   .dayCell.on::after { animation:ring .55s ease-out !important; }
 }
+
+/* =====================================================================
+   v11 - travel range (where you live, how far you can go), too-far events
+   ===================================================================== */
+.trRow { display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap; }
+.trField { flex:1 1 280px; display:flex; flex-direction:column; gap:8px; font-size:13.5px; font-weight:700; color:var(--ink); }
+.trField select { height:50px; border:1.5px solid var(--line); border-radius:14px; padding:0 14px; background:#fff; color:var(--ink); font-size:15px; }
+.trField select:focus { outline:none; border-color:var(--gold); box-shadow:var(--ring); }
+.locBtn { height:50px; padding:0 18px !important; }
+.rangeChips { display:flex; flex-wrap:wrap; gap:8px; }
+.rangeChips button { margin:0 !important; min-width:68px; height:58px; display:flex !important; flex-direction:column; align-items:center; justify-content:center; gap:0;
+  border-radius:16px !important; border:1.5px solid #ece2c8 !important; background:#fffdf8 !important; color:var(--ink) !important; transition:transform .15s, border-color .15s, background .2s; }
+.rangeChips button b { font-family:var(--serif); font-size:20px; font-weight:600; line-height:1.1; } .rangeChips button small { font-size:11px; font-weight:700; color:var(--muted); }
+.rangeChips button:hover { transform:translateY(-2px); border-color:var(--gold) !important; }
+.rangeChips button.on { background:var(--ink) !important; border-color:var(--ink) !important; color:#ffd45a !important; box-shadow:0 12px 24px -12px rgba(22,19,13,.8); animation:tickPop .35s cubic-bezier(.2,1.6,.4,1); }
+.rangeChips button.on small { color:rgba(255,255,255,.7); }
+.trSummary { margin:0; display:flex; align-items:center; gap:8px; padding:12px 16px; border-radius:14px; background:#fff8e4; border:1px solid #f2d98c; color:var(--ink); font-size:14.5px; }
+.trActions { display:flex; justify-content:flex-end; }
+.evChip.dist { background:#e9f6ee; color:#1d6b38; } .evChip.dist.far { background:#fdecea; color:#a1261d; font-weight:700; }
+.evCard.isFar { opacity:.78; } .evCard.isFar:hover { opacity:1; }
+.evPill.far { background:#fdecea; color:#a1261d; border:1px solid #f4c7c1; }
+.fact.farFact { background:#fff4f2; border-color:#f4d0ca; } .fact.farFact b { color:#a1261d; }
+.farBox { display:flex; flex-wrap:wrap; align-items:flex-start; gap:14px; padding:20px; border-radius:22px; background:linear-gradient(150deg,#fff4f2,#fffdf8); border:1.5px solid #f4d0ca; }
+.farIcon { font-size:30px; } .farBox > div:not(.joinActions) { flex:1 1 260px; } .farBox b { font-size:17px; color:#8a1f17; }
+.farBox p { margin:4px 0 0; color:#6b3a33; font-size:14.5px; line-height:1.5; } .farBox .joinActions { width:100%; }
+.farBox .btn { height:48px; margin:0 !important; border-radius:14px !important; }
+@media (prefers-reduced-motion: reduce) { .rangeChips button.on { animation:tickPop .35s cubic-bezier(.2,1.6,.4,1) !important; } }
+
+/* v12 - students directory: everyone listed, tap for a full profile */
+.dirTabs { margin:14px 0 4px; }
+.dirList { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; }
+.dirRow { width:100%; margin:0 !important; display:flex !important; align-items:center; gap:14px; padding:14px 16px !important; border-radius:18px !important; text-align:left;
+  border:1px solid var(--line) !important; background:#fff !important; color:var(--ink) !important; font-weight:400 !important; transition:transform .15s, box-shadow .15s, border-color .15s; }
+.dirRow:hover { transform:translateY(-2px); border-color:#f0d58a !important; box-shadow:0 14px 28px -18px rgba(178,122,0,.55); }
+.dirRow .rowMain { display:flex; flex-direction:column; gap:2px; min-width:0; } .dirRow .rowMain strong { font-size:15.5px; }
+.dirRow .rowStats { display:flex; align-items:center; gap:10px; flex:none; }
+.dirGo { font-size:26px; line-height:1; color:var(--gold-deep); }
+.profAvatar b { font-family:var(--serif); font-size:28px; }
+.profYear { display:flex; flex-direction:column; gap:8px; }
+.profYearHead { font-family:var(--serif); font-size:22px; font-weight:600; color:var(--ink); padding-top:4px; border-top:1px dashed #eadfc2; }
+.profList { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; }
+.profList li { display:flex; align-items:center; gap:12px; padding:12px 14px; border-radius:16px; background:#fffdf8; border:1px solid #f0e7cf; }
+.profList .grow { display:flex; flex-direction:column; gap:2px; min-width:0; } .profList b { color:var(--ink); font-size:14.5px; }
+.profList .cIcon { flex:none; width:40px; height:40px; border-radius:13px; display:grid; place-items:center; background:#fff3cf; color:#8a5d00; }
+.profRight { display:flex; flex-direction:column; align-items:flex-end; gap:4px; flex:none; }
+.profNote { width:100%; border:1px solid var(--line); border-radius:14px; padding:12px 14px; font-family:inherit; font-size:14.5px; resize:vertical; }
+@media (max-width:640px) { .dirRow { flex-wrap:wrap; } .dirRow .rowStats { width:100%; justify-content:flex-start; padding-left:52px; } }

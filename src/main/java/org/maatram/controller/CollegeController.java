@@ -19,7 +19,7 @@ public class CollegeController {
     private final AuditLogRepository audit;
     public CollegeController(CollegeRepository colleges, UserRepository users, AuditLogRepository audit) { this.colleges = colleges; this.users = users; this.audit = audit; }
 
-    static String norm(String v) { return v == null ? "" : v.trim().replaceAll("\\s+", " ").toLowerCase(); }
+    static String norm(String v) { return org.maatram.service.Names.key(v); }
 
     @GetMapping("/api/colleges")
     @PreAuthorize("isAuthenticated()")

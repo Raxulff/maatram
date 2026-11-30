@@ -27,7 +27,7 @@ public class SpocService {
     }
 
     private static ResponseStatusException err(HttpStatus s, String m) { return new ResponseStatusException(s, m); }
-    private static String norm(String v) { return v == null ? "" : v.trim().replaceAll("\\s+", " ").toLowerCase(); }
+    private static String norm(String v) { return org.maatram.service.Names.key(v); }
     private String collegeOf(User u) { return profiles.findByUser(u).map(p -> norm(p.getCollege())).orElse(""); }
     private Event event(Long id) { return events.findById(id).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Event not found")); }
 

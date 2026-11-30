@@ -8,7 +8,8 @@ public class EventDtos {
     public record EventRequest(
             @NotBlank String title, String description, @NotBlank String venue, String zone,
             @NotNull Instant startAt, @NotNull Instant endAt, @NotNull Instant applyDeadline,
-            @NotNull @Min(1) Integer capacity, @Min(0) Integer buffer, String whatsappLink, String locationLink) {}
+            @NotNull @Min(1) Integer capacity, @Min(0) Integer buffer, String whatsappLink, String locationLink,
+            Double venueLat, Double venueLng) {}
 
     public record InstructionRequest(@NotNull org.maatram.model.EventInstruction.Type type,
                                      @NotBlank @Size(max = 4000) String urlOrText) {}
@@ -24,5 +25,5 @@ public class EventDtos {
     public record StudentEventView(Long id, String title, String description, String venue, String zone, String locationLink,
                                    Instant startAt, Instant endAt, Instant applyDeadline, String status,
                                    String myResponse, String myStatus, String myEagerness, int editsLeft,
-                                   String availability) {}
+                                   String availability, Double distanceKm, Integer travelKm) {}
 }

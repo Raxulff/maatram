@@ -23,7 +23,7 @@ public class EventService {
     @org.springframework.beans.factory.annotation.Autowired private CollegeRepository collegeRepo;
     @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private SpocService spocService;
 
-    private static String normZone(String v) { return v == null ? "" : v.trim().replaceAll("\\s+", " ").toLowerCase(); }
+    private static String normZone(String v) { return org.maatram.service.Names.key(v); }
     /** The zone of the student's college, or null when the college is not in the list. */
     private String zoneOf(User student) {
         return profiles.findByUser(student).flatMap(p -> collegeRepo.findAll().stream()
@@ -63,6 +63,9 @@ public class EventService {
         if (loc != null && !loc.isEmpty() && (!loc.matches("(?i)^https?://\\S+$") || loc.length() > 1000))
             throw err(HttpStatus.BAD_REQUEST, "The venue location link must start with http:// or https://");
         e.setLocationLink(loc == null || loc.isEmpty() ? null : loc);
+        double[] pos = r.venueLat() != null && r.venueLng() != null ? new double[]{r.venueLat(), r.venueLng()} : AvailabilityService.coordsFromLink(e.getLocationLink());
+        if (pos != null && !AvailabilityService.inIndia(pos[0], pos[1])) throw err(HttpStatus.BAD_REQUEST, "The venue position is not in India");
+        e.setVenueLat(pos == null ? null : pos[0]); e.setVenueLng(pos == null ? null : pos[1]);
         e.setCapacity(r.capacity()); e.setBuffer(r.buffer() == null ? 0 : r.buffer());
     }
 
@@ -130,7 +133,7 @@ public class EventService {
         Event src = get(id);
         Event e = new Event();
         e.setTitle("Copy of " + src.getTitle()); e.setDescription(src.getDescription()); e.setVenue(src.getVenue());
-        e.setLocationLink(src.getLocationLink()); e.setZone(src.getZone());
+        e.setLocationLink(src.getLocationLink()); e.setZone(src.getZone()); e.setVenueLat(src.getVenueLat()); e.setVenueLng(src.getVenueLng());
         e.setStartAt(src.getStartAt()); e.setEndAt(src.getEndAt()); e.setApplyDeadline(src.getApplyDeadline());
         e.setCapacity(src.getCapacity()); e.setBuffer(src.getBuffer()); e.setWhatsappLink(src.getWhatsappLink());
         e.setStatus(EventStatus.DRAFT); e.setCreatedBy(actor.getId());
@@ -217,11 +220,13 @@ public class EventService {
 
     private StudentEventView view(Event e, EventApplication a, User student) {
         String fit = availability == null ? "UNKNOWN" : availability.fitFor(student, e.getStartAt(), e.getEndAt());
+        var reach = availability == null ? null : availability.reach(student, e);
         return new StudentEventView(e.getId(), e.getTitle(), e.getDescription(), e.getVenue(), e.getZone(), e.getLocationLink(), e.getStartAt(),
                 e.getEndAt(), e.getApplyDeadline(), e.getStatus().name(),
                 a == null ? null : a.getResponse().name(), a == null ? null : a.getStatus().name(),
                 a == null || a.getEagerness() == null ? null : a.getEagerness().name(),
-                a == null ? MAX_EDITS : Math.max(0, MAX_EDITS - a.getEditCount()), fit);
+                a == null ? MAX_EDITS : Math.max(0, MAX_EDITS - a.getEditCount()), fit,
+                reach == null ? null : reach.distanceKm(), reach == null ? null : reach.travelKm());
     }
 
     /** After the first answer a student may change it this many times; after that they can only decline. */
@@ -263,6 +268,12 @@ public class EventService {
             a.setEvent(e); a.setStudent(student);
         } else if (a.getStatus() != ApplicationStatus.APPLIED && a.getStatus() != ApplicationStatus.WITHDRAWN) {
             throw err(HttpStatus.CONFLICT, "Your application can no longer be changed");
+        }
+        if (response == ApplicationResponse.ACCEPTED && availability != null) {
+            var reach = availability.reach(student, e);
+            if (reach != null && reach.tooFar())
+                throw err(HttpStatus.CONFLICT, "This event is about " + Math.round(reach.distanceKm()) + " km from your home, beyond your travel range of "
+                        + reach.travelKm() + " km. Change your travel range in Availability if you can go that far.");
         }
         Eagerness newEagerness = response == ApplicationResponse.ACCEPTED ? (eagerness == null ? Eagerness.MEDIUM : eagerness) : null;
         if (a.getId() != null) {

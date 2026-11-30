@@ -19,6 +19,9 @@ public class Event {
     @Column(nullable = false) private Integer buffer = 0;
     private String whatsappLink;
     @Column(length = 1000) private String locationLink;
+    /** Venue position, used to keep events within each student's travel range. */
+    private Double venueLat;
+    private Double venueLng;
     @Enumerated(EnumType.STRING) @Column(nullable = false)
     private EventStatus status = EventStatus.DRAFT;
     private Long createdBy;
@@ -34,6 +37,8 @@ public class Event {
     public Integer getCapacity() { return capacity; } public void setCapacity(Integer v) { capacity = v; }
     public Integer getBuffer() { return buffer; } public void setBuffer(Integer v) { buffer = v; }
     public String getLocationLink() { return locationLink; } public void setLocationLink(String v) { locationLink = v; }
+    public Double getVenueLat() { return venueLat; } public void setVenueLat(Double v) { venueLat = v; }
+    public Double getVenueLng() { return venueLng; } public void setVenueLng(Double v) { venueLng = v; }
     public String getWhatsappLink() { return whatsappLink; } public void setWhatsappLink(String v) { whatsappLink = v; }
     public EventStatus getStatus() { return status; } public void setStatus(EventStatus v) { status = v; }
     public Long getCreatedBy() { return createdBy; } public void setCreatedBy(Long v) { createdBy = v; }

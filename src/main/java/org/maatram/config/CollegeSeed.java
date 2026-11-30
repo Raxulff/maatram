@@ -21,7 +21,7 @@ public class CollegeSeed implements ApplicationRunner {
     private final CollegeRepository colleges;
     public CollegeSeed(CollegeRepository colleges) { this.colleges = colleges; }
 
-    private static String norm(String v) { return v == null ? "" : v.trim().replaceAll("\\s+", " ").toLowerCase(); }
+    private static String norm(String v) { return org.maatram.service.Names.key(v); }
 
     @Override
     public void run(ApplicationArguments args) throws Exception {

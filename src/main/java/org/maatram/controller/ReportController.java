@@ -34,7 +34,7 @@ public class ReportController {
         this.applications = applications; this.attendance = attendance; this.mapper = mapper;
     }
 
-    private static String norm(String v) { return v == null ? "" : v.trim().replaceAll("\\s+", " ").toLowerCase(); }
+    private static String norm(String v) { return org.maatram.service.Names.key(v); }
 
 
     // ---------- overview ----------

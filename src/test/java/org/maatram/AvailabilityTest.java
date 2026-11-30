@@ -117,6 +117,36 @@ class AvailabilityTest {
         mvc.perform(as(get("/api/student/contributions"), s)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(6));
     }
 
+    @Test
+    void eventsBeyondTheTravelRangeCannotBeAccepted() throws Exception {
+        User s = user(Role.STUDENT, ProfileStatus.VERIFIED);
+        User mod = user(Role.MODERATOR, null);
+        // venue positions come from Google Maps links too
+        assertArrayEquals(new double[]{13.0128, 80.26}, AvailabilityService.coordsFromLink("https://www.google.com/maps/place/Adyar/@13.0128,80.26,15z"), 1e-9);
+        assertArrayEquals(new double[]{11.02, 76.95}, AvailabilityService.coordsFromLink("https://maps.google.com/?q=11.02%2C76.95"), 1e-9);
+        assertNull(AvailabilityService.coordsFromLink("https://maps.app.goo.gl/abc"));
+        // home in Velachery, can travel 10 km
+        mvc.perform(as(put("/api/student/travel").contentType(MediaType.APPLICATION_JSON).content("{\"area\":\"Velachery\",\"lat\":12.9815,\"lng\":80.218,\"km\":10}"), s))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.homeArea").value("Velachery")).andExpect(jsonPath("$.travelKm").value(10));
+        mvc.perform(as(put("/api/student/travel").contentType(MediaType.APPLICATION_JSON).content("{\"lat\":51.5,\"lng\":-0.12,\"km\":10}"), s)).andExpect(status().isBadRequest());
+        LocalDate day = LocalDate.now(AvailabilityService.IST).plusDays(9);
+        Event near = event("Adyar drive", day), far = event("Coimbatore drive", day);
+        near.setVenueLat(13.0128); near.setVenueLng(80.26); events.save(near);
+        far.setVenueLat(11.02); far.setVenueLng(76.95); events.save(far);
+        String list = mvc.perform(as(get("/api/student/events"), s)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertTrue(list.matches("(?s).*\"title\":\"Adyar drive\".*?\"distanceKm\":5\\.\\d,\"travelKm\":10.*"), list);
+        mvc.perform(as(post("/api/student/events/" + far.getId() + "/respond").contentType(MediaType.APPLICATION_JSON).content("{\"response\":\"ACCEPTED\"}"), s))
+                .andExpect(status().isConflict()).andExpect(status().reason(org.hamcrest.Matchers.containsString("travel range of 10 km")));
+        mvc.perform(as(post("/api/student/events/" + far.getId() + "/respond").contentType(MediaType.APPLICATION_JSON).content("{\"response\":\"DECLINED\"}"), s)).andExpect(status().isOk());
+        mvc.perform(as(post("/api/student/events/" + near.getId() + "/respond").contentType(MediaType.APPLICATION_JSON).content("{\"response\":\"ACCEPTED\"}"), s)).andExpect(status().isOk());
+        // the planner counts this free student as too far for a Coimbatore venue
+        mvc.perform(as(put("/api/student/availability").contentType(MediaType.APPLICATION_JSON).content(datesBody(day)), s)).andExpect(status().isOk());
+        Instant start = day.atTime(9, 0).atZone(AvailabilityService.IST).toInstant();
+        mvc.perform(as(get("/api/office/availability/check").param("start", start.toString()).param("lat", "11.02").param("lng", "76.95"), mod))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.tooFar").value(org.hamcrest.Matchers.greaterThanOrEqualTo(1)));
+        for (Event e : java.util.List.of(near, far)) { e = events.findById(e.getId()).orElseThrow(); e.setStatus(EventStatus.DRAFT); events.save(e); }   // hide from other tests
+    }
+
     private Event event(String title, LocalDate day) {
         Event e = new Event();
         e.setTitle(title); e.setVenue("V");

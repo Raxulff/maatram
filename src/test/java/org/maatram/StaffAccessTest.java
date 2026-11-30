@@ -143,7 +143,18 @@ class StaffAccessTest {
                 .andExpect(jsonPath("$[?(@.id==" + other.getId() + ")]", hasSize(0)));
         mvc.perform(as(get("/api/office/students?search=Sathyabama"), anchor)).andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.id==" + other.getId() + ")]", hasSize(0)));
-        mvc.perform(as(get("/api/office/students"), zone)).andExpect(status().isOk()).andExpect(jsonPath("$", hasSize(0)));
+        // a college typed slightly differently ("St." / extra spaces / capitals) is still the same college
+        assertEquals(org.maatram.service.Names.key("St Joseph's Institute of Technology"), org.maatram.service.Names.key("  St. Joseph’s  Institute OF Technology "));
+        assertEquals(org.maatram.service.Names.key("Loyola College of Arts & Science"), org.maatram.service.Names.key("Loyola College of Arts and Science"));
+        // without a search every student of their own zone is listed, nobody else
+        mvc.perform(as(get("/api/office/students"), zone)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id==" + mine.getId() + ")]", hasSize(1))).andExpect(jsonPath("$[?(@.id==" + other.getId() + ")]", hasSize(0)));
+        // a student's full profile, with their contributions, opens only for officials responsible for them
+        mvc.perform(as(get("/api/office/students/" + mine.getId()), anchor)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value(mine.getName())).andExpect(jsonPath("$.contributions").isArray()).andExpect(jsonPath("$.events").isArray());
+        mvc.perform(as(get("/api/office/students/" + other.getId()), anchor)).andExpect(status().isNotFound());
+        mvc.perform(as(get("/api/office/students/" + other.getId()), zone)).andExpect(status().isNotFound());
+        mvc.perform(as(get("/api/office/students/" + other.getId()), office)).andExpect(status().isOk());
         // search matches every typed word in any order, ignoring case and extra spaces
         mvc.perform(as(get("/api/office/students").param("search", " SATHYABAMA  university "), office)).andExpect(jsonPath("$[?(@.id==" + other.getId() + ")]", hasSize(1)));
         mvc.perform(as(get("/api/office/students").param("search", "university sathyabama cse"), office)).andExpect(jsonPath("$[?(@.id==" + other.getId() + ")]", hasSize(1)));

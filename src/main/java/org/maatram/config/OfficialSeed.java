@@ -28,7 +28,7 @@ public class OfficialSeed implements ApplicationRunner {
         this.users = users; this.auth = auth; this.dir = dir;
     }
 
-    private static String norm(String v) { return v == null ? "" : v.trim().replaceAll("\\s+", " ").toLowerCase(); }
+    private static String norm(String v) { return org.maatram.service.Names.key(v); }
 
     @Override
     public void run(ApplicationArguments args) throws Exception {

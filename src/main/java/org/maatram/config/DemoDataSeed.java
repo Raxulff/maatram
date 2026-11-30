@@ -35,7 +35,7 @@ public class DemoDataSeed {
         this.events = events; this.applications = applications; this.allocation = allocation; this.attendance = attendance; this.spocs = spocs;
     }
 
-    private static String norm(String v) { return v == null ? "" : v.trim().replaceAll("\\s+", " ").toLowerCase(); }
+    private static String norm(String v) { return org.maatram.service.Names.key(v); }
 
     private static final String[] FIRST = {"Aarthi","Abinaya","Ajay","Akash","Anitha","Anu","Arjun","Arun","Bala","Bharath","Deepa","Deepak","Dharani","Dhivya",
         "Dinesh","Divya","Gayathri","Gokul","Gowtham","Hari","Harini","Hema","Indhu","Jaya","Jeeva","Kamal","Kani","Karthik","Kavin","Kaviya","Keerthana",

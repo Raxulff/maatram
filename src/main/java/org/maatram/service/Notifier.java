@@ -21,7 +21,7 @@ public class Notifier {
         notifications.save(new Notification(user.getId(), type, eventId, message));
     }
 
-    private static String norm(String v) { return v == null ? "" : v.trim().replaceAll("\\s+", " ").toLowerCase(); }
+    private static String norm(String v) { return org.maatram.service.Names.key(v); }
 
     /** Tells the active anchor(s) of a college that something is waiting for them. */
     public void anchorsOfCollege(String college, String type, String message) {

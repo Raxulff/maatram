@@ -20,11 +20,21 @@ public class Availability {
     @Column(name = "free_date", nullable = false)
     private Set<LocalDate> dates = new HashSet<>();
     private Instant updatedAt;
+    /** Where the student lives (a picked area or their phone location) and how far they can travel for an event. */
+    @Column(length = 120) private String homeArea;
+    private Double homeLat;
+    private Double homeLng;
+    private Integer travelKm;
 
     public Long getId() { return id; }
     public User getUser() { return user; } public void setUser(User v) { user = v; }
     public Set<LocalDate> getDates() { return dates; } public void setDates(Set<LocalDate> v) { dates = v; }
     public Instant getUpdatedAt() { return updatedAt; } public void setUpdatedAt(Instant v) { updatedAt = v; }
+    public String getHomeArea() { return homeArea; } public void setHomeArea(String v) { homeArea = v; }
+    public Double getHomeLat() { return homeLat; } public void setHomeLat(Double v) { homeLat = v; }
+    public Double getHomeLng() { return homeLng; } public void setHomeLng(Double v) { homeLng = v; }
+    public Integer getTravelKm() { return travelKm; } public void setTravelKm(Integer v) { travelKm = v; }
+    public boolean hasHome() { return homeLat != null && homeLng != null && travelKm != null; }
     public boolean freeOn(LocalDate d) { return dates.contains(d); }
     /** Has the student ticked any day from today on? Without that we do not know when they are free. */
     public boolean hasUpcoming(LocalDate today) { for (LocalDate d : dates) if (!d.isBefore(today)) return true; return false; }

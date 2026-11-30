@@ -59,7 +59,7 @@ public class StudentController {
         return out;
     }
     private String label(User u) { return u.getOfficialName()!=null ? u.getOfficialName() : u.getEmail(); }
-    private static String norm(String v) { return v==null ? "" : v.trim().replaceAll("\\s+"," ").toLowerCase(); }
+    private static String norm(String v) { return org.maatram.service.Names.key(v); }
 
     public record EmailChange(String newEmail, String code) {}
 
@@ -81,9 +81,9 @@ public class StudentController {
         var profile=profiles.findByUser(me).orElse(null);
         java.util.List<java.util.Map<String,String>> out=new java.util.ArrayList<>();
         if (profile==null) return out;
-        String want=profile.getCollege().trim().replaceAll("\\s+"," ").toLowerCase();
+        String want=org.maatram.service.Names.key(profile.getCollege());
         for (User u: users.findAll()) if (u.getRole()==org.maatram.model.Role.ANCHOR && u.getStaffStatus()==null && u.getCollege()!=null
-                && u.getCollege().trim().replaceAll("\\s+"," ").toLowerCase().equals(want))
+                && org.maatram.service.Names.key(u.getCollege()).equals(want))
             out.add(java.util.Map.of("email",u.getEmail(),"college",u.getCollege()));
         return out;
     }

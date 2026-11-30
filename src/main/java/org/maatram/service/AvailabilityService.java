@@ -30,6 +30,35 @@ public class AvailabilityService {
 
     public static LocalDate today() { return LocalDate.now(IST); }
 
+    // ---------- distance ----------
+    public static boolean inIndia(double lat, double lng) { return lat >= 6 && lat <= 37.5 && lng >= 68 && lng <= 98; }
+    /** Straight-line distance in km between two points. */
+    public static double km(double lat1, double lng1, double lat2, double lng2) {
+        double r = 6371, dLat = Math.toRadians(lat2 - lat1), dLng = Math.toRadians(lng2 - lng1);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return 2 * r * Math.asin(Math.min(1, Math.sqrt(a)));
+    }
+    private static final java.util.regex.Pattern AT = java.util.regex.Pattern.compile("(?:@|[?&](?:q|ll|query|destination)=)(-?\\d{1,2}\\.\\d+),\\s*(-?\\d{1,3}\\.\\d+)");
+    /** Reads the position out of a Google Maps style link (".../@13.08,80.27,15z" or "?q=13.08,80.27"), if it has one. */
+    public static double[] coordsFromLink(String link) {
+        if (link == null) return null;
+        var m = AT.matcher(java.net.URLDecoder.decode(link, java.nio.charset.StandardCharsets.UTF_8));
+        if (!m.find()) return null;
+        double lat = Double.parseDouble(m.group(1)), lng = Double.parseDouble(m.group(2));
+        return inIndia(lat, lng) ? new double[]{lat, lng} : null;
+    }
+    /** How far an event is from a student's home, and their travel range. Null when either position is unknown. */
+    public record Reach(double distanceKm, int travelKm) { public boolean tooFar() { return distanceKm > travelKm; } }
+    public static Reach reach(Availability a, Event e) {
+        if (a == null || !a.hasHome() || e.getVenueLat() == null || e.getVenueLng() == null) return null;
+        double d = km(a.getHomeLat(), a.getHomeLng(), e.getVenueLat(), e.getVenueLng());
+        return new Reach(Math.round(d * 10) / 10.0, a.getTravelKm());
+    }
+    public Reach reach(User student, Event e) { return reach(repo.findByUser(student).orElse(null), e); }
+    private static boolean within(Availability a, Double lat, Double lng) {
+        return lat == null || lng == null || a == null || !a.hasHome() || km(a.getHomeLat(), a.getHomeLng(), lat, lng) <= a.getTravelKm();
+    }
+
     /** The calendar days (India time) an event from start to end touches; at most a week. */
     public static Set<LocalDate> days(Instant start, Instant end) {
         LocalDate first = start.atZone(IST).toLocalDate();
@@ -60,7 +89,24 @@ public class AvailabilityService {
         m.put("from", today.toString());
         m.put("days", Availability.DAYS);
         m.put("updatedAt", a == null ? null : a.getUpdatedAt());
+        m.put("homeArea", a == null ? null : a.getHomeArea());
+        m.put("homeLat", a == null ? null : a.getHomeLat());
+        m.put("homeLng", a == null ? null : a.getHomeLng());
+        m.put("travelKm", a == null ? null : a.getTravelKm());
         return m;
+    }
+    public record TravelRequest(String area, Double lat, Double lng, Integer km) {}
+    @Transactional
+    public Map<String, Object> saveTravel(User student, TravelRequest r) {
+        if (r == null || r.lat() == null || r.lng() == null || !inIndia(r.lat(), r.lng()))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose where you live.");
+        if (r.km() == null || r.km() < 1 || r.km() > 300) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose how far you can travel (1 to 300 km).");
+        String area = r.area() == null || r.area().isBlank() ? "My location" : r.area().trim();
+        Availability a = repo.findByUser(student).orElseGet(() -> { Availability x = new Availability(); x.setUser(student); return x; });
+        a.setHomeArea(area.length() > 120 ? area.substring(0, 120) : area);
+        a.setHomeLat(Math.round(r.lat() * 1e4) / 1e4); a.setHomeLng(Math.round(r.lng() * 1e4) / 1e4);   // about 10 m: enough, and no more precise than needed
+        a.setTravelKm(r.km());
+        return view(repo.save(a));
     }
     public Map<String, Object> mine(User student) { return view(repo.findByUser(student).orElse(null)); }
 
@@ -80,7 +126,7 @@ public class AvailabilityService {
     }
 
     // ---------- office side ----------
-    private static String norm(String v) { return v == null ? "" : v.trim().replaceAll("\\s+", " ").toLowerCase(); }
+    private static String norm(String v) { return org.maatram.service.Names.key(v); }
 
     /** Verified students whose college is in one of the given zones (all zones when none are given). */
     public List<User> pool(String zones) {
@@ -98,24 +144,24 @@ public class AvailabilityService {
     }
 
     /** How many students of these zones are free on the event's day(s). */
-    public Map<String, Object> check(Instant start, Instant end, String zones) {
+    public Map<String, Object> check(Instant start, Instant end, String zones, Double lat, Double lng) {
         if (start == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose when the event starts.");
         Set<LocalDate> days = days(start, end);
         Map<Long, Availability> all = byUser();
-        int free = 0, notFree = 0, unknown = 0;
+        int free = 0, notFree = 0, unknown = 0, tooFar = 0;
         List<User> pool = pool(zones);
         for (User u : pool) switch (fit(all.get(u.getId()), days)) {
-            case "FREE" -> free++;
+            case "FREE" -> { if (within(all.get(u.getId()), lat, lng)) free++; else tooFar++; }
             case "NOT_FREE" -> notFree++;
             default -> unknown++;
         }
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("total", pool.size()); m.put("free", free); m.put("notFree", notFree); m.put("unknown", unknown);
+        m.put("total", pool.size()); m.put("free", free); m.put("tooFar", tooFar); m.put("notFree", notFree); m.put("unknown", unknown);
         return m;
     }
 
     /** For each of the next 30 days: how many students of these zones ticked it as free. */
-    public Map<String, Object> heatmap(String zones) {
+    public Map<String, Object> heatmap(String zones, Double lat, Double lng) {
         LocalDate today = today();
         Map<Long, Availability> all = byUser();
         List<Availability> shared = new ArrayList<>();
@@ -125,7 +171,7 @@ public class AvailabilityService {
         int best = 0;
         for (int i = 0; i < Availability.DAYS; i++) {
             LocalDate d = today.plusDays(i);
-            int free = 0; for (Availability a : shared) if (a.freeOn(d)) free++;
+            int free = 0; for (Availability a : shared) if (a.freeOn(d) && within(a, lat, lng)) free++;
             best = Math.max(best, free);
             out.add(Map.of("date", d.toString(), "free", free));
         }
