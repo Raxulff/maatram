@@ -128,6 +128,8 @@ public class StaffController {
     }
 
     /** The first page an anchor or zone in-charge sees: their area, its numbers and who to contact. */
+    @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.AvailabilityService availability;
+
     @GetMapping("/home")
     @PreAuthorize("hasAnyRole('MODERATOR','ZONE_INCHARGE','ANCHOR')")
     public Map<String, Object> home(Authentication auth) {
@@ -135,10 +137,12 @@ public class StaffController {
         Map<String, Object> out = new LinkedHashMap<>();
         long students = 0, verified = 0, pending = 0;
         Set<String> myColleges = new TreeSet<>();
+        List<User> verifiedUsers = new ArrayList<>();
         for (StudentProfile p : profiles.findAll()) {
             if (!visible(me, p)) continue;
-            students++; if (p.getStatus() == ProfileStatus.VERIFIED) verified++; if (p.getStatus() == ProfileStatus.PENDING) pending++;
+            students++; if (p.getStatus() == ProfileStatus.VERIFIED) { verified++; verifiedUsers.add(p.getUser()); } if (p.getStatus() == ProfileStatus.PENDING) pending++;
         }
+        out.put("availabilitySet", availability.countSet(verifiedUsers));
         long waitingContributions = 0;
         for (Contribution c : contributions.findByStatus(ContributionStatus.PENDING))
             if (profiles.findByUser(c.getStudent()).map(p -> visible(me, p)).orElse(false)) waitingContributions++;

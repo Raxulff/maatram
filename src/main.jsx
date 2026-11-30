@@ -432,6 +432,7 @@ function OfficeHome({ me, goTo }) {
         : <Kpi tone="gold" label="Contributions to review" value={h.pendingContributions} hint="Open your queue" onClick={() => goTo("verification")}/>}
       <Kpi label="Students" value={h.students}/>
       <Kpi label="Verified" value={h.verified} hint={`${pct(h.verified, h.students)}% of students`}/>
+      <Kpi label="Shared availability" value={h.availabilitySet} hint={`${pct(h.availabilitySet, h.verified)}% of verified students`}/>
       {isAnchor ? <Kpi label="Contributions waiting" value={h.pendingContributions} hint="Your zone in-charge accepts these"/>
         : <Kpi label="Students waiting for anchors" value={h.pendingProfiles}/>}
       <Kpi label="Active events here" value={h.activeEvents}/>
@@ -672,6 +673,152 @@ function Reports() {
   </>;
 }
 
+/* ---------- availability planner ---------- */
+const AV_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const AV_SLOTS = [["Morning", "before 12"], ["Afternoon", "12 - 5 pm"], ["Evening", "after 5 pm"]];
+const AV_START_HOUR = [9, 14, 17];
+const BUSY_REASONS = ["Semester exams", "Internal tests", "Practicals", "Travel", "Family function", "Other"];
+const localDate = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const localInput = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+const niceDay = s => new Date(s + "T00:00:00").toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+const FIT_NOTE = {
+  FREE: ["ok", () => "✓ This fits the times you said you are free."],
+  BUSY: ["bad", r => `You marked yourself busy then${r ? ` (${r})` : ""}. You can still accept if your plans changed.`],
+  NOT_FREE: ["warn", () => "This is outside the times you are usually free. Accept only if you can really come."],
+  UNKNOWN: ["info", () => "Tip: set your availability, so events get planned when you can come."],
+};
+
+function StudentAvailability() {
+  const [saved, setSaved] = useState(null); const [weekly, setWeekly] = useState("0".repeat(21)); const [busy, setBusy] = useState([]);
+  const [add, setAdd] = useState({ from: "", to: "", reason: "Semester exams" }); const [msg, setMsg] = useState(null);
+  const [saving, setSaving] = useState(false); const [dirty, setDirty] = useState(false);
+  useEffect(() => { api("/api/student/availability").then(d => { setSaved(d); setWeekly(d.weekly); setBusy(d.busy); }).catch(e => setMsg({ ok: false, text: e.message })); }, []);
+  const change = w => { setWeekly(w); setDirty(true); setMsg(null); };
+  const toggle = i => change(weekly.slice(0, i) + (weekly[i] === "1" ? "0" : "1") + weekly.slice(i + 1));
+  const fill = fn => change([...weekly].map((c, i) => fn(Math.floor(i / 3), i % 3) ? "1" : c).join(""));
+  const freeCount = [...weekly].filter(c => c === "1").length;
+  const today = localDate();
+  function addBusy() {
+    if (!add.from || !add.to) { setMsg({ ok: false, text: "Choose the first and the last busy day." }); return; }
+    if (add.to < add.from) { setMsg({ ok: false, text: "The last day cannot be before the first day." }); return; }
+    if (add.to < today) { setMsg({ ok: false, text: "That period is already over." }); return; }
+    setBusy([...busy, { ...add }].sort((a, b) => a.from.localeCompare(b.from))); setAdd({ from: "", to: "", reason: add.reason }); setDirty(true); setMsg(null);
+  }
+  async function save() {
+    setSaving(true); setMsg(null);
+    try { const r = await api("/api/student/availability", { method: "PUT", body: JSON.stringify({ weekly, busy }) }); setSaved(r); setBusy(r.busy); setDirty(false); setMsg({ ok: true, text: "Saved. Maatram will plan events around your free times." }); }
+    catch (e) { setMsg({ ok: false, text: e.message }); } finally { setSaving(false); }
+  }
+  if (!saved) return msg ? <Notice text={msg.text} onClose={() => setMsg(null)}/> : <Skeleton/>;
+  return <section className="evPage">
+    <header className="evHero">
+      <div><p className="evKicker">Availability planner</p><h2>When are you free?</h2>
+        <p>Tell Maatram when you can volunteer. Events get planned for times most students can come, and nobody counts on you during your exams.</p></div>
+      <div className="evCount"><strong>{freeCount}</strong><span>free slots a week</span></div>
+    </header>
+    <section className="panel avPanel">
+      <div className="avTitle"><i>1</i><div><h3>Your usual week</h3><span>Tap the times you are usually free.</span></div></div>
+      <div className="avPresets">
+        <button type="button" className="softBtn" onClick={() => fill(d => d >= 5)}>+ Weekends</button>
+        <button type="button" className="softBtn" onClick={() => fill((d, s) => d < 5 && s === 2)}>+ Weekday evenings</button>
+        <button type="button" className="softBtn" onClick={() => fill(() => true)}>Free any time</button>
+        <button type="button" className="softBtn ghost" onClick={() => change("0".repeat(21))}>Clear</button>
+      </div>
+      <div className="avGrid" role="grid" aria-label="Weekly free times">
+        <span className="avCorner"/>
+        {AV_DAYS.map((d, i) => <span key={d} className={`avDay ${i >= 5 ? "wk" : ""}`}>{d}</span>)}
+        {AV_SLOTS.map(([name, hint], s) => <React.Fragment key={name}>
+          <span className="avSlot"><b>{name}</b><small>{hint}</small></span>
+          {AV_DAYS.map((d, day) => { const i = day * 3 + s, on = weekly[i] === "1";
+            return <button type="button" key={d} className={`avCell ${on ? "on" : ""}`} aria-pressed={on} aria-label={`${d} ${name}: ${on ? "free" : "not free"}`} onClick={() => toggle(i)}>{on ? "✓" : ""}</button>; })}
+        </React.Fragment>)}
+      </div>
+    </section>
+    <section className="panel avPanel">
+      <div className="avTitle"><i>2</i><div><h3>Busy dates</h3><span>Exams, practicals, travel: dates when you cannot come at all.</span></div></div>
+      {busy.length === 0 ? <p className="muted avNone">No busy dates. Add your exam weeks so nobody counts on you then.</p> :
+        <ul className="busyList">{busy.map((b, i) => <li key={i}>
+          <span className="busyIcon" aria-hidden="true">&#128197;</span>
+          <div><b>{b.reason}</b><span>{niceDay(b.from)}{b.to !== b.from ? ` – ${niceDay(b.to)}` : ""}</span></div>
+          <button type="button" className="busyX" aria-label={`Remove ${b.reason}`} onClick={() => { setBusy(busy.filter((_, j) => j !== i)); setDirty(true); }}>&#10005;</button>
+        </li>)}</ul>}
+      <div className="busyAdd">
+        <label>From<input type="date" min={today} value={add.from} onChange={e => setAdd({ ...add, from: e.target.value, to: add.to && add.to >= e.target.value ? add.to : e.target.value })}/></label>
+        <label>To<input type="date" min={add.from || today} value={add.to} onChange={e => setAdd({ ...add, to: e.target.value })}/></label>
+        <label>Why<select value={add.reason} onChange={e => setAdd({ ...add, reason: e.target.value })}>{BUSY_REASONS.map(r => <option key={r}>{r}</option>)}</select></label>
+        <button type="button" className="btn primary" onClick={addBusy}>Add</button>
+      </div>
+    </section>
+    {msg && <p className={`joinMsg ${msg.ok ? "ok" : "bad"}`} role="status">{msg.text}</p>}
+    <div className="avSave">
+      <span>{dirty ? "You have unsaved changes." : saved.updatedAt ? `Last saved ${new Date(saved.updatedAt).toLocaleDateString([], { day: "numeric", month: "short" })}.` : "Not saved yet."}</span>
+      <button type="button" className="joinBtn" disabled={saving || !dirty} onClick={save}>{saving ? "Saving..." : "Save availability"}</button>
+    </div>
+  </section>;
+}
+
+function AvailabilityNudge({ onSet }) {
+  const [set, setSet] = useState(true);
+  useEffect(() => { api("/api/student/availability").then(d => setSet(d.set)).catch(() => {}); }, []);
+  if (set) return null;
+  return <div className="avNudge"><span aria-hidden="true">&#128197;</span><div><b>Tell us when you are free</b><p>Events get planned around exams and free days when students share their availability.</p></div>
+    <button type="button" className="evGo" onClick={onSet}>Set my availability</button></div>;
+}
+
+function FitNote({ ev }) {
+  const f = FIT_NOTE[ev.availability]; if (!f) return null;
+  return <p className={`fitNote ${f[0]}`}>{f[1](ev.busyReason)}</p>;
+}
+
+function PlannerPanel({ zones, startAt, endAt, capacity, onPick }) {
+  const z = zones.join(", ");
+  const [heat, setHeat] = useState(null); const [check, setCheck] = useState(null);
+  useEffect(() => { setHeat(null); api(`/api/office/availability/heatmap?days=21&zones=${encodeURIComponent(z)}`).then(setHeat).catch(() => setHeat({ error: true })); }, [z]);
+  useEffect(() => {
+    if (!startAt) { setCheck(null); return; }
+    const t = setTimeout(() => {
+      const q = `start=${encodeURIComponent(new Date(startAt).toISOString())}${endAt ? `&end=${encodeURIComponent(new Date(endAt).toISOString())}` : ""}&zones=${encodeURIComponent(z)}`;
+      api(`/api/office/availability/check?${q}`).then(setCheck).catch(() => setCheck(null));
+    }, 300);
+    return () => clearTimeout(t);
+  }, [startAt, endAt, z]);
+  function pick(date, s) {
+    const start = new Date(`${date}T${String(AV_START_HOUR[s]).padStart(2, "0")}:00`);
+    onPick(localInput(start), localInput(new Date(start.getTime() + 3 * 3600e3)));
+  }
+  const chosenDay = startAt ? startAt.slice(0, 10) : null, chosenSlot = startAt ? (h => h < 12 ? 0 : h < 17 ? 1 : 2)(Number(startAt.slice(11, 13))) : -1;
+  const best = heat && heat.days ? heat.days.flatMap(d => d.free.map((f, s) => ({ date: d.date, s, f }))).sort((a, b) => b.f - a.f).slice(0, 3) : [];
+  const seats = Number(capacity) || 0;
+  const seg = (n, cls) => check && check.total ? <i className={cls} style={{ width: `${(n / check.total) * 100}%` }}/> : null;
+  return <div className="planner">
+    <div className="plHead"><div><p className="plKicker">Availability planner</p><h4>Find the best time</h4>
+      <span>{!heat ? "Loading students' free times..." : heat.error ? "Could not load availability." : `${heat.withAvailability} of ${heat.total} verified students in ${zones.length ? z : "all zones"} have shared when they are free. Tap a slot to use it.`}</span></div></div>
+    {check && <div className="plCheck">
+      <div className="plCheckTop"><b>At the time you chose</b>
+        {seats > 0 && <span className={`plVerdict ${check.free >= seats ? "ok" : check.free >= seats / 2 ? "warn" : "bad"}`}>{check.free >= seats ? `Enough free students for ${seats} seats` : `Only ${check.free} free for ${seats} seats`}</span>}</div>
+      <div className="plBar" aria-hidden="true">{seg(check.free, "f")}{seg(check.notFree, "n")}{seg(check.busy, "b")}{seg(check.unknown, "u")}</div>
+      <div className="plLegend"><span><i className="f"/>{check.free} free</span><span><i className="n"/>{check.notFree} usually not free</span>
+        <span><i className="b"/>{check.busy} busy{Object.keys(check.busyReasons || {}).length ? ` (${Object.entries(check.busyReasons).map(([k, v]) => `${v} ${k.toLowerCase()}`).join(", ")})` : ""}</span><span><i className="u"/>{check.unknown} not shared</span></div>
+    </div>}
+    {heat && heat.days && <>
+      {best.length > 0 && best[0].f > 0 && <div className="plBest"><span>Best times:</span>{best.map(b => <button type="button" key={b.date + b.s} className="plChip" onClick={() => pick(b.date, b.s)}>
+        {niceDay(b.date)} · {AV_SLOTS[b.s][0]} · <b>{b.f} free</b></button>)}</div>}
+      <div className="plScroll"><div className="plGrid" style={{ gridTemplateColumns: `86px repeat(${heat.days.length}, minmax(34px, 1fr))` }}>
+        <span/>
+        {heat.days.map(d => { const dt = new Date(d.date + "T00:00:00"), wk = dt.getDay() === 0 || dt.getDay() === 6;
+          return <span key={d.date} className={`plDay ${wk ? "wk" : ""}`} title={d.busy ? `${d.busy} students busy (exams, travel...)` : ""}><small>{dt.toLocaleDateString([], { weekday: "narrow" })}</small>{dt.getDate()}{d.busy / Math.max(1, heat.withAvailability) >= 0.08 && <em className={d.busy / Math.max(1, heat.withAvailability) >= 0.2 ? "hot" : ""}/>}</span>; })}
+        {AV_SLOTS.map(([name], s) => <React.Fragment key={name}>
+          <span className="plSlot">{name}</span>
+          {heat.days.map(d => { const f = d.free[s], lvl = heat.best ? f / heat.best : 0, on = chosenDay === d.date && chosenSlot === s;
+            return <button type="button" key={d.date} className={`plCell ${on ? "on" : ""}`} style={{ "--a": (0.08 + 0.92 * lvl).toFixed(2) }}
+              title={`${niceDay(d.date)}, ${name}: ${f} free${d.busy ? `, ${d.busy} busy` : ""}`} aria-label={`${niceDay(d.date)} ${name}: ${f} free`} onClick={() => pick(d.date, s)}>{f}</button>; })}
+        </React.Fragment>)}
+      </div></div>
+      <p className="plFoot"><i className="dot"/> red dot = many students busy that day (exams, travel)</p>
+    </>}
+  </div>;
+}
+
 const dueText = d => new Date(d).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const eagerName = k => (EAGER.find(x => x[0] === k) || ["", "Medium"])[1];
 
@@ -683,7 +830,7 @@ function evState(ev) {
   return [(ev.myStatus || "info").toLowerCase(), m[ev.myStatus] || STATUS_TEXT[ev.status] || ev.status];
 }
 
-function StudentEvents({ spocFor = [] }) {
+function StudentEvents({ spocFor = [], onSetAvailability }) {
   const [events, setEvents] = useState(null); const [notice, setNotice] = useState(""); const [openId, setOpenId] = useState(null);
   async function load() { try { setEvents(await api("/api/student/events")); } catch (err) { setNotice(err.message); setEvents([]); } }
   useEffect(() => { load(); }, []);
@@ -703,6 +850,7 @@ function StudentEvents({ spocFor = [] }) {
       <div className="evCount"><strong>{openCount}</strong><span>waiting for you</span></div>
     </header>
     <Notice text={notice} onClose={() => setNotice("")}/>
+    {onSetAvailability && <AvailabilityNudge onSet={onSetAvailability}/>}
     {events === null ? <Skeleton/> : events.length === 0 ? <div className="evEmpty"><div className="evEmptyArt" aria-hidden="true">&#127775;</div><strong>No open events right now</strong><p>When the office publishes an event it will show up here, and you will get a notification.</p></div> :
       <div className="evGrid">{events.map(ev => {
         const [cls, label] = evState(ev);
@@ -782,6 +930,7 @@ function EventSheet({ ev, spoc, onClose, respond }) {
         {spoc && <p className="spocLine">&#9733; You are the SPOC for your college at this event.</p>}
         {ev.myStatus === "SELECTED" && !open && <SelectedDetails id={ev.id}/>}
         {ev.myStatus === "SELECTED" && ev.status === "ONGOING" && <QrCheckIn id={ev.id}/>}
+        {open && <FitNote ev={ev}/>}
         {open && <div className="joinBox">
           <div className="joinStep"><i>1</i><div><b>How eager are you?</b><span>Students who really want to come get a small priority, while seats stay fair for everyone.</span></div></div>
           <div className="eagerRow big" role="radiogroup" aria-label="How eager are you">
@@ -1009,6 +1158,9 @@ function OfficeEvents() {
               onClick={()=>setPickedZones(pickedZones.includes(z)?pickedZones.filter(x=>x!==z):[...pickedZones,z])}>{z}</button>)}
             {zoneList.length===0 && <small className="muted">No zones yet. Add colleges with zones first.</small>}
           </div></div>
+        <div className="field full"><PlannerPanel zones={pickedZones} startAt={form.startAt} endAt={form.endAt} capacity={form.capacity}
+          onPick={(startAt, endAt) => setForm(f => { const dl = new Date(new Date(startAt).getTime() - 2 * 864e5); const keep = seatsLocked || (f.applyDeadline && f.applyDeadline < startAt);
+            return { ...f, startAt, endAt, applyDeadline: keep ? f.applyDeadline : localInput(dl > new Date() ? dl : new Date(Date.now() + 3600e3)) }; })}/></div>
         <div className="field"><label>Starts</label><input type="datetime-local" value={form.startAt} onChange={set("startAt")} required/></div>
         <div className="field"><label>Ends</label><input type="datetime-local" value={form.endAt} onChange={set("endAt")} required/></div>
         <div className="field"><label>Apply deadline</label><input type="datetime-local" value={form.applyDeadline} onChange={set("applyDeadline")} disabled={seatsLocked} required/></div>
@@ -1143,7 +1295,7 @@ function StudentDashboard({me}) {
   if (loadState==="loading") return <section className="panel" style={{margin:24}}><p className="muted">Loading your profile...</p></section>;
   if (loadState==="error") return <section className="panel" style={{margin:24}}><p className="formError">Could not reach the server. Your details are safe.</p><button className="btn primary" onClick={()=>{setLoadState("loading");load();}}>Try again</button></section>;
   if (!profile) return <ProfileForm onCreated={load}/>;
-  const NAV=[["profile","profile","Profile"],["contribution","contribution","Contribution"],["events","events","Events"],["settings","settings","Settings"]];
+  const NAV=[["profile","profile","Profile"],["contribution","contribution","Contribution"],["events","events","Events"],["availability","availability","Availability"],["settings","settings","Settings"]];
   return <div className="plannerLayout">
     <SideNav items={NAV} tab={tab} setTab={setTab} label="Student navigation"/>
     <div className="dashboardShell plannerContent">
@@ -1279,7 +1431,8 @@ function StudentDashboard({me}) {
         </aside>
       </div>
     </div>}
-    {tab==="events" && (profile.status==="VERIFIED" ? <StudentEvents spocFor={stats.spocFor||[]}/> :
+    {tab==="availability" && <StudentAvailability/>}
+    {tab==="events" && (profile.status==="VERIFIED" ? <StudentEvents spocFor={stats.spocFor||[]} onSetAvailability={()=>setTab("availability")}/> :
       <WaitingForVerification status={profile.status}/>)}
     
     </div>
@@ -1294,6 +1447,7 @@ const ICONS = {
   events: "M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7Zm0 4h16M8 3v4m8-4v4",
   reports: "M4 20V10m6 10V4m6 16v-7m4 7H2",
   contribution: "M12 21s-7-4.4-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.6-9 9-9 9Z",
+  availability: "M8 3v3M16 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm4 9.5 2 2 4-4",
   settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7.4-2a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V19a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H5a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h0a1.6 1.6 0 0 0 1-1.5V5a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5h0a1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v0a1.6 1.6 0 0 0 1.5 1H19a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1Z",
 };
 function Icon({ name }) {

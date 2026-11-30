@@ -1034,3 +1034,69 @@ button.kpi:focus-visible { outline:none; box-shadow:var(--ring), var(--shadow); 
   .sheetBody { padding:22px 18px 28px; } .eagerRow.big .eagerBtn small { display:none; }
 }
 .inBadge.out { background:#f6efe9; color:#8a5a52; }
+
+/* =====================================================================
+   v7 - availability planner (student week grid, busy dates, office heat-map)
+   ===================================================================== */
+.avPanel { display:flex; flex-direction:column; gap:18px; }
+.avTitle { display:flex; gap:14px; align-items:flex-start; }
+.avTitle > i { flex:none; width:32px; height:32px; border-radius:50%; display:grid; place-items:center; font-style:normal; font-weight:800; background:var(--ink); color:#ffd45a; }
+.avTitle h3 { margin:0; font-size:18px; color:var(--ink); } .avTitle span { font-size:13.5px; color:var(--muted); }
+.avPresets { display:flex; flex-wrap:wrap; gap:8px; }
+.softBtn { margin:0 !important; padding:8px 14px !important; border-radius:999px !important; border:1px solid #f0dfae !important; background:#fff8e4 !important; color:#5a4310 !important; font-weight:700 !important; font-size:13px !important; }
+.softBtn:hover { background:#ffefbf !important; } .softBtn.ghost { background:#fff !important; border-color:var(--line) !important; color:var(--muted) !important; }
+.avGrid { display:grid; grid-template-columns:110px repeat(7, minmax(38px,1fr)); gap:8px; align-items:center; }
+.avDay { text-align:center; font-size:12.5px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); } .avDay.wk { color:var(--gold-deep); }
+.avSlot { display:flex; flex-direction:column; } .avSlot b { font-size:14px; color:var(--ink); } .avSlot small { font-size:11.5px; color:var(--muted); }
+.avCell { margin:0 !important; height:52px; padding:0 !important; border-radius:14px !important; border:1.5px dashed #e6dcc2 !important; background:#fffdf8 !important; color:#2a1d00 !important; font-size:18px !important; font-weight:800 !important; transition:transform .12s, background .15s, border-color .15s; }
+.avCell:hover { transform:translateY(-2px); border-color:var(--gold) !important; }
+.avCell.on { border:1.5px solid #e8b100 !important; background:linear-gradient(150deg,#ffe27a,#ffb800) !important; box-shadow:0 10px 20px -12px rgba(255,184,0,.95); }
+.avNone { margin:0; }
+.busyList { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:8px; }
+.busyList li { display:flex; align-items:center; gap:12px; padding:12px 14px; border-radius:16px; background:#fff6f4; border:1px solid #f4d9d4; animation:riseIn .25s both; }
+.busyIcon { font-size:20px; } .busyList div { flex:1; display:flex; flex-direction:column; } .busyList b { color:#7a2b22; font-size:14.5px; } .busyList div span { font-size:13px; color:#8a5a52; }
+.busyX { margin:0 !important; width:32px; height:32px; padding:0 !important; border-radius:50% !important; border:1px solid #f0c9c4 !important; background:#fff !important; color:#b3261e !important; }
+.busyAdd { display:grid; grid-template-columns:1fr 1fr 1.2fr auto; gap:10px; align-items:end; }
+.busyAdd label { display:flex; flex-direction:column; gap:6px; font-size:12.5px; font-weight:700; color:var(--muted); }
+.busyAdd input, .busyAdd select { height:44px; border:1px solid var(--line); border-radius:12px; padding:0 12px; background:#fff; color:var(--ink); }
+.busyAdd .btn { height:44px; margin:0 !important; }
+.avSave { position:sticky; bottom:14px; z-index:5; display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; padding:14px 16px 14px 22px; border-radius:22px;
+  background:rgba(255,253,248,.92); backdrop-filter:blur(8px); border:1px solid #f0e2bb; box-shadow:0 20px 40px -24px rgba(80,56,0,.6); }
+.avSave span { font-size:14px; color:var(--muted); font-weight:600; } .avSave .joinBtn { flex:0 0 auto; padding:0 28px !important; }
+.avNudge { display:flex; align-items:center; gap:16px; flex-wrap:wrap; padding:18px 20px; border-radius:22px; background:linear-gradient(135deg,#fff3cc,#fffaf0); border:1px solid #f2d98c; animation:riseIn .35s both; }
+.avNudge > span { font-size:28px; } .avNudge div { flex:1 1 240px; } .avNudge b { color:var(--ink); font-size:15.5px; } .avNudge p { margin:2px 0 0; color:var(--muted); font-size:13.5px; }
+.avNudge .evGo { border:0; margin:0; cursor:pointer; }
+.fitNote { margin:0; padding:12px 16px; border-radius:14px; font-size:14px; font-weight:650; }
+.fitNote.ok { background:var(--green-soft,#e6f5ea); color:var(--green,#1d7a3a); } .fitNote.bad { background:#fff1ef; color:#b3261e; }
+.fitNote.warn { background:#fff6df; color:#8a5d00; } .fitNote.info { background:#f4f1ea; color:#5b5547; }
+
+.planner { display:flex; flex-direction:column; gap:14px; padding:20px; border-radius:22px; background:linear-gradient(160deg,#fffaf0,#fff); border:1.5px solid #f0e2bb; }
+.plKicker { margin:0 0 4px; font-size:11.5px; font-weight:800; letter-spacing:.16em; text-transform:uppercase; color:var(--gold-deep); }
+.plHead h4 { margin:0 0 4px; font-family:var(--serif); font-size:20px; color:var(--ink); } .plHead span { font-size:13.5px; color:var(--muted); }
+.plCheck { padding:14px 16px; border-radius:16px; background:#fff; border:1px solid var(--line); display:flex; flex-direction:column; gap:10px; }
+.plCheckTop { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; } .plCheckTop b { color:var(--ink); font-size:14.5px; }
+.plVerdict { padding:5px 12px; border-radius:999px; font-size:12.5px; font-weight:800; }
+.plVerdict.ok { background:var(--green-soft,#e6f5ea); color:var(--green,#1d7a3a); } .plVerdict.warn { background:#fff6df; color:#8a5d00; } .plVerdict.bad { background:#fff1ef; color:#b3261e; }
+.plBar { display:flex; height:12px; border-radius:999px; overflow:hidden; background:#f1ead8; } .plBar i { display:block; height:100%; transition:width .4s; }
+.plBar .f, .plLegend .f { background:#2e9e57; } .plBar .n, .plLegend .n { background:#e8c66a; } .plBar .b, .plLegend .b { background:#d9534f; } .plBar .u, .plLegend .u { background:#cfc8b8; }
+.plLegend { display:flex; flex-wrap:wrap; gap:6px 16px; font-size:12.5px; color:var(--text); } .plLegend span { display:flex; align-items:center; gap:6px; }
+.plLegend i { width:10px; height:10px; border-radius:3px; display:inline-block; }
+.plBest { display:flex; flex-wrap:wrap; gap:8px; align-items:center; } .plBest > span { font-size:13px; font-weight:700; color:var(--muted); }
+.plChip { margin:0 !important; padding:7px 12px !important; border-radius:999px !important; border:1px solid #f0d58a !important; background:#fff8e1 !important; color:#4a3800 !important; font-size:12.5px !important; font-weight:600 !important; }
+.plChip:hover { background:#ffeeb8 !important; } .plChip b { color:#1d7a3a; }
+.plScroll { overflow-x:auto; padding-bottom:4px; }
+.plGrid { display:grid; gap:4px; min-width:760px; align-items:center; }
+.plDay { position:relative; display:flex; flex-direction:column; align-items:center; font-size:12.5px; font-weight:800; color:var(--ink); }
+.plDay small { font-size:10px; font-weight:700; color:var(--muted); } .plDay.wk { color:var(--gold-deep); }
+.plDay em { position:absolute; top:-2px; right:2px; width:7px; height:7px; border-radius:50%; background:#e8a59f; } .plDay em.hot { background:#d9534f; }
+.plSlot { font-size:12.5px; font-weight:700; color:var(--muted); }
+.plCell { margin:0 !important; height:38px; padding:0 !important; border-radius:9px !important; border:1px solid rgba(46,158,87,.25) !important;
+  background:rgba(46,158,87,var(--a)) !important; color:#0f3d20 !important; font-size:12px !important; font-weight:800 !important; transition:transform .1s; }
+.plCell:hover { transform:scale(1.08); z-index:1; } .plCell.on { outline:3px solid var(--ink); outline-offset:1px; }
+.plFoot { margin:0; font-size:12px; color:var(--muted); } .plFoot .dot { display:inline-block; width:7px; height:7px; border-radius:50%; background:#d9534f; margin-right:4px; }
+@media (max-width:640px) {
+  .avGrid { grid-template-columns:76px repeat(7, minmax(30px,1fr)); gap:5px; } .avCell { height:44px; border-radius:11px !important; } .avSlot small { display:none; }
+  .busyAdd { grid-template-columns:1fr 1fr; } .avSave { bottom:8px; }
+}
+.evFormGrid > .field, .planner { min-width:0; } .plScroll { max-width:100%; }
+button.evGo { border:0 !important; background:linear-gradient(135deg,#ffe27a,#ffb800) !important; color:#2a1d00 !important; padding:10px 18px !important; border-radius:999px !important; font-weight:800 !important; }

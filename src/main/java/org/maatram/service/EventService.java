@@ -19,6 +19,7 @@ public class EventService {
     private final AllocationService allocation;
     private final EventInstructionRepository instructions;
     private final Notifier notifier;
+    @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private AvailabilityService availability;
     @org.springframework.beans.factory.annotation.Autowired private CollegeRepository collegeRepo;
     @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private SpocService spocService;
 
@@ -214,12 +215,13 @@ public class EventService {
         if (p.getStatus() != ProfileStatus.VERIFIED) throw err(HttpStatus.FORBIDDEN, "Your profile must be verified to view events");
     }
 
-    private StudentEventView view(Event e, EventApplication a) {
+    private StudentEventView view(Event e, EventApplication a, User student) {
+        var fit = availability == null ? new AvailabilityService.Fit("UNKNOWN", null) : availability.fitFor(student, e.getStartAt(), e.getEndAt());
         return new StudentEventView(e.getId(), e.getTitle(), e.getDescription(), e.getVenue(), e.getZone(), e.getLocationLink(), e.getStartAt(),
                 e.getEndAt(), e.getApplyDeadline(), e.getStatus().name(),
                 a == null ? null : a.getResponse().name(), a == null ? null : a.getStatus().name(),
                 a == null || a.getEagerness() == null ? null : a.getEagerness().name(),
-                a == null ? MAX_EDITS : Math.max(0, MAX_EDITS - a.getEditCount()));
+                a == null ? MAX_EDITS : Math.max(0, MAX_EDITS - a.getEditCount()), fit.status(), fit.reason());
     }
 
     /** After the first answer a student may change it this many times; after that they can only decline. */
@@ -236,7 +238,7 @@ public class EventService {
             if (a.getEvent().getStatus() != EventStatus.PUBLISHED && a.getEvent().getStatus() != EventStatus.DRAFT) visible.add(a.getEvent());
         visible.sort(Comparator.comparing(Event::getStartAt));
         List<StudentEventView> out = new ArrayList<>();
-        for (Event e : visible) out.add(view(e, mine.get(e.getId())));
+        for (Event e : visible) out.add(view(e, mine.get(e.getId()), student));
         return out;
     }
 
@@ -251,7 +253,7 @@ public class EventService {
                     .orElseThrow(() -> err(HttpStatus.CONFLICT, "Applications are closed for this event"));
             if (response != ApplicationResponse.DECLINED) throw err(HttpStatus.CONFLICT, "Applications are closed for this event");
             allocation.declineAfterAllocation(student, existing);
-            return view(e, existing);
+            return view(e, existing, student);
         }
         if (e.getStatus() != EventStatus.PUBLISHED || !e.getApplyDeadline().isAfter(Instant.now()))
             throw err(HttpStatus.CONFLICT, "Applications are closed for this event");
@@ -264,7 +266,7 @@ public class EventService {
         }
         Eagerness newEagerness = response == ApplicationResponse.ACCEPTED ? (eagerness == null ? Eagerness.MEDIUM : eagerness) : null;
         if (a.getId() != null) {
-            if (a.getResponse() == response && a.getEagerness() == newEagerness) return view(e, a);   // nothing changed
+            if (a.getResponse() == response && a.getEagerness() == newEagerness) return view(e, a, student);   // nothing changed
             if (a.getEditCount() >= MAX_EDITS && response != ApplicationResponse.DECLINED)
                 throw err(HttpStatus.CONFLICT, "You have already changed your answer " + MAX_EDITS + " times. You can still decline this event.");
             a.setEditCount(a.getEditCount() + 1);
@@ -275,7 +277,7 @@ public class EventService {
         a.setEagerness(newEagerness);
         if (!onlyEagernessChanged) a.setAppliedAt(Instant.now());          // changing only how eager you are keeps your place in the queue
         a = applications.save(a);
-        return view(e, a);
+        return view(e, a, student);
     }
 
     // ---------- instructions (P4) ----------

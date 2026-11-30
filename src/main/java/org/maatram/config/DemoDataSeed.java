@@ -52,6 +52,7 @@ public class DemoDataSeed {
         ContributionCategory.OTHER, new String[]{"Blood donation camp volunteer", "Food drive packing", "Library book sorting"});
 
     @EventListener(ApplicationReadyEvent.class)
+    @org.springframework.core.annotation.Order(10)
     public void seed() {
         if (!enabled || users.findByEmail("demo.0001" + DOMAIN).isPresent()) return;
         List<College> cols = colleges.findAll();
