@@ -20,5 +20,8 @@ public class SchemaCleanup implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         try { jdbc.execute("ALTER TABLE contributions DROP COLUMN IF EXISTS hours"); }
         catch (Exception e) { log.warn("Could not drop contributions.hours: {}", e.getMessage()); }
+        // older contributions only had a date: give them their year so everything is year-wise
+        try { jdbc.update("UPDATE contributions SET work_year = EXTRACT(YEAR FROM date) WHERE work_year IS NULL AND date IS NOT NULL"); }
+        catch (Exception e) { log.warn("Could not fill contribution years: {}", e.getMessage()); }
     }
 }
