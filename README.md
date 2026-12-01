@@ -50,7 +50,22 @@ Physical verification 10 · tele-verification 10 · school visit 10 · palm seed
 - Only officials open, mark or complete attendance; student helpers can scan others but never themselves, and lose that power when they are no longer selected.
 - Database errors never reach the browser; spreadsheet exports neutralise formula injection.
 
-## Run it locally
+## Run it with one command (Docker)
+
+```powershell
+docker compose up --build
+```
+
+Then open **http://localhost:8080**. No secret keys or accounts are needed; demo data loads on the first start (about 2 minutes to build).
+
+| Who | Where | Sign in |
+|---|---|---|
+| Student | http://localhost:8080/login | Register with any email; the code is shown on screen |
+| Office | http://localhost:8080/admin | office@demo.maatram.org / maatram-demo |
+| Anchor | http://localhost:8080/admin | anchor@demo.maatram.org / maatram-demo |
+| Zone in-charge | http://localhost:8080/admin | zone1@demo.maatram.org / maatram-demo |
+
+## Run it for development
 
 Requirements: Java 17, Maven, Node 20+.
 

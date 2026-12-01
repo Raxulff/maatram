@@ -1,15 +1,25 @@
+# One command starts the whole Maatram Volunteer Planner (website + server + database):
+#
+#   docker compose up --build
+#
+# then open http://localhost:8080 . No secret keys are needed: everything below is a demo default.
+#   Students:        http://localhost:8080/login  -> register with any email; the code is shown on screen
+#   Office:          http://localhost:8080/admin  -> office@demo.maatram.org / maatram-demo
+#   Anchor:          anchor@demo.maatram.org / maatram-demo   (Chennai Institute of Technology)
+#   Zone in-charge:  zone1@demo.maatram.org  / maatram-demo   (Zone 1)
 services:
-  mysql:
-    image: mysql:8.4
-    environment:
-      MYSQL_DATABASE: maatram
-      MYSQL_USER: maatram
-      MYSQL_PASSWORD: maatram
-      MYSQL_ROOT_PASSWORD: root
+  maatram:
+    build:
+      context: .
+      dockerfile: Dockerfile.full
     ports:
-      - "3306:3306"
+      - "8080:8080"
+    environment:
+      SEED_DEMO: "true"          # 820 demo students, colleges and volunteering, created on the first start
+      OTP_DEV_ECHO: "true"       # no email server needed: sign-up codes are shown on screen
+      PUSH_ENABLED: "false"      # phone alerts need HTTPS; off for a local run
     volumes:
-      - maatram_mysql:/var/lib/mysql
+      - maatram_data:/app/data   # the H2 database survives restarts
 
 volumes:
-  maatram_mysql:
+  maatram_data:

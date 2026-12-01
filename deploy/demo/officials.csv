@@ -1,0 +1,4 @@
+role,email,password,college,zone
+MODERATOR,office@demo.maatram.org,maatram-demo,,
+ANCHOR,anchor@demo.maatram.org,maatram-demo,Chennai Institute of Technology,Zone 1
+ZONE_INCHARGE,zone1@demo.maatram.org,maatram-demo,,Zone 1

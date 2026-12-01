@@ -1,0 +1,34 @@
+# Maatram Volunteer Planner: website + server in one container, for running it locally with one command.
+#   docker compose up --build      then open http://localhost:8080
+# (Render keeps using ./Dockerfile, which builds the server only; the website is hosted on Vercel.)
+
+# 1. the website (React + Vite)
+FROM node:20-alpine AS web
+WORKDIR /web
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY index.html vite.config.js ./
+COPY public ./public
+COPY src/main.jsx src/styles.css ./src/
+COPY src/assets ./src/assets
+RUN npm run build
+
+# 2. the server (Spring Boot), with the website inside it
+FROM maven:3.9-eclipse-temurin-17 AS build
+WORKDIR /app
+COPY pom.xml .
+RUN mvn -q -B dependency:go-offline
+COPY src/main ./src/main
+COPY --from=web /web/dist ./src/main/resources/static
+RUN mvn -q -B -DskipTests package && cp target/*.jar app.jar
+
+# 3. run
+FROM eclipse-temurin:17-jre
+WORKDIR /app
+RUN useradd -r -u 10001 maatram && mkdir -p /app/data && chown maatram /app/data
+COPY --from=build /app/app.jar app.jar
+COPY deploy/demo /app/seed
+USER maatram
+ENV JAVA_OPTS="-XX:MaxRAMPercentage=75" MAATRAM_DATA_DIR=/app/data MAATRAM_SEED_DIR=/app/seed
+EXPOSE 8080
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar /app/app.jar"]
