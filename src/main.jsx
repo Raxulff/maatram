@@ -1090,7 +1090,7 @@ function TravelRange({ data, onSaved }) {
       <div className="rangeChips" role="radiogroup" aria-label="Travel range">
         {RANGES.map(r => <button type="button" role="radio" aria-checked={km === r} key={r} className={`${km === r ? "on" : ""} ${r === 0 ? "nolimit" : ""}`} onClick={() => setKm(r)}>{r === 0 ? <><b>&infin;</b><small>No limit</small></> : <><b>{r}</b><small>km</small></>}</button>)}
       </div></div>
-    {pos && <p className="trSummary"><span className="trPin" aria-hidden="true">&#128205;</span> {km === 0 ? <><b>No limit</b>: any distance from</> : <>Up to <b>{km} km</b> from</>} the nearest of: <b>{pos.label}</b>, <b>your college</b>{data.nowUntil ? <>, <b>where you are now</b> (until {new Date(data.nowUntil).toLocaleDateString([], { day: "numeric", month: "short" })})</> : null}.</p>}
+    {pos && <p className="trSummary"><span className="trPin" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 22C9 17.5 5.5 14.5 5.5 9.8A6.5 6.5 0 1 1 18.5 9.8C18.5 14.5 15 17.5 12 22Z" fill="#16a35e"/><circle cx="12" cy="9.8" r="2.5" fill="#fff"/></svg></span> {km === 0 ? <><b>No limit</b>: any distance from</> : <>Up to <b>{km} km</b> from</>} the nearest of: <b>{pos.label}</b>, <b>your college</b>{data.nowUntil ? <>, <b>where you are now</b> (until {new Date(data.nowUntil).toLocaleDateString([], { day: "numeric", month: "short" })})</> : null}.</p>}
     <div className="awayRow"><div><b>Away from home?</b><span>At a hostel, on a trip or at a relative's place: share where you are now and nearby events count too, for 3 days.</span></div>
       <button type="button" className="softBtn" disabled={locating || data.travelKm == null} title={data.travelKm != null ? "" : "Save your travel range first"} onClick={hereNow}>{"\u{1F4CD} I am here now"}</button></div>
     {msg && <p className={`joinMsg ${msg.ok ? "ok" : "bad"}`} role="status">{msg.text}</p>}
@@ -1112,26 +1112,143 @@ const FIT_NOTE = {
 };
 const TickMark = () => <svg className="tickSvg" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>;
 
-/* Top of the student planner: a student studies, grows, and becomes a leader. We are proud of them. */
+/* A four-point sparkle, centred on x,y. */
+const starPath = (x, y, r) => `M${x} ${y - r}L${x + r * .28} ${y - r * .28}L${x + r} ${y}L${x + r * .28} ${y + r * .28}L${x} ${y + r}L${x - r * .28} ${y + r * .28}L${x - r} ${y}L${x - r * .28} ${y - r * .28}Z`;
+
+/* Top of the student planner: a student reads, the books become steps, they climb to the top and graduate. We are proud of them. */
 function GrowStory() {
+  const book = (x, y, w, cover, spine) => <g>
+    <rect x={x} y={y} width={w} height="8" rx="1.6" fill={cover}/>
+    <rect x={x + 4.6} y={y + 1.4} width={w - 6} height="5.2" rx="1" fill="url(#gsPages)"/>
+    <path d={`M${x + 4.6} ${y + 3.1}H${x + w - 1.4}M${x + 4.6} ${y + 4.9}H${x + w - 1.4}`} className="gsLines"/>
+    <rect x={x} y={y} width="3.4" height="8" rx="1.2" fill={spine}/>
+  </g>;
   return <div className="growStory" aria-hidden="true">
-    <svg className="gsArt" viewBox="0 0 64 58">
-      <line x1="4" y1="55" x2="60" y2="55" className="gsGround"/>
-      <g className="gsArrow"><path d="M54 40 V22" /><path d="M49 27 L54 21 L59 27" /></g>
-      <g className="gsFig">
-        <line x1="29" y1="44" x2="28" y2="55" className="gsLeg"/><line x1="35" y1="44" x2="36" y2="55" className="gsLeg"/>
-        <rect x="25" y="28" width="14" height="18" rx="6" className="gsBody"/>
-        <g className="gsArmsDown"><line x1="26" y1="32" x2="22" y2="41" className="gsArm"/><line x1="38" y1="32" x2="42" y2="41" className="gsArm"/></g>
-        <g className="gsArmsUp"><line x1="26" y1="31" x2="19" y2="20" className="gsArm"/><line x1="38" y1="31" x2="45" y2="20" className="gsArm"/></g>
-        <circle cx="32" cy="21" r="6.5" className="gsHead"/>
-        <path d="M25.6 19.5 Q32 12 38.4 19.5 Q35 16.5 32 17 Q28.6 16.6 25.6 19.5 Z" className="gsHair"/>
-        <g className="gsCapG"><path d="M23 14.5 L32 10 L41 14.5 L32 19 Z" className="gsCapTop"/><path d="M27 16.6 V19.5 Q32 21.6 37 19.5 V16.6" className="gsCapBand"/><path d="M41 14.5 V20" className="gsTassel"/></g>
+    <span className="gsHalo"/>
+    <svg className="gsArt" viewBox="0 0 124 72" width="124" height="72">
+      <defs>
+        <linearGradient id="gsShirt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#ffd45a"/><stop offset="1" stopColor="#e89a00"/></linearGradient>
+        <radialGradient id="gsSkin" cx=".4" cy=".35" r=".75"><stop offset="0" stopColor="#f9d6ad"/><stop offset="1" stopColor="#e3a46f"/></radialGradient>
+        <linearGradient id="gsPages" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#fffdf6"/><stop offset="1" stopColor="#eee2c4"/></linearGradient>
+        <radialGradient id="gsBookGlow"><stop offset="0" stopColor="#fff3c4" stopOpacity=".95"/><stop offset="1" stopColor="#fff3c4" stopOpacity="0"/></radialGradient>
+        <radialGradient id="gsTopGlow"><stop offset="0" stopColor="#ffd45a" stopOpacity=".7"/><stop offset="1" stopColor="#ffd45a" stopOpacity="0"/></radialGradient>
+      </defs>
+      <ellipse cx="84" cy="24" rx="28" ry="21" fill="url(#gsTopGlow)" className="gsWin"/>
+      <g className="gsRays">{Array.from({ length: 10 }).map((_, k) => <line key={k} x1="84" y1="3.5" x2="84" y2="-1" transform={`rotate(${k * 36} 84 18)`}/>)}</g>
+      <ellipse cx="60" cy="70.4" rx="44" ry="1.8" className="gsShadow"/>
+      {book(20, 62, 80, "#1d6b38", "#0f4d27")}
+      {book(46, 54, 54, "#e09a00", "#b27a00")}
+      {book(70, 46, 30, "#2a2214", "#120d06")}
+      {/* 1. reading, sitting on the first book */}
+      <g className="gsSit">
+        <ellipse cx="37.5" cy="51" rx="11" ry="7.5" fill="url(#gsBookGlow)" className="gsReadGlow"/>
+        <path d="M27.4 60.4H36.6Q38.6 60.4 38.6 62.6V69" className="gsPants"/>
+        <ellipse cx="39.8" cy="69.6" rx="2.3" ry="1" fill="#1c150a"/>
+        <path d="M25.4 61.2L26.4 49.6Q30 46.8 33.6 49.6L34.6 61.2Z" fill="url(#gsShirt)"/>
+        <path d="M28.7 47.9L30 49.9L31.3 47.9" className="gsCollar"/>
+        <rect x="28.9" y="44.4" width="2.2" height="3.2" rx="1" fill="#d99764"/>
+        <g className="gsSitHead">
+          <circle cx="30" cy="40.6" r="5" fill="url(#gsSkin)"/>
+          <path d="M25 40.4Q24.8 34.8 30 35Q35.4 34.8 35.1 40.5Q33.6 37.4 30.6 37.8Q27.2 37.2 25 40.4Z" fill="#1c150a"/>
+          <path d="M27.4 42.1Q28.1 42.8 28.8 42.1M31.2 42.1Q31.9 42.8 32.6 42.1" className="gsFace"/>
+        </g>
+        <path d="M37.5 53.8L31.8 51.2V55.3L37.5 57.8L43.2 55.3V51.2Z" fill="#1d6b38"/>
+        <path d="M37.5 53L32.6 50.7V54.5L37.5 56.8Z" fill="url(#gsPages)" className="gsPage"/>
+        <path d="M37.5 53L42.4 50.7V54.5L37.5 56.8Z" fill="url(#gsPages)" className="gsPage"/>
+        <path d="M37.5 53L42.4 50.7V54.5L37.5 56.8Z" fill="#fffdf6" className="gsPage gsFlip"/>
+        <path d="M27.4 50.2Q29.6 54.2 33.2 53.8" className="gsSleeve"/>
+        <path d="M32.8 50.2Q37.2 53.2 41.6 53.5" className="gsSleeve"/>
+        <circle cx="33.4" cy="53.9" r="1.1" fill="url(#gsSkin)"/><circle cx="41.8" cy="53.5" r="1.1" fill="url(#gsSkin)"/>
+        <path d={starPath(35.5, 47.5, 1.8)} className="gsIdea i1"/><path d={starPath(39.5, 46.5, 1.5)} className="gsIdea i2"/><path d={starPath(37.5, 45, 1.3)} className="gsIdea i3"/>
       </g>
-      <g className="gsDesk"><rect x="6" y="38" width="52" height="4" rx="2" className="gsWood"/><rect x="10" y="42" width="3" height="13" className="gsWood"/><rect x="51" y="42" width="3" height="13" className="gsWood"/>
-        <path d="M32 37 L21 33.5 V37.5 Z" className="gsPageL"/><path d="M32 37 L43 33.5 V37.5 Z" className="gsPageR"/><path d="M32 37 L43 33.5 V37.5 Z" className="gsPageFlip"/></g>
-      <g className="gsBurst">{[0, 45, 90, 135, 180, 225, 270, 315].map(a => <line key={a} x1="32" y1="3" x2="32" y2="7" transform={`rotate(${a} 32 17)`}/>)}</g>
+      {/* 2. standing up and climbing the books, 3. graduating at the top */}
+      <g className="gsStand">
+        <ellipse cx="34" cy="62.4" rx="5.4" ry="1.1" className="gsFeetShadow"/>
+        <rect x="31.1" y="52" width="2.4" height="9.8" rx="1.2" fill="#2a2214"/><rect x="34.5" y="52" width="2.4" height="9.8" rx="1.2" fill="#2a2214"/>
+        <ellipse cx="32.1" cy="61.9" rx="2" ry=".95" fill="#1c150a"/><ellipse cx="35.9" cy="61.9" rx="2" ry=".95" fill="#1c150a"/>
+        <path d="M29.6 53L30.4 43.2Q34 40.8 37.6 43.2L38.4 53Z" fill="url(#gsShirt)"/>
+        <path d="M32.7 42.2L34 44.1L35.3 42.2" className="gsCollar"/>
+        <rect x="33" y="38.6" width="2" height="2.9" rx="1" fill="#d99764"/>
+        <g className="gsArmsDown">
+          <path d="M30.4 44.2Q28.6 48.2 29.6 51.6" className="gsSleeve"/><path d="M37.6 44.2Q39.4 48.2 38.4 51.6" className="gsSleeve"/>
+          <circle cx="29.6" cy="52" r="1.1" fill="url(#gsSkin)"/><circle cx="38.4" cy="52" r="1.1" fill="url(#gsSkin)"/>
+          <rect x="38.6" y="48.4" width="3.2" height="4.8" rx=".5" fill="#1d6b38"/>
+        </g>
+        <g className="gsArmsUp">
+          <path d="M30.4 43.8Q27.4 39.4 26.4 34.2" className="gsSleeve"/><path d="M37.6 43.8Q40.6 39.4 41.6 34.2" className="gsSleeve"/>
+          <circle cx="26.3" cy="33.6" r="1.2" fill="url(#gsSkin)"/><circle cx="41.7" cy="33.6" r="1.2" fill="url(#gsSkin)"/>
+          <rect x="40.2" y="30.4" width="7.6" height="2.4" rx="1.2" fill="#fffaf0" className="gsPage"/><path d="M44 30.4V32.8" className="gsRibbon"/>
+        </g>
+        <circle cx="34" cy="34.6" r="5" fill="url(#gsSkin)"/>
+        <path d="M29 34.2Q28.8 28.6 34 28.8Q39.4 28.6 39.1 34.3Q37.6 31.2 34.6 31.6Q31.2 31 29 34.2Z" fill="#1c150a"/>
+        <circle cx="32.3" cy="35.1" r=".55" fill="#1c150a"/><circle cx="35.7" cy="35.1" r=".55" fill="#1c150a"/>
+        <path d="M32.6 37Q34 38.1 35.4 37" className="gsFace"/>
+        <circle cx="31.5" cy="36.6" r=".9" className="gsCheek"/><circle cx="36.5" cy="36.6" r=".9" className="gsCheek"/>
+        <g className="gsCapG">
+          <path d="M30.8 30.4V32.3Q34 33.8 37.2 32.3V30.4L34 31.9Z" fill="#2a2214"/>
+          <path d="M27.4 29.3L34 26.4L40.6 29.3L34 32.2Z" fill="#1c150a"/>
+          <path d="M28.8 29.2L34 26.9L39.2 29.2" className="gsCapEdge"/>
+          <g className="gsTasselG"><path d="M34 29.3Q37.6 29.6 39.6 30.6V33.4" className="gsCord"/><rect x="38.9" y="33.2" width="1.4" height="2.6" rx=".5" fill="#ffd45a"/></g>
+          <circle cx="34" cy="29.3" r=".7" fill="#ffd45a"/>
+        </g>
+      </g>
+      {[[66, 10, 2.4], [103, 7, 2], [107, 29, 1.8], [61, 31, 1.6]].map(([x, y, r], i) => <path key={i} d={starPath(x, y, r)} className={`gsT t${i + 1}`}/>)}
     </svg>
-    <div className="gsCap"><span className="c1">&#128214; Studying hard</span><span className="c2">&#127793; Growing with every volunteering</span><span className="c3">&#127942; Becoming a leader. Proud of you!</span></div>
+    {Array.from({ length: 7 }).map((_, i) => <i key={i} className={`gsConf q${i}`}/>)}
+    <div className="gsCaption"><span className="cap1">Studying hard</span><span className="cap2">Climbing, book by book</span><span className="cap3">Proud of you! You are becoming a leader</span></div>
+  </div>;
+}
+
+/* Availability header: tick your free days, a volunteering near you lights up, and you travel there. */
+function AvScene({ free }) {
+  const mon = new Date().toLocaleString("en", { month: "short" }).toUpperCase();
+  const cells = [];
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) cells.push([116 + c * 19, 47 + r * 18, r * 4 + c]);
+  const ticks = { 1: "k1", 3: "k2", 6: "k3", 10: "k4" };
+  return <div className="avScene" aria-hidden="true">
+    <span className="avsHalo"/>
+    <svg className="avSvg" viewBox="0 0 240 132" width="240" height="132">
+      <defs>
+        <linearGradient id="avGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffe27a"/><stop offset="1" stopColor="#f0a800"/></linearGradient>
+        <linearGradient id="avPaper" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#fffdf8"/><stop offset="1" stopColor="#f0e5c9"/></linearGradient>
+        <linearGradient id="avPinFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#3fd08a"/><stop offset="1" stopColor="#0f7a43"/></linearGradient>
+        <linearGradient id="avGreen" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#22b26b"/><stop offset="1" stopColor="#0b5f35"/></linearGradient>
+      </defs>
+      <path d="M-8 121.4H128" className="avRoadLine"/>
+      <ellipse cx="152" cy="118" rx="42" ry="4.2" className="avCalShadow"/>
+      <g className="avCalG">
+        <rect x="114" y="24" width="88" height="84" rx="10" fill="#d9c79c"/>
+        <rect x="108" y="20" width="88" height="84" rx="10" fill="url(#avPaper)"/>
+        <path d="M108 30a10 10 0 0 1 10-10h68a10 10 0 0 1 10 10v10h-88Z" fill="url(#avGold)"/>
+        <text x="152" y="34.6" className="avMon">{mon}</text>
+        <rect x="124" y="13" width="5" height="13" rx="2.5" fill="#2a2214"/><rect x="175" y="13" width="5" height="13" rx="2.5" fill="#2a2214"/>
+        {cells.map(([x, y, i]) => i === 0
+          ? <g key={i}><rect x={x} y={y} width="15" height="13" rx="3.5" fill="url(#avGreen)"/><circle cx={x + 7.5} cy={y + 6.5} r="1.8" className="avTodayDot"/></g>
+          : <rect key={i} x={x} y={y} width="15" height="13" rx="3.5" className="avsDay"/>)}
+        {cells.filter(([, , i]) => ticks[i]).map(([x, y, i]) => <g key={"t" + i} className={`avTick ${ticks[i]}`}>
+          <rect x={x} y={y} width="15" height="13" rx="3.5" fill="url(#avGold)"/>
+          <path d={`M${x + 4} ${y + 6.8}l2.6 2.6l4.6-5.2`} className="avCheck"/></g>)}
+      </g>
+      <ellipse cx="52" cy="119.5" rx="14" ry="4" className="avRipple r1"/><ellipse cx="52" cy="119.5" rx="14" ry="4" className="avRipple r2"/>
+      <g className="avPinG">
+        <ellipse cx="52" cy="119.6" rx="5" ry="1.3" className="avPinShadow"/>
+        <path d="M52 118C48 112 43.5 108 43.5 102.5A8.5 8.5 0 1 1 60.5 102.5C60.5 108 56 112 52 118Z" fill="url(#avPinFill)"/>
+        <circle cx="52" cy="102.5" r="3.4" fill="#fff"/>
+      </g>
+      <g className="avBus">
+        <rect x="4" y="104" width="30" height="13.6" rx="3.6" fill="url(#avGold)"/>
+        <rect x="6.6" y="106.6" width="6" height="4.6" rx="1" className="avGlass"/><rect x="14" y="106.6" width="6" height="4.6" rx="1" className="avGlass"/><rect x="21.4" y="106.6" width="6" height="4.6" rx="1" className="avGlass"/>
+        <rect x="28.8" y="106.6" width="3.4" height="7" rx="1" className="avGlass"/>
+        <rect x="4" y="112.6" width="24.6" height="1.4" fill="#b27a00"/>
+        <circle cx="32.8" cy="115.2" r="1" fill="#fff6c9"/>
+        <g className="avWheel"><circle cx="11" cy="118.2" r="2.9" fill="#1c150a"/><path d="M11 116.2V120.2M9 118.2H13" className="avSpoke"/></g>
+        <g className="avWheel"><circle cx="27" cy="118.2" r="2.9" fill="#1c150a"/><path d="M27 116.2V120.2M25 118.2H29" className="avSpoke"/></g>
+      </g>
+      {[[40, 94, 2.4], [64, 96, 2], [52, 86, 2.2], [36, 106, 1.6]].map(([x, y, r], i) => <path key={i} d={starPath(x, y, r)} className={`avStar s${i + 1}`}/>)}
+    </svg>
+    {Array.from({ length: 7 }).map((_, i) => <i key={i} className={`gc g${i}`}/>)}
+    {Array.from({ length: 5 }).map((_, i) => <b key={i} className={`spark k${i}`}/>)}
+    <div className="avSeal"><strong key={free} className="bump">{free}</strong><span>free<br/>days</span></div>
   </div>;
 }
 
@@ -1164,11 +1281,7 @@ function StudentAvailability() {
     <header className="evHero">
       <div><p className="evKicker">Availability planner</p><h2>When and where can you volunteer?</h2>
         <p>Set how far you can travel and tick the days you are free in the next 30 days. Events get planned for the days and places most students can reach.</p></div>
-      <div className="avAnim" aria-hidden="true">
-        <div className="avRoad"><i className="avCar">&#128663;</i><i className="avPin">&#128205;</i></div>
-        <div className="avCal"><b/>{Array.from({ length: 15 }).map((_, i) => <span key={i} className={[1, 5, 6, 9, 12, 13].includes(i) ? `t t${[1, 5, 6, 9, 12, 13].indexOf(i)}` : ""}/>)}</div>
-        <div className="avCount"><strong key={freeCount} className="bump">{freeCount}</strong><span>day{freeCount === 1 ? "" : "s"} free</span></div>
-      </div>
+      <AvScene free={freeCount}/>
     </header>
     <TravelRange data={saved} onSaved={r => setSaved(r)}/>
     <section className="panel avPanel">
@@ -2313,6 +2426,11 @@ function PhoneAlerts({ compact = false }) {
 
 /* Announcements and seat messages pop up as soon as the student opens the app, so nobody misses them. */
 const POPUP_TYPES = /ANNOUNCE|CONFIRM|DAY_BEFORE|SELECTED|WAITLIST|RELEASED|PROMOTED/;
+const ANN_ART = {
+  ann: <svg viewBox="0 0 48 48" width="42" height="42"><rect x="7" y="18" width="8" height="12" rx="2" className="aiFill"/><path d="M15 18L33 9V39L15 30Z" className="aiFill"/><path d="M13 30L16 39H20L18 30Z" className="aiFill"/><path d="M37 19Q40.5 24 37 29" className="aiWave"/><path d="M40.5 15Q47 24 40.5 33" className="aiWave w2"/></svg>,
+  cal: <svg viewBox="0 0 48 48" width="42" height="42"><rect x="8" y="11" width="32" height="29" rx="5" className="aiFill"/><rect x="8" y="11" width="32" height="8" rx="4" className="aiTop"/><rect x="15" y="7" width="3.4" height="8" rx="1.7" className="aiFill"/><rect x="29.6" y="7" width="3.4" height="8" rx="1.7" className="aiFill"/><path d="M17 28.5L22 33.5L31.5 23.5" className="aiCheck"/></svg>,
+  seat: <svg viewBox="0 0 48 48" width="42" height="42"><path d="M7 15H41V21A3.4 3.4 0 0 0 41 27.8V34H7V27.8A3.4 3.4 0 0 0 7 21Z" className="aiFill"/><path d="M30 16V33" className="aiDash"/><path d={starPath(19, 24.5, 5.5)} className="aiStar"/></svg>,
+};
 function AnnouncementPopup({ onOpenEvent }) {
   const [items, setItems] = useState([]); const [i, setI] = useState(0);
   useEffect(() => { api("/api/notifications").then(r => setItems((r.items || []).filter(n => !n.readAt && POPUP_TYPES.test(n.type || "")).slice(0, 5))).catch(() => {}); }, []);
@@ -2323,7 +2441,7 @@ function AnnouncementPopup({ onOpenEvent }) {
   const [head, ...rest] = String(n.message).split(": ");
   return createPortal(<div className="annBack" role="dialog" aria-modal="true" aria-label="Announcement">
     <div className="annCard" key={n.id}>
-      <div className="annIcon" aria-hidden="true"><span>{isAnn ? "\u{1F4E3}" : n.type === "DAY_BEFORE" ? "\u{1F4C5}" : "\u{1F39F}"}</span><i/><i/><i/></div>
+      <div className="annIcon" aria-hidden="true"><span>{isAnn ? ANN_ART.ann : n.type === "DAY_BEFORE" ? ANN_ART.cal : ANN_ART.seat}</span><i/><i/><i/></div>
       <p className="annKicker">{isAnn ? "Announcement" : n.type === "DAY_BEFORE" ? "Reminder" : "About your seat"}{items.length > 1 ? ` · ${i + 1} of ${items.length}` : ""}</p>
       {isAnn && rest.length ? <><h3>{head}</h3><p className="annMsg">{rest.join(": ")}</p></> : <p className="annMsg big">{n.message}</p>}
       <small className="muted">{new Date(n.createdAt).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</small>
@@ -2381,8 +2499,21 @@ function StudentDashboard({me}) {
             {profile.batchStart && profile.batchEnd && <span className="pcTag">Batch {profile.batchStart}-{profile.batchEnd}</span>}</div>
         </div>
         <div className="pcFloat" aria-hidden="true">
-          <span className="pf f1">&#129309;</span><span className="pf f2">&#127793;</span><span className="pf f3">&#11088;</span><span className="pf f4">&#128154;</span>
-          <svg className="pfPath" viewBox="0 0 200 120"><path d="M10 100 C 60 10, 140 10, 190 100" /></svg>
+          <svg viewBox="0 0 206 120" className="coinArc">
+            <defs>
+              <radialGradient id="coinG" cx=".35" cy=".3" r=".8"><stop offset="0" stopColor="#fff6cf"/><stop offset=".45" stopColor="#ffd45a"/><stop offset="1" stopColor="#d48b00"/></radialGradient>
+              <radialGradient id="coinGlow"><stop offset="0" stopColor="#ffd45a" stopOpacity=".5"/><stop offset="1" stopColor="#ffd45a" stopOpacity="0"/></radialGradient>
+            </defs>
+            <path d="M14 100C64 8 142 8 192 100" className="coinTrail"/>
+            {[[26, 82, <path d="M0 6.4C-7 1.4-8-3.6-4.4-5.7C-2.4-6.8-.6-5.7 0-4C.6-5.7 2.4-6.8 4.4-5.7C8-3.6 7 1.4 0 6.4Z" className="coinIcon"/>],
+              [80, 30, <g><path d="M0 7.5V-1.5" className="coinStem"/><path d="M0 1C-1.2-4.4-6-5.4-7.4-3.6C-6.4-.4-2.4 1 0 1Z" className="coinIcon"/><path d="M0-1.4C1-7 6-8.2 7.6-6.2C6.2-2.6 2.2-1.6 0-1.4Z" className="coinIcon"/></g>],
+              [134, 28, <path d="M0-7.6L1.82-2.51L7.23-2.35L2.95.96L4.47 6.15L0 3.1L-4.47 6.15L-2.95.96L-7.23-2.35L-1.82-2.51Z" className="coinIcon"/>],
+              [184, 80, <path d="M-5.6.4L-1.8 4.2L5.8-4.2" className="coinCheck"/>]].map(([x, y, icon], i) =>
+              <g key={i} transform={`translate(${x} ${y})`}><g className={`coinBob b${i + 1}`}>
+                <circle r="24" fill="url(#coinGlow)" className="coinGlow"/>
+                <g className={`coinFlip f${i + 1}`}><circle r="17" fill="url(#coinG)"/><circle r="16.2" className="coinRim"/><circle r="12.8" className="coinRing"/>{icon}<path d="M-11-6Q-6-14 4-14" className="coinShine"/></g>
+              </g></g>)}
+          </svg>
         </div>
         <div className="gradCap" aria-hidden="true">
           <svg viewBox="0 0 120 90" width="120" height="90">
