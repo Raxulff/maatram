@@ -194,6 +194,14 @@ public class AuthService {
         catch (Exception e) { throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Invalid Google token",e); }
     }
 
+    /** Sign-in for the read-only demo accounts (see DemoService). */
+    public AuthResponse demoResponse(User user) {
+        var profile=profiles.findByUser(user);
+        MeResponse me=new MeResponse(user.getId(),user.getEmail(),user.getRole().name(),
+                profile.isPresent(),profile.map(p -> p.getStatus().name()).orElse(null),user.getCollege(),user.getZone());
+        return new AuthResponse(jwt.createToken(user.getId(),user.getEmail()),2*60*60,me);
+    }
+
     private AuthResponse login(String email) {
         User user=users.findByEmail(email).orElseGet(() -> users.save(new User(email)));
         if ("PENDING".equals(user.getStaffStatus()))

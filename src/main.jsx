@@ -75,6 +75,27 @@ function GoogleButton({ onToken, onError }) {
   return <div className="gmailBox"><div ref={ref}/></div>;
 }
 
+/* Try the demo: look around as any role. The server refuses every change, so nothing is saved. */
+const DEMO_DOMAIN = "@demo-tour.maatram.invalid";
+const isDemoEmail = e => !!e && e.endsWith(DEMO_DOMAIN);
+function DemoPicker() {
+  const [open, setOpen] = useState(false); const [busy, setBusy] = useState(""); const [err, setErr] = useState("");
+  async function go(role) {
+    setBusy(role); setErr("");
+    try { const r = await api("/api/auth/demo", { method: "POST", body: JSON.stringify({ role }) }); localStorage.setItem("maatram_token", r.token); window.location.href = "/"; }
+    catch (e) { setErr(e.message); setBusy(""); }
+  }
+  const ROLES = [["STUDENT", "Student", "tick free days, join volunteering"], ["ANCHOR", "Anchor", "verify new students"], ["ZONE_INCHARGE", "Zone in-charge", "post volunteering, take attendance"], ["MODERATOR", "Moderator", "the Maatram office view"]];
+  return <div className="demoBox">
+    {!open ? <button type="button" className="demoBtn" onClick={() => setOpen(true)}><span className="demoDot"/>Try the demo</button> : <>
+      <b>Look around as</b><span className="muted">Nothing you do in the demo is saved.</span>
+      <div className="demoRoles">{ROLES.map(([k, t, d], i) => <button type="button" key={k} disabled={!!busy} style={{ animationDelay: `${i * 60}ms` }} onClick={() => go(k)}>
+        <strong>{busy === k ? "Opening..." : t}</strong><small>{d}</small></button>)}</div>
+      {err && <p className="formError">{err}</p>}
+      <button type="button" className="linkBtn" onClick={() => setOpen(false)}>Cancel</button></>}
+  </div>;
+}
+
 function AuthPage({ portal }) {
   const navigate = useNavigate();
   const isAdmin = portal === "ADMIN";
@@ -177,6 +198,7 @@ function AuthPage({ portal }) {
           : <><a href="/login?mode=register" onClick={e => { e.preventDefault(); switchMode("register"); }}>New student? Register</a>
               <a href="/admin">Officials sign in</a></>}
       </div>
+      <DemoPicker/>
     </section>
   </main>;
 }
@@ -2831,6 +2853,7 @@ function Dashboard() {
   if(!me)return <main className="auth"><p>Loading...</p></main>;
   const office=["MODERATOR","ANCHOR","ZONE_INCHARGE","SITE_INCHARGE"].includes(me.role);
   return <main>
+    {isDemoEmail(me.email) && <div className="demoBanner"><span><b>Demo mode</b> · look around freely, nothing is saved</span><button type="button" onClick={logout}>Leave demo</button></div>}
     {!office && <header className="plannerHeader studentBar"><h1 title="Home" onClick={()=>window.location.assign("/")}><img src={logo} alt="Maatram Foundation"/><span>Student planner</span></h1><GrowStory/><div className="headerRight"><Bell/><button className="plannerLogout" onClick={logout}>Logout</button></div></header>}
     {office && <header className="plannerHeader studentBar"><h1 role="link" tabIndex={0} title="Home" onClick={()=>window.location.assign("/")} onKeyDown={e=>e.key==="Enter"&&window.location.assign("/")}><img src={logo} alt="Maatram Foundation"/><span>Maatram Official</span></h1><div className="headerRight"><Bell/><button className="plannerLogout" onClick={logout}>Logout</button></div></header>}
     {office?<OfficeDashboard me={me}/>:<StudentDashboard me={me}/>}

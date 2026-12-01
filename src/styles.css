@@ -2186,3 +2186,20 @@ html { scroll-behavior:smooth; }
 .evHero:has(.avScene) > div:first-child { flex:1 1 320px; min-width:0; }
 .evHero .avScene { transform:scale(1.08); transform-origin:right center; margin-right:6px; }
 @media (max-width:760px) { .evHero:has(.avScene) { flex-wrap:wrap; } .evHero .avScene { transform:scale(.88); transform-origin:center top; margin:8px auto 0; } }
+
+/* =====================================================================
+   v29 - Try the demo (any role, nothing saved)
+   ===================================================================== */
+.demoBox { margin-top:18px; display:flex; flex-direction:column; align-items:center; gap:8px; text-align:center; }
+.demoBtn { display:inline-flex; align-items:center; gap:10px; padding:12px 22px !important; border-radius:999px !important; border:1.5px dashed var(--gold, #f0a800) !important;
+  background:#fff8e1 !important; color:#2a1d00 !important; font-weight:800; cursor:pointer; transition:transform .25s cubic-bezier(.2,1.4,.4,1) !important; }
+.demoBtn:hover { transform:translateY(-2px); }
+.demoDot { width:9px; height:9px; border-radius:50%; background:#22b26b; animation:livePulse 1.6s ease-in-out infinite; }
+.demoRoles { display:grid; grid-template-columns:1fr 1fr; gap:8px; width:100%; max-width:420px; }
+.demoRoles button { display:flex; flex-direction:column; align-items:flex-start; gap:2px; padding:12px 14px !important; border-radius:14px !important; border:1px solid var(--line) !important;
+  background:#fff !important; color:var(--ink) !important; text-align:left; cursor:pointer; animation:riseIn .45s cubic-bezier(.16,1,.3,1) backwards; transition:transform .2s, border-color .2s !important; }
+.demoRoles button:hover { transform:translateY(-2px); border-color:#f0a800 !important; }
+.demoRoles small { color:var(--muted); font-size:12px; }
+.demoBanner { position:sticky; top:0; z-index:60; display:flex; align-items:center; justify-content:center; gap:14px; padding:8px 16px; background:#1c150a; color:#ffd45a; font-size:14px; }
+.demoBanner button { padding:5px 14px !important; border-radius:999px !important; border:1px solid #ffd45a !important; background:transparent !important; color:#ffd45a !important; font-weight:700; cursor:pointer; }
+@media (max-width:520px) { .demoRoles { grid-template-columns:1fr; } .demoBanner { font-size:12.5px; } }

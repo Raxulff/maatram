@@ -35,6 +35,13 @@ public class JwtFilter extends OncePerRequestFilter {
                             user.getEmail(), null,
                             List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name())));
                     SecurityContextHolder.getContext().setAuthentication(auth);
+                    // demo accounts can look at everything but never change anything
+                    String m = request.getMethod();
+                    if (org.maatram.service.DemoService.isDemo(user.getEmail()) && !("GET".equals(m) || "HEAD".equals(m) || "OPTIONS".equals(m))) {
+                        response.setStatus(403); response.setContentType("application/json");
+                        response.getWriter().write("{\"status\":403,\"message\":\"Demo mode: nothing is saved. Sign up to use the planner for real.\"}");
+                        return;
+                    }
                 }
             } catch (Exception ignored) {
                 // Invalid tokens are unauthenticated; protected endpoints remain denied.

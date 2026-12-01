@@ -33,6 +33,13 @@ public class AuthController {
     public ResponseEntity<AuthResponse> register(@Valid @RequestBody PasswordSet request) {
         return ResponseEntity.ok(auth.register(request.email(),request.code(),request.password()));
     }
+    @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.DemoService demo;
+    public record DemoRequest(String role) {}
+    /** Try the demo as a student, anchor, zone in-charge or moderator. Nothing done in the demo is saved. */
+    @PostMapping("/demo")
+    public ResponseEntity<AuthResponse> demo(@RequestBody DemoRequest request) {
+        return ResponseEntity.ok(demo.signIn(request.role()));
+    }
     @PostMapping("/password/reset")
     public ResponseEntity<Map<String,Object>> reset(@Valid @RequestBody PasswordSet request) {
         auth.resetPassword(request.email(),request.code(),request.password());
