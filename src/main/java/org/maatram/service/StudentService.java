@@ -27,9 +27,11 @@ public class StudentService {
     public StudentProfile createProfile(User user, ProfileRequest request) {
         if (profiles.findByUser(user).isPresent())
             throw new ResponseStatusException(HttpStatus.CONFLICT,"Onboarding is only allowed once");
-        checkBatch(request.batchStart(), request.batchEnd());
+        Integer batchEnd=request.batchEnd();
+        if (request.batchStart()!=null && batchEnd==null) batchEnd=batchEnd(request.batchStart(), request.degree(), Boolean.TRUE.equals(request.lateral()));
+        checkBatch(request.batchStart(), batchEnd);
         StudentProfile profile=new StudentProfile();
-        profile.setBatchStart(request.batchStart()); profile.setBatchEnd(request.batchEnd());
+        profile.setBatchStart(request.batchStart()); profile.setBatchEnd(batchEnd);
         profile.setPhone(cleanPhone(request.phone()));
         profile.setUser(user); profile.setName(request.name()); profile.setCollege(request.college());
         profile.setBranch(request.branch()); profile.setDegree(request.degree()); profile.setYear(request.year()); profile.setVerificationMode(request.verificationMode());
@@ -40,6 +42,17 @@ public class StudentService {
         StudentProfile saved=profiles.save(profile);
         notifier.anchorsOfCollege(saved.getCollege(),"PROFILE_WAITING",saved.getName()+" from "+saved.getCollege()+" is waiting for verification.");
         return saved;
+    }
+
+    /**
+     * Only the joining year is asked: the final year follows from the course (B.E. 4 years, B.Sc 3, MBA 2, unknown 4),
+     * one year less for lateral entry. The joining year must be recent (India time).
+     */
+    static int batchEnd(int start, String degree, boolean lateral) {
+        int now=java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).getYear();
+        if (start<now-6 || start>now+1) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Choose the year you joined college");
+        int years=CourseCatalog.years(degree);
+        return start+Math.max(1, lateral ? years-1 : years);
     }
 
     /** Batch is optional for old accounts, but if given it must look like 2024-2028. */

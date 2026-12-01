@@ -50,7 +50,11 @@ public class AttendanceService {
         return r.trim();
     }
     private void log(User actor, String action, Event e, String before, String after, String reason) {
-        audit.save(new AuditLog(actor.getId(), action, "event", e.getId(), before, after, reason));
+        log(actor == null ? null : actor.getId(), action, e, before, after, reason);
+    }
+    /** A null actor is the system (automatic open / complete). */
+    private void log(Long actorId, String action, Event e, String before, String after, String reason) {
+        audit.save(new AuditLog(actorId, action, "event", e.getId(), before, after, reason));
     }
     /** The office, or the zone in-charge of the event's zone. */
     private void requireOfficial(Event e, User u) {
@@ -148,17 +152,37 @@ public class AttendanceService {
         return e;
     }
 
+    /** Opens attendance automatically shortly before the start (the system is the actor). */
+    @Transactional
+    public void openAuto(Event e) {
+        if (e.getStatus() != EventStatus.ALLOCATED) return;
+        e.setStatus(EventStatus.ONGOING); events.save(e);
+        log((Long) null, "ATTENDANCE_OPENED_AUTO", e, "ALLOCATED", "ONGOING", "Opened automatically before the start");
+    }
+
     @Transactional
     public Map<String, Object> complete(User actor, Long eventId) {
         Event e = event(eventId); requireOfficial(e, actor);
         if (e.getStatus() != EventStatus.ONGOING) throw err(HttpStatus.CONFLICT, "Event is not ongoing");
         if (e.getStartAt() != null && Instant.now().isBefore(e.getStartAt())) throw err(HttpStatus.CONFLICT, "The event has not started yet");
+        return finish(e, actor.getId());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private EventReportService reports;
+
+    /**
+     * Completes an ONGOING event: selected students without a record are marked absent, entry+exit attendance becomes
+     * verified contributions, and the zone in-charges and the office are told the report is ready. A null actor is the system.
+     */
+    @Transactional
+    public Map<String, Object> finish(Event e, Long actorId) {
+        if (e.getStatus() != EventStatus.ONGOING) throw err(HttpStatus.CONFLICT, "Event is not ongoing");
         int absent = 0, created = 0;
         for (var app : applications.findByEvent(e)) {
             if (app.getStatus() != ApplicationStatus.SELECTED) continue;
             if (attendance.findByEventAndStudent(e, app.getStudent()).isEmpty()) {
                 Attendance a = new Attendance(); a.setEvent(e); a.setStudent(app.getStudent());
-                a.setStatus(AttendanceStatus.ABSENT); a.setMethod(AttendanceMethod.MANUAL); a.setMarkedBy(actor.getId());
+                a.setStatus(AttendanceStatus.ABSENT); a.setMethod(AttendanceMethod.MANUAL); a.setMarkedBy(actorId);
                 a.setEditReason("No attendance recorded"); attendance.save(a); absent++;
                 notifications.save(new Notification(app.getStudent().getId(), "ABSENT", e.getId(),
                         "You were marked absent for " + e.getTitle() + "."));
@@ -167,21 +191,22 @@ public class AttendanceService {
         e.setStatus(EventStatus.COMPLETED); events.save(e);
         int noExit = 0;
         for (var a : attendance.findByEvent(e)) {
-            if (syncContribution(e, a, actor)) created++;
+            if (syncContribution(e, a, actorId)) created++;
             if (a.getStatus() == AttendanceStatus.PRESENT && a.getCheckOutAt() == null) {
                 noExit++;
                 notifications.save(new Notification(a.getStudent().getId(), "NO_EXIT", e.getId(),
                         "Your exit from " + e.getTitle() + " was not recorded, so it was not counted yet. Ask your zone in-charge to mark your exit."));
             }
         }
-        log(actor, "EVENT_COMPLETED", e, "ONGOING", "COMPLETED", null);
+        log(actorId, actorId == null ? "EVENT_COMPLETED_AUTO" : "EVENT_COMPLETED", e, "ONGOING", "COMPLETED", null);
+        if (reports != null) reports.announceReport(e);
         return Map.of("status", e.getStatus(), "markedAbsent", absent, "contributionsCreated", created, "noExit", noExit);
     }
 
     private static String contributionTitle(Event e) { return "Volunteering: " + e.getTitle() + " (#" + e.getId() + ")"; }
 
     /** After completion: PRESENT -> one VERIFIED APP_ATTENDANCE contribution; any other status withdraws it. */
-    private boolean syncContribution(Event e, Attendance a, User actor) {
+    private boolean syncContribution(Event e, Attendance a, Long actorId) {
         if (e.getStatus() != EventStatus.COMPLETED) return false;
         var existing = contributions.findFirstByStudentAndSourceAndTitle(a.getStudent(), ContributionSource.APP_ATTENDANCE, contributionTitle(e));
         if (a.completed()) {
@@ -194,7 +219,7 @@ public class AttendanceService {
             c.setStudent(a.getStudent()); c.setTitle(contributionTitle(e)); c.setDescription("Attended via Maatram app");
             c.setDate(e.getStartAt().atZone(IST).toLocalDate());
             c.setSource(ContributionSource.APP_ATTENDANCE); c.setStatus(ContributionStatus.VERIFIED);
-            c.setKind(ContributionKind.CURRENT); c.setVerifiedBy(actor.getId()); c.setVerifiedAt(Instant.now());
+            c.setKind(ContributionKind.CURRENT); c.setVerifiedBy(actorId); c.setVerifiedAt(Instant.now());
             contributions.save(c);
             notifications.save(new Notification(a.getStudent().getId(), "CONTRIBUTION", e.getId(),
                     "Your attendance at " + e.getTitle() + " was added as a verified contribution."));
@@ -270,7 +295,7 @@ public class AttendanceService {
                 throw err(HttpStatus.CONFLICT, name + " checked in a moment ago. Scan again when they leave.");
             a.setCheckOutAt(now); a.setMarkedBy(spoc.getId()); attendance.save(a);
             log(spoc, "ATTENDANCE_EXIT", e, "IN", "OUT:" + student.getEmail(), null);
-            syncContribution(e, a, spoc);
+            syncContribution(e, a, spoc.getId());
             return Map.of("studentEmail", student.getEmail(), "name", name, "status", AttendanceStatus.PRESENT, "step", "OUT");
         }
         Attendance a = existing.orElseGet(Attendance::new);
@@ -305,7 +330,7 @@ public class AttendanceService {
         } else a.setCheckOutAt(null);
         attendance.save(a);
         log(actor, walkIn ? "ATTENDANCE_WALKIN" : "ATTENDANCE_EDIT", e, before, status + ":" + student.getEmail(), why);
-        syncContribution(e, a, actor);
+        syncContribution(e, a, actor.getId());
         return Map.of("studentEmail", student.getEmail(), "status", status, "walkIn", walkIn);
     }
 
@@ -321,7 +346,7 @@ public class AttendanceService {
         String why = e.getStatus() == EventStatus.COMPLETED ? requireReason(reason) : (reason == null || reason.isBlank() ? "Exit marked by staff" : reason.trim());
         a.setCheckOutAt(Instant.now()); a.setMarkedBy(actor.getId()); a.setEditReason(why); attendance.save(a);
         log(actor, "ATTENDANCE_EXIT_MANUAL", e, "IN", "OUT:" + student.getEmail(), why);
-        syncContribution(e, a, actor);
+        syncContribution(e, a, actor.getId());
         return Map.of("studentEmail", student.getEmail(), "step", "OUT");
     }
 

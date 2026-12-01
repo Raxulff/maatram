@@ -11,5 +11,9 @@ public interface EventApplicationRepository extends JpaRepository<EventApplicati
     Optional<EventApplication> findByEventAndStudent(Event event, User student);
     List<EventApplication> findByEvent(Event event);
     List<EventApplication> findByStudent(User student);
+    /** Selected seats still waiting for the student's confirmation. */
+    List<EventApplication> findByStatusAndConfirmedAtIsNullAndConfirmByIsNotNull(org.maatram.model.ApplicationStatus status);
+    long countByStudentAndLateDropTrueAndEvent_StartAtAfter(User student, java.time.Instant after);
+    List<EventApplication> findByLateDropTrue();
     java.util.Optional<EventApplication> findFirstByEventAndStatusOrderByPriorityRankAsc(Event event, org.maatram.model.ApplicationStatus status);
 }

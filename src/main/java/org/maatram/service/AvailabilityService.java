@@ -99,14 +99,18 @@ public class AvailabilityService {
     public String fitFor(User student, Instant start, Instant end) { return fit(repo.findByUser(student).orElse(null), days(start, end)); }
 
     // ---------- student side ----------
-    public record AvailabilityRequest(List<LocalDate> dates) {}
+    /** repeat: weekday names (e.g. SATURDAY); null keeps the current repeat days, an empty list clears them. */
+    public record AvailabilityRequest(List<LocalDate> dates, List<String> repeat) {}
+    static List<String> repeatNames(Availability a) { return a == null ? List.of() : a.repeat().stream().map(Enum::name).toList(); }
 
     public Map<String, Object> view(Availability a) {
         LocalDate today = today();
         List<String> upcoming = a == null ? List.of() : a.getDates().stream().filter(d -> !d.isBefore(today)).sorted().map(LocalDate::toString).toList();
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("set", !upcoming.isEmpty());
+        List<String> repeat = repeatNames(a);
+        m.put("set", !upcoming.isEmpty() || !repeat.isEmpty());
         m.put("dates", upcoming);
+        m.put("repeat", repeat);
         m.put("from", today.toString());
         m.put("days", Availability.DAYS);
         m.put("updatedAt", a == null ? null : a.getUpdatedAt());
@@ -163,8 +167,19 @@ public class AvailabilityService {
             if (d.isBefore(today) || d.isAfter(last)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose days from today up to " + Availability.DAYS + " days ahead.");
             dates.add(d);
         }
+        Set<DayOfWeek> repeat = null;
+        if (r != null && r.repeat() != null) {
+            repeat = EnumSet.noneOf(DayOfWeek.class);
+            for (String d : r.repeat()) {
+                if (d == null || d.isBlank()) continue;
+                try { repeat.add(DayOfWeek.valueOf(d.trim().toUpperCase())); }
+                catch (IllegalArgumentException ex) { throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose days of the week, for example SATURDAY."); }
+            }
+        }
         Availability a = repo.findByUser(student).orElseGet(() -> { Availability x = new Availability(); x.setUser(student); return x; });
-        a.getDates().clear(); a.getDates().addAll(dates);
+        boolean onlyRepeat = r != null && r.dates() == null && r.repeat() != null;     // changing just the weekly days keeps the ticked dates
+        if (!onlyRepeat) { a.getDates().clear(); a.getDates().addAll(dates); }
+        if (repeat != null) a.setRepeat(repeat);
         a.setUpdatedAt(Instant.now());
         return view(repo.save(a));
     }
@@ -224,6 +239,28 @@ public class AvailabilityService {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("total", pool.size()); m.put("withAvailability", shared.size()); m.put("best", best); m.put("days", out);
         return m;
+    }
+
+    /**
+     * The next N days (from today, India time) with how many verified students of the zone(s) are free (ticked the day
+     * or always free on that weekday) and how many of those can also reach the given place.
+     */
+    public List<Map<String, Object>> bestDays(String zones, Double lat, Double lng, int n) {
+        LocalDate today = today();
+        Map<Long, Availability> all = byUser();
+        Map<Long, double[]> college = collegeOfVerified();
+        List<Availability> shared = new ArrayList<>();
+        for (User u : pool(zones)) { Availability a = all.get(u.getId()); if (a != null && a.hasUpcoming(today)) shared.add(a); }
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            LocalDate d = today.plusDays(i);
+            int free = 0, reachable = 0;
+            for (Availability a : shared) if (a.freeOn(d)) { free++; if (within(a, college.get(a.getUser().getId()), lat, lng)) reachable++; }
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("date", d.toString()); m.put("weekday", d.getDayOfWeek().name()); m.put("free", free); m.put("reachable", reachable);
+            out.add(m);
+        }
+        return out;
     }
 
     /** How many of these students have ticked at least one coming day. */

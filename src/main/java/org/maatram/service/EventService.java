@@ -53,6 +53,37 @@ public class EventService {
         if (r.applyDeadline().isAfter(r.startAt())) throw err(HttpStatus.BAD_REQUEST, "applyDeadline must be on or before startAt");
     }
 
+    /**
+     * Smart defaults for a new event: ends 3 hours after the start, applications close 48 hours before the start
+     * (6 hours when that is already past), and the waitlist buffer is 30% of the seats.
+     */
+    static EventRequest withDefaults(EventRequest r, String zone) {
+        Instant now = Instant.now();
+        Instant end = r.endAt() != null ? r.endAt() : r.startAt().plus(java.time.Duration.ofHours(3));
+        Instant deadline = r.applyDeadline();
+        if (deadline == null) {
+            deadline = r.startAt().minus(java.time.Duration.ofHours(48));
+            if (!deadline.isAfter(now)) deadline = r.startAt().minus(java.time.Duration.ofHours(6));
+            if (!deadline.isAfter(now)) throw err(HttpStatus.BAD_REQUEST, "This event starts too soon to take applications. Choose a start at least 6 hours from now, or set the closing time yourself.");
+        }
+        Integer buffer = r.buffer() != null ? r.buffer() : (int) Math.ceil(r.capacity() * 0.3);
+        return new EventRequest(r.title(), r.description(), r.venue(), zone, r.startAt(), end, deadline, r.capacity(), buffer,
+                r.whatsappLink(), r.locationLink(), r.venueLat(), r.venueLng());
+    }
+    /** On edit, missing times keep the event's current ones. */
+    private static EventRequest keepTimes(EventRequest r, Event e, String zone) {
+        return new EventRequest(r.title(), r.description(), r.venue(), zone, r.startAt(),
+                r.endAt() != null ? r.endAt() : e.getEndAt(), r.applyDeadline() != null ? r.applyDeadline() : e.getApplyDeadline(),
+                r.capacity(), r.buffer(), r.whatsappLink(), r.locationLink(), r.venueLat(), r.venueLng());
+    }
+    /** A zone in-charge's events always include their own zone; blank means just their zone. */
+    private static String zoneFor(User actor, String zone) {
+        if (actor.getRole() != Role.ZONE_INCHARGE) return zone;
+        if (zone == null || zone.isBlank()) return actor.getZone();
+        if (!EventZones.forZone(zone, actor.getZone())) throw err(HttpStatus.BAD_REQUEST, "Your events must include your zone (" + actor.getZone() + ")");
+        return zone;
+    }
+
     private void apply(Event e, EventRequest r) {
         e.setTitle(r.title().trim()); e.setDescription(r.description()); e.setVenue(r.venue().trim());
         e.setZone(r.zone()); e.setStartAt(r.startAt()); e.setEndAt(r.endAt()); e.setApplyDeadline(r.applyDeadline());
@@ -74,6 +105,7 @@ public class EventService {
 
     @Transactional
     public Event create(User actor, EventRequest r) {
+        r = withDefaults(r, zoneFor(actor, r.zone()));
         validate(r);
         Event e = new Event();
         apply(e, r);
@@ -89,6 +121,7 @@ public class EventService {
         Event e = get(id);
         EventStatus st = e.getStatus();
         if (st == EventStatus.ONGOING || st == EventStatus.COMPLETED) throw err(HttpStatus.CONFLICT, "A running or completed event can no longer be edited");
+        r = keepTimes(r, e, zoneFor(actor, r.zone()));
         validate(r);
         String before = snap(e);
         Integer cap = e.getCapacity(), buf = e.getBuffer(); Instant deadline = e.getApplyDeadline();
@@ -208,6 +241,8 @@ public class EventService {
             m.put("response", a.getResponse()); m.put("status", a.getStatus()); m.put("source", a.getSource());
             m.put("appliedAt", a.getAppliedAt()); m.put("eagerness", a.getEagerness());
             m.put("rank", a.getPriorityRank()); m.put("spoc", spocs.contains(a.getStudent().getId()));
+            m.put("confirmed", a.isConfirmed()); m.put("confirmBy", a.getConfirmBy());
+            m.put("confirmedAt", a.getConfirmedAt()); m.put("lateDrop", a.isLateDrop()); m.put("releasedAt", a.getReleasedAt());
             out.add(m);
         }
         return out;
@@ -230,7 +265,23 @@ public class EventService {
                 a == null ? MAX_EDITS : Math.max(0, MAX_EDITS - a.getEditCount()), fit,
                 reach == null ? null : reach.distanceKm(), reach == null ? null : reach.travelKm(), reach == null ? null : reach.from(),
                 e.getCapacity(), applications.findByEvent(e).stream().filter(x -> x.getResponse() == ApplicationResponse.ACCEPTED).count(),
-                a != null && a.isAutoJoined());
+                a != null && a.isAutoJoined(),
+                a == null || a.getConfirmedAt() != null ? null : a.getConfirmBy(), a != null && a.isConfirmed(), a != null && a.isLateDrop());
+    }
+
+    /** Seat counts for the office event list: confirmed and still waiting for confirmation. */
+    public Map<String, Long> confirmCounts(Event e) {
+        long confirmed = 0, awaiting = 0;
+        for (EventApplication a : applications.findByEvent(e)) { if (a.isConfirmed()) confirmed++; if (a.isAwaitingConfirm()) awaiting++; }
+        return Map.of("confirmed", confirmed, "awaitingConfirm", awaiting);
+    }
+
+    /** "I'm coming": the selected student confirms their seat. */
+    @Transactional
+    public StudentEventView confirm(User student, Long eventId) {
+        requireVerified(student);
+        EventApplication a = allocation.confirm(student, eventId);
+        return view(a.getEvent(), a, student);
     }
 
     /** After the first answer a student may change it this many times; after that they can only decline. */

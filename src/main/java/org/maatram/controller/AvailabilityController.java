@@ -44,19 +44,35 @@ public class AvailabilityController {
     public Map<String, Object> travel(Authentication auth, @RequestBody AvailabilityService.TravelRequest r) { User u = me(auth); return withAutoJoin(u, service.saveTravel(u, r)); }
 
     /** Who can come on the event day: free / not free / not shared yet, for verified students of the given zones. */
+    /** A zone in-charge looks at their own zone unless they name zones. */
+    private String zonesFor(Authentication auth, String zones) {
+        if (zones != null && !zones.isBlank()) return zones;
+        User u = me(auth);
+        return u.getRole() == org.maatram.model.Role.ZONE_INCHARGE && u.getZone() != null ? u.getZone() : "";
+    }
+
     @GetMapping("/api/office/availability/check")
-    @PreAuthorize("hasRole('MODERATOR')")
-    public Map<String, Object> check(@RequestParam Instant start, @RequestParam(required = false) Instant end,
+    @PreAuthorize("hasAnyRole('MODERATOR','ZONE_INCHARGE')")
+    public Map<String, Object> check(Authentication auth, @RequestParam Instant start, @RequestParam(required = false) Instant end,
                                      @RequestParam(required = false, defaultValue = "") String zones,
                                      @RequestParam(required = false) Double lat, @RequestParam(required = false) Double lng) {
-        return service.check(start, end, zones, lat, lng);
+        return service.check(start, end, zonesFor(auth, zones), lat, lng);
     }
 
     /** Free students on each of the next 30 days, to pick the best day for an event. */
     @GetMapping("/api/office/availability/heatmap")
-    @PreAuthorize("hasRole('MODERATOR')")
-    public Map<String, Object> heatmap(@RequestParam(required = false, defaultValue = "") String zones,
+    @PreAuthorize("hasAnyRole('MODERATOR','ZONE_INCHARGE')")
+    public Map<String, Object> heatmap(Authentication auth, @RequestParam(required = false, defaultValue = "") String zones,
                                        @RequestParam(required = false) Double lat, @RequestParam(required = false) Double lng) {
-        return service.heatmap(zones, lat, lng);
+        return service.heatmap(zonesFor(auth, zones), lat, lng);
+    }
+
+    /** The best days for a new event: for each of the next N days, free students of the zone and how many can reach the place. */
+    @GetMapping("/api/office/availability/best-days")
+    @PreAuthorize("hasAnyRole('MODERATOR','ZONE_INCHARGE')")
+    public java.util.List<Map<String, Object>> bestDays(Authentication auth, @RequestParam(required = false, defaultValue = "") String zone,
+                                                        @RequestParam(required = false) Double lat, @RequestParam(required = false) Double lng,
+                                                        @RequestParam(required = false, defaultValue = "30") int days) {
+        return service.bestDays(zonesFor(auth, zone), lat, lng, Math.max(1, Math.min(90, days)));
     }
 }

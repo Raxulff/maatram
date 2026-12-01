@@ -153,11 +153,37 @@ class OnboardingFlowTest {
     @Test
     void batchYearsAreChecked() throws Exception {
         String base = "{\"name\":\"Asha\",\"degree\":\"BE\",\"branch\":\"CSE\",\"college\":\"Anna University\"";
-        for (String bad : new String[]{",\"batchStart\":2028,\"batchEnd\":2024", ",\"batchStart\":2024", ",\"batchStart\":2024,\"batchEnd\":2040"})
+        int year = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).getYear();
+        // a joining year too far back or in the future is refused when only the joining year is given
+        for (String bad : new String[]{",\"batchStart\":2028,\"batchEnd\":2024", ",\"batchStart\":2024,\"batchEnd\":2040",
+                ",\"batchStart\":" + (year - 7), ",\"batchStart\":" + (year + 2)})
             mvc.perform(as(post("/api/student/profile").contentType(MediaType.APPLICATION_JSON).content(base + bad + "}"), user(Role.STUDENT)))
                     .andExpect(status().isBadRequest());
         mvc.perform(as(post("/api/student/profile").contentType(MediaType.APPLICATION_JSON).content(base + ",\"batchStart\":2024,\"batchEnd\":2028}"), user(Role.STUDENT)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.batchStart").value(2024)).andExpect(jsonPath("$.batchEnd").value(2028));
+    }
+
+    @Test
+    void onlyTheJoiningYearIsNeeded() throws Exception {
+        int year = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Kolkata")).getYear() - 1;
+        String[][] cases = {{"B.E.", "false", "4"}, {"b sc", "false", "3"}, {"MBA", "false", "2"}, {"B.Arch", "false", "5"},
+                {"B.E.", "true", "3"}, {"Some new course", "false", "4"}};
+        for (String[] c : cases)
+            mvc.perform(as(post("/api/student/profile").contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"name\":\"Asha\",\"degree\":\"" + c[0] + "\",\"branch\":\"CSE\",\"college\":\"Anna University\",\"batchStart\":" + year + ",\"lateral\":" + c[1] + "}"),
+                            user(Role.STUDENT)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.batchEnd").value(year + Integer.parseInt(c[2])));
+    }
+
+    @Test
+    void courseCatalogAndCollegesArePublic() throws Exception {
+        mvc.perform(get("/api/catalog/courses")).andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.degree=='B.E.')].years", hasItem(4)))
+                .andExpect(jsonPath("$[?(@.degree=='B.Sc')].years", hasItem(3)))
+                .andExpect(jsonPath("$[?(@.degree=='MBA')].years", hasItem(2)))
+                .andExpect(jsonPath("$[?(@.degree=='B.E.')].branches[*]", hasItem("Computer Science and Engineering")))
+                .andExpect(jsonPath("$.length()").value(18));
+        mvc.perform(get("/api/colleges")).andExpect(status().isOk());
     }
 
     @Test

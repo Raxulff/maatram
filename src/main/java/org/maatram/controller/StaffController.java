@@ -288,6 +288,7 @@ public class StaffController {
         java.time.LocalDate today = org.maatram.service.AvailabilityService.today();
         m.put("homeArea", av == null ? null : av.getHomeArea()); m.put("travelKm", av == null ? null : av.getTravelKm());
         m.put("freeDays", av == null ? List.of() : av.getDates().stream().filter(d -> !d.isBefore(today)).sorted().map(Object::toString).toList());
+        m.put("repeatDays", av == null ? List.of() : av.repeat().stream().map(Enum::name).toList());
         List<Map<String, Object>> cs = new ArrayList<>();
         for (Contribution c : contributions.findByStudent(u)) {
             Map<String, Object> x = new LinkedHashMap<>();
@@ -308,6 +309,54 @@ public class StaffController {
         evs.sort(Comparator.comparing((Map<String, Object> x) -> (java.time.Instant) x.get("startAt")).reversed());
         m.put("events", evs);
         return m;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired private AttendanceRepository attendanceRepo;
+
+    /** The students this official is responsible for, as an Excel sheet (same scope as the directory). */
+    @GetMapping("/export/students.xlsx")
+    @PreAuthorize("hasAnyRole('MODERATOR','ZONE_INCHARGE','ANCHOR')")
+    public org.springframework.http.ResponseEntity<byte[]> studentsXlsx(Authentication auth) {
+        User me = actor(auth);
+        java.time.LocalDate today = org.maatram.service.Ist.today();
+        Map<Long, Integer> points = new HashMap<>();
+        for (Contribution c : contributions.findByStatus(ContributionStatus.VERIFIED)) points.merge(c.getStudent().getId(), org.maatram.service.VolunteerPoints.of(c), Integer::sum);
+        Map<Long, long[]> att = new HashMap<>();                     // [attended with entry and exit, no-shows]
+        for (Attendance a : attendanceRepo.findAll()) {
+            long[] x = att.computeIfAbsent(a.getStudent().getId(), k -> new long[2]);
+            if (a.completed()) x[0]++;
+            if (a.getStatus() == AttendanceStatus.ABSENT) x[1]++;
+        }
+        Map<Long, Long> lateDrops = new HashMap<>();
+        for (EventApplication a : applicationRepo.findByLateDropTrue()) lateDrops.merge(a.getStudent().getId(), 1L, Long::sum);
+        Map<Long, Availability> av = new HashMap<>();
+        for (Availability a : availabilityRepo.findAll()) av.put(a.getUser().getId(), a);
+
+        String scope = switch (me.getRole()) {
+            case ANCHOR -> me.getCollege();
+            case ZONE_INCHARGE -> me.getZone();
+            default -> "All students";
+        };
+        org.maatram.service.Excel x = new org.maatram.service.Excel();
+        org.maatram.service.Excel.Table t = x.table("Students", "Maatram students - " + scope,
+                "Name", "Email", "Phone", "College", "Degree", "Branch", "Batch", "Status", "Points", "Events attended (entry+exit)",
+                "No-shows", "Late drops", "Free days next 30", "Repeat days", "Travel range km (0 = any distance)");
+        List<StudentProfile> mine = new ArrayList<>();
+        for (StudentProfile p : profiles.findAll()) if (visible(me, p)) mine.add(p);
+        mine.sort(Comparator.comparing((StudentProfile p) -> String.valueOf(p.getCollege()).toLowerCase()).thenComparing(p -> String.valueOf(p.getName()).toLowerCase()));
+        for (StudentProfile p : mine) {
+            User u = p.getUser();
+            long[] a = att.getOrDefault(u.getId(), new long[2]);
+            Availability v = av.get(u.getId());
+            String email = u.getEmail() == null || u.getEmail().endsWith(".invalid") ? "" : u.getEmail();
+            String repeat = v == null ? "" : String.join(", ", v.repeat().stream()
+                    .map(d -> d.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)).toList());
+            t.row(p.getName(), email, p.getPhone(), p.getCollege(), p.getDegree(), p.getBranch(),
+                    p.getBatchStart() == null ? "" : p.getBatchStart() + "-" + p.getBatchEnd(), p.getStatus().name(),
+                    points.getOrDefault(u.getId(), 0), a[0], a[1], lateDrops.getOrDefault(u.getId(), 0L),
+                    v == null ? 0 : v.freeDaysAhead(today, 30), repeat, v == null ? null : v.getTravelKm());
+        }
+        return x.download("maatram-students-" + today + ".xlsx");
     }
 
     /** Zone in-charge / Office: record welfare information about a student. */

@@ -40,6 +40,20 @@ public class Notifier {
                 to(u, type, null, message);
     }
 
+    /**
+     * The people who run an event: active zone in-charges of its zone(s) (all of them for an event with no zone)
+     * and active moderators.
+     */
+    public List<User> eventOfficials(Event event) {
+        List<User> out = new java.util.ArrayList<>();
+        for (User u : users.findAll()) {
+            if (u.getStaffStatus() != null) continue;
+            if (u.getRole() == Role.MODERATOR) out.add(u);
+            else if (u.getRole() == Role.ZONE_INCHARGE && u.getZone() != null && !u.getZone().isBlank() && EventZones.forZone(event.getZone(), u.getZone())) out.add(u);
+        }
+        return out;
+    }
+
     /** Announces a newly published event to every verified student. */
     public void verifiedStudents(Event event, String type, String message) {
         java.util.Map<String, String> zoneByCollege = new java.util.HashMap<>();

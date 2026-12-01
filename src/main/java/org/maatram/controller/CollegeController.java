@@ -22,8 +22,8 @@ public class CollegeController {
     @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.CollegeIndex collegeIndex;
     static String norm(String v) { return org.maatram.service.Names.key(v); }
 
+    /** Public: the sign-up form lists the colleges before the student has logged in. */
     @GetMapping("/api/colleges")
-    @PreAuthorize("isAuthenticated()")
     public List<Map<String, Object>> list() {
         List<Map<String, Object>> out = new ArrayList<>();
         colleges.findAll().stream().sorted(Comparator.comparing(c -> c.getName().toLowerCase())).forEach(c ->

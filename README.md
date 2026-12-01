@@ -1,100 +1,63 @@
-# Maatram Volunteer Management Platform
+# Maatram Volunteer Planner
 
-P1 implementation: passwordless authentication, one-time student onboarding, profile/contribution verification queues, and audit entries.
+Maatram Foundation's scholars volunteer at physical verifications, tele-verifications, palm seed drives and school visits. Before this planner, every event meant WhatsApp groups, spreadsheets and phone calls to find out who could come, and students still dropped out at the last minute.
 
-## Stack
-- React + Vite
-- Spring Boot 3.3 + Spring Security
-- MySQL 8.4
-- Maven
+The planner does that coordination for them. **Each person has one short job; the website does the rest.**
 
-## Run locally
-1. Start MySQL:
-   ```powershell
-   docker compose up -d
-   ```
-2. Start the API:
-   ```powershell
-   mvn spring-boot:run
-   ```
-3. Start the React app:
-   ```powershell
-   npm.cmd install
-   npm.cmd run dev
-   ```
+| Who | Their job | What the website does for them |
+|---|---|---|
+| **Student** | Tick free days once (or "every Saturday"), set how far they can travel, tap *I'm coming* | Shows only events they can reach; joins them automatically if they want; fair seat; QR check-in; reminders the day before |
+| **Anchor** (one per college) | Verify new students, one at a time, with a checklist | Weekly reminders to students who haven't shared free days; Excel of the college's students any time |
+| **Zone in-charge** | Create an event from a template on the best day; scan QR codes at the venue | Seats filled fairly; unconfirmed seats passed to the waitlist; attendance opens and closes by itself; Excel report when it ends |
+| **Office (moderator)** | Oversee | Reports, exports, officials, every event |
 
-Open `http://localhost:5173`.
+**Live:** https://maatram-ecru.vercel.app (officials: `/admin`) · API on Render · details in [DEPLOY.md](DEPLOY.md).
 
-## P1 configuration
-- Set `BOOTSTRAP_MODERATOR_EMAILS` as a comma-separated list before the API starts.
-- Set `GOOGLE_CLIENT_ID` on the API and `VITE_GOOGLE_CLIENT_ID` on the React app for Google sign-in.
-- Set `JWT_SECRET` to a long random secret outside local development.
-- Set `OTP_DEV_ECHO=false` in production and integrate a mail/SMS provider for OTP delivery.
+## How an event flows
 
-Example PowerShell:
+1. **Plan:** the zone in-charge picks a template (e.g. *Palm seed plantation*). The planner shows how many verified students are free and within reach on each of the next 30 days; they pick the best day and publish.
+2. **Join:** students in the zone see it. Too-far events are labelled, not hidden. Students who switched on *Join automatically* are added when the day is free and the venue is in range.
+3. **Fair seats:** when applications close, seats go to students with **fewer volunteering points** first, so everyone gets a turn. Ties go to eagerness (Low 1, Medium 2, High 3), then earlier sign-up. No-shows and late drop-outs lower priority. Everyone sees a "Who's going" board (name and college only; points are private).
+4. **No silent drop-outs:** a seat must be confirmed with *I'm coming* before a deadline (normally 48 hours, never later than a day before). Unconfirmed seats go to the next student on the waitlist automatically, with notifications to both. *Can't come* frees the seat instantly. The day before, confirmed students get a reminder and can add the event to their calendar.
+5. **At the venue:** attendance opens by itself an hour before the start. The zone in-charge scans each student's rotating QR code (30-second signed tokens, single use) at **entry and again at exit**. Only both count.
+6. **After:** the event completes by itself 3 hours after the end. Attended students get a verified contribution and points; absences are recorded. The zone in-charge and office get a notification and an Excel report (summary, attendance, college-wise).
+
+## Points
+
+Physical verification 10 · tele-verification 10 · school visit 10 · palm seeds in one area 10 · other or outside volunteering 15 · a Maatram event attended (entry + exit) 10.
+
+## Joining and verification
+
+- Sign-up is four steps: name and phone → college (scroll and search, grouped by zone) → degree and branch (scroll lists) → the year they joined. The end year is worked out from the course length (lateral entry supported).
+- New students enter their **previous contributions once** in a step-by-step wizard (physical verification per year, tele-verification, palm seed, school visits, other). They cannot delete them later.
+- The **anchor** reviews one student at a time: profile, contributions and photo links, a checklist, then *Verify*. Rejecting takes one tap on a reason (the student sees it and can fix and resend). The next student opens automatically.
+- **Outside volunteering** claims by verified students go to the zone in-charge.
+
+## Security
+
+- Passwordless OTP / Google sign-in for students, password + bcrypt for officials, JWT sessions; disabled officials are signed out immediately.
+- Every office endpoint is scoped: anchors see their college, zone in-charges their zone.
+- Only officials open, mark or complete attendance; student helpers can scan others but never themselves, and lose that power when they are no longer selected.
+- Database errors never reach the browser; spreadsheet exports neutralise formula injection.
+
+## Run it locally
+
+Requirements: Java 17, Maven, Node 20+.
+
 ```powershell
-$env:BOOTSTRAP_MODERATOR_EMAILS="office@maatram.org"
-$env:GOOGLE_CLIENT_ID="..."
-$env:JWT_SECRET="replace-with-a-secret-at-least-32-characters"
-$env:VITE_GOOGLE_CLIENT_ID="..."
-mvn spring-boot:run
+./run-api.ps1          # API on http://localhost:8080 (H2 database in ./data, loads .env)
+npm install
+npm run dev            # website on http://localhost:5173
+mvn test               # backend tests
 ```
 
-## P1 API
-- `POST /api/auth/otp/request`
-- `POST /api/auth/otp/verify`
-- `POST /api/auth/google`
-- `POST /api/auth/password` — development-only `a/a` credential login
-- `GET /api/me`
-- `POST/GET /api/student/profile`
-- `POST/GET /api/student/contributions`
-- `GET /api/moderator/profiles/pending`
-- `POST /api/moderator/profiles/{id}/verify`
-- `POST /api/moderator/profiles/{id}/reject`
-- `GET /api/office/contributions/pending`
-- `POST /api/office/contributions/{id}/verify`
-- `POST /api/office/contributions/{id}/reject`
+Copy `.env.example` to `.env` and set `JWT_SECRET` (and mail settings for OTP emails). `SEED_DEMO=true` creates demo students and events for a presentation.
 
-## P1 student dashboard APIs
-- `GET /api/student/dashboard` — profile, submitted/verified totals and unlock state
-- `POST /api/student/profile` — one-time onboarding
-- `GET /api/student/profile` — authenticated student's profile
-- `POST /api/student/contributions` — submit previous or current contribution
-- `GET /api/student/contributions` — list the authenticated student's contributions
-- `GET /api/student/contributions/{id}` — get one owned contribution
-- `PUT /api/student/contributions/{id}` — edit a pending owned contribution
-- `DELETE /api/student/contributions/{id}` — delete a pending owned contribution
+## Code map
 
-## Official contribution APIs
-- `GET /api/office/contributions` — list/filter contributions
-- `GET /api/office/contributions/pending`
-- `GET /api/office/contributions/approved`
-- `GET /api/office/contributions/rejected`
-- `GET /api/office/contributions/{id}` — complete contribution details
-- `POST /api/office/contributions/{id}/verify` — approve with optional comment
-- `POST /api/office/contributions/{id}/reject` — reject with reason/comment
-
-## P2/P3 API (events, allocation)
-- Moderator: `POST/PUT /api/office/events`, `POST /api/office/events/{id}/publish|close-applications|run-allocation|manual-add`,
-  `POST /api/office/applications/{id}/remove`, `GET /api/office/events/{id}/applications|audit`
-- Student: `GET /api/student/events`, `POST /api/student/events/{id}/respond`, `GET /api/student/notifications`
-- Allocation weights: `maatram.allocation.contribution-weight` and `maatram.allocation.no-show-weight` (default 1.0 each).
-  The ranking lives in `org.maatram.allocation.Allocator` (pure, unit-tested in `AllocatorTest`).
-- Manual add/remove need a reason, are written to `audit_log`, and survive re-running allocation.
-
-## Login pages
-- `/login` Student planner: email + password, "Choose Gmail" (Google), Forgot pass, New student? Register, link to `/admin`.
-- `/admin` Administration: email + password, Forgot pass, link to student registration.
-- API: `POST /api/auth/login {email,password,portal}`, `POST /api/auth/register {email,code,password}`,
-  `POST /api/auth/password/reset {email,code,password}` (codes come from `POST /api/auth/otp/request`), `POST /api/auth/google`.
-- Officials: put their emails in `BOOTSTRAP_MODERATOR_EMAILS`, then use "Forgot pass" once on `/admin` to set a password.
-- Passwords are BCrypt-hashed; 5 failed logins lock an email for 15 minutes; a code dies after 5 wrong guesses.
-- The old `a/a` dev login was removed. Set `OTP_DEV_ECHO=false` in production and wire a mail sender.
-
-## Google sign-in and email setup
-1. Copy `.env.example` to `.env` and fill it in; start the API with `.\run-api.ps1`.
-2. **Google:** console.cloud.google.com -> APIs & Services -> Credentials -> Create OAuth client ID -> *Web application*.
-   Add `http://localhost:5173` under *Authorized JavaScript origins*. Put the client ID in `GOOGLE_CLIENT_ID`.
-   The login page fetches it from `/api/auth/config`, so the frontend needs no extra variable.
-3. **Email:** set `MAIL_HOST`, `MAIL_USERNAME`, `MAIL_PASSWORD` (Gmail needs an App Password). Once `MAIL_HOST` is set,
-   codes are emailed and no longer shown on the page. Requests are limited to one code per 30 seconds per address.
+- `src/main/java/org/maatram/`
+  - `controller/`: REST endpoints (`/api/student/**`, `/api/office/**`, `/api/auth/**`)
+  - `service/`: `AllocationService` (fair seats, waitlist), `AttendanceService` (QR, entry/exit), `AvailabilityService` (free days, travel range), `AutoJoinService`, `EventService`, `StudentService`, `VolunteerPoints`
+  - `config/`: seeds, schema clean-up for old databases, safe error handling
+- `src/main.jsx` + `src/styles.css`: the React website (student planner and the office)
+- `deploy/`, `Dockerfile`, `render.yaml`, `vercel.json`: hosting

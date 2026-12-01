@@ -54,105 +54,161 @@ public class EventController {
         return allocationService.board(e, null);
     }
 
-    // ---- Moderator ----
+    // ---- Office: moderators everywhere, zone in-charges on the events of their zone ----
+    private static final String RUNNERS = "hasAnyRole('MODERATOR','ZONE_INCHARGE')";
+    @org.springframework.beans.factory.annotation.Autowired private com.fasterxml.jackson.databind.ObjectMapper mapper;
+    @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.EventReportService reports;
+    @org.springframework.beans.factory.annotation.Autowired private org.maatram.repository.EventApplicationRepository applicationRepo;
+
+    /** A zone in-charge runs only events that name their zone; an event with no zone belongs to the office. */
+    static boolean inScope(Event e, User me) {
+        if (me.getRole() == org.maatram.model.Role.MODERATOR) return true;
+        if (me.getRole() != org.maatram.model.Role.ZONE_INCHARGE || me.getZone() == null || me.getZone().isBlank()) return false;
+        return e.getZone() != null && !e.getZone().isBlank() && org.maatram.service.EventZones.forZone(e.getZone(), me.getZone());
+    }
+    private static org.springframework.web.server.ResponseStatusException notFound(String what) {
+        return new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, what + " not found");
+    }
+    /** The event if this official may run it, otherwise 404 (other zones' events are not revealed). */
+    private Event scoped(Authentication auth, Long id) {
+        Event e = service.get(id);
+        if (!inScope(e, current(auth))) throw notFound("Event");
+        return e;
+    }
+    /** The event fields plus seat confirmation counts. */
+    private Map<String, Object> withCounts(Event e) {
+        @SuppressWarnings("unchecked") Map<String, Object> m = new java.util.LinkedHashMap<>(mapper.convertValue(e, Map.class));
+        m.putAll(service.confirmCounts(e));
+        return m;
+    }
+
     @GetMapping("/api/office/events")
-    @PreAuthorize("hasRole('MODERATOR')")
-    public List<Event> list() { return events.findAll(); }
+    @PreAuthorize(RUNNERS)
+    public List<Map<String, Object>> list(Authentication auth) {
+        User me = current(auth);
+        return events.findAll().stream().filter(e -> inScope(e, me)).map(this::withCounts).toList();
+    }
 
     @GetMapping("/api/office/events/{id}")
-    @PreAuthorize("hasRole('MODERATOR')")
-    public Event get(@PathVariable Long id) { return service.get(id); }
+    @PreAuthorize(RUNNERS)
+    public Event get(Authentication auth, @PathVariable Long id) { return scoped(auth, id); }
 
     @PostMapping("/api/office/events")
-    @PreAuthorize("hasRole('MODERATOR')")
+    @PreAuthorize(RUNNERS)
     public Event create(Authentication auth, @Valid @RequestBody EventRequest r) { return service.create(current(auth), r); }
 
     @PutMapping("/api/office/events/{id}")
-    @PreAuthorize("hasRole('MODERATOR')")
+    @PreAuthorize(RUNNERS)
     public Event update(Authentication auth, @PathVariable Long id, @Valid @RequestBody EventRequest r) {
+        scoped(auth, id);
         return service.update(current(auth), id, r);
     }
+
+    /** Ready-made event types with a description, length and seats, to start a new event quickly. */
+    @GetMapping("/api/office/event-templates")
+    @PreAuthorize(RUNNERS)
+    public List<Map<String, Object>> templates() { return org.maatram.service.EventTemplates.ALL; }
 
     public record AnnounceRequest(String audience, String message) {}
     @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.SpocService spocs;
 
     @PostMapping("/api/office/events/{id}/spocs/auto")
-    @PreAuthorize("hasRole('MODERATOR')")
-    public Map<String, Object> autoSpocs(Authentication auth, @PathVariable Long id) { return spocs.autoAssign(current(auth), id, new java.util.Random()); }
+    @PreAuthorize(RUNNERS)
+    public Map<String, Object> autoSpocs(Authentication auth, @PathVariable Long id) { scoped(auth, id); return spocs.autoAssign(current(auth), id, new java.util.Random()); }
 
     @PostMapping("/api/office/events/{id}/spoc/{appId}")
-    @PreAuthorize("hasRole('MODERATOR')")
-    public Map<String, Object> toggleSpoc(Authentication auth, @PathVariable Long id, @PathVariable Long appId) { return spocs.toggle(current(auth), id, appId); }
-
+    @PreAuthorize(RUNNERS)
+    public Map<String, Object> toggleSpoc(Authentication auth, @PathVariable Long id, @PathVariable Long appId) { scoped(auth, id); return spocs.toggle(current(auth), id, appId); }
 
     @DeleteMapping("/api/office/events/{id}")
-    @PreAuthorize("hasRole('MODERATOR')")
-    public Map<String, Object> delete(Authentication auth, @PathVariable Long id) { service.delete(current(auth), id); return Map.of("deleted", true); }
+    @PreAuthorize(RUNNERS)
+    public Map<String, Object> delete(Authentication auth, @PathVariable Long id) { scoped(auth, id); service.delete(current(auth), id); return Map.of("deleted", true); }
 
     @PostMapping("/api/office/events/{id}/duplicate")
-    @PreAuthorize("hasRole('MODERATOR')")
-    public Event duplicate(Authentication auth, @PathVariable Long id) { return service.duplicate(current(auth), id); }
+    @PreAuthorize(RUNNERS)
+    public Event duplicate(Authentication auth, @PathVariable Long id) { scoped(auth, id); return service.duplicate(current(auth), id); }
 
     @PostMapping("/api/office/events/{id}/announce")
-    @PreAuthorize("hasRole('MODERATOR')")
+    @PreAuthorize(RUNNERS)
     public Map<String, Object> announce(Authentication auth, @PathVariable Long id, @RequestBody AnnounceRequest r) {
+        scoped(auth, id);
         return Map.of("sent", service.announce(current(auth), id, r.audience(), r.message()));
     }
 
     @PostMapping("/api/office/events/{id}/publish")
-    @PreAuthorize("hasRole('MODERATOR')")
-    public Event publish(Authentication auth, @PathVariable Long id) { return service.publish(current(auth), id); }
+    @PreAuthorize(RUNNERS)
+    public Event publish(Authentication auth, @PathVariable Long id) { scoped(auth, id); return service.publish(current(auth), id); }
 
     @PostMapping("/api/office/events/{id}/close-applications")
-    @PreAuthorize("hasRole('MODERATOR')")
-    public Event close(Authentication auth, @PathVariable Long id) { return service.closeApplications(current(auth), id); }
+    @PreAuthorize(RUNNERS)
+    public Event close(Authentication auth, @PathVariable Long id) { scoped(auth, id); return service.closeApplications(current(auth), id); }
 
     @GetMapping("/api/office/events/{id}/applications")
-    @PreAuthorize("hasRole('MODERATOR')")
-    public List<Map<String, Object>> applications(@PathVariable Long id) { return service.applicationsFor(id); }
+    @PreAuthorize(RUNNERS)
+    public List<Map<String, Object>> applications(Authentication auth, @PathVariable Long id) { scoped(auth, id); return service.applicationsFor(id); }
 
-    // ---- Allocation (moderator) ----
+    // ---- Allocation ----
     @PostMapping("/api/office/events/{id}/run-allocation")
-    @PreAuthorize("hasRole('MODERATOR')")
+    @PreAuthorize(RUNNERS)
     public Map<String, Object> runAllocation(Authentication auth, @PathVariable Long id) {
+        scoped(auth, id);
         return allocation.run(current(auth), id);
     }
 
     @PostMapping("/api/office/events/{id}/manual-add")
-    @PreAuthorize("hasRole('MODERATOR')")
+    @PreAuthorize(RUNNERS)
     public Map<String, Object> manualAdd(Authentication auth, @PathVariable Long id, @RequestBody ManualAddRequest r) {
+        scoped(auth, id);
         var a = allocation.manualAdd(current(auth), id, r.studentId(), r.email(), r.reason());
         return Map.of("applicationId", a.getId(), "status", a.getStatus(), "source", a.getSource());
     }
 
     @PostMapping("/api/office/applications/{appId}/remove")
-    @PreAuthorize("hasRole('MODERATOR')")
+    @PreAuthorize(RUNNERS)
     public Map<String, Object> remove(Authentication auth, @PathVariable Long appId, @RequestBody ReasonRequest r) {
+        var app = applicationRepo.findById(appId).orElseThrow(() -> notFound("Application"));
+        if (!inScope(app.getEvent(), current(auth))) throw notFound("Application");
         var a = allocation.remove(current(auth), appId, r.reason());
         return Map.of("applicationId", a.getId(), "status", a.getStatus());
     }
 
     @GetMapping("/api/office/events/{id}/audit")
-    @PreAuthorize("hasRole('MODERATOR')")
-    public List<org.maatram.model.AuditLog> audit(@PathVariable Long id) { return allocation.auditFor(id); }
+    @PreAuthorize(RUNNERS)
+    public List<org.maatram.model.AuditLog> audit(Authentication auth, @PathVariable Long id) { scoped(auth, id); return allocation.auditFor(id); }
 
-    // ---- Instructions (moderator) ----
+    // ---- Instructions ----
     @GetMapping("/api/office/events/{id}/instructions")
-    @PreAuthorize("hasRole('MODERATOR')")
-    public List<org.maatram.model.EventInstruction> instructions(@PathVariable Long id) { return service.instructionsFor(id); }
+    @PreAuthorize(RUNNERS)
+    public List<org.maatram.model.EventInstruction> instructions(Authentication auth, @PathVariable Long id) { scoped(auth, id); return service.instructionsFor(id); }
 
     @PostMapping("/api/office/events/{id}/instructions")
-    @PreAuthorize("hasRole('MODERATOR')")
+    @PreAuthorize(RUNNERS)
     public org.maatram.model.EventInstruction addInstruction(Authentication auth, @PathVariable Long id, @Valid @RequestBody InstructionRequest r) {
+        scoped(auth, id);
         return service.addInstruction(current(auth), id, r);
     }
 
     @DeleteMapping("/api/office/events/{id}/instructions/{iid}")
-    @PreAuthorize("hasRole('MODERATOR')")
+    @PreAuthorize(RUNNERS)
     public Map<String, Object> deleteInstruction(Authentication auth, @PathVariable Long id, @PathVariable Long iid) {
+        scoped(auth, id);
         service.deleteInstruction(current(auth), id, iid);
         return Map.of("deleted", true);
     }
+
+    // ---- Results ----
+    /** What happened: attended (entry and exit), absent, without exit, walk-ins, seats, confirmations, late drops, by college. */
+    @GetMapping("/api/office/events/{id}/summary")
+    @PreAuthorize(RUNNERS)
+    public Map<String, Object> summary(Authentication auth, @PathVariable Long id) { return reports.summary(scoped(auth, id)); }
+
+    @GetMapping("/api/office/events/{id}/roster.xlsx")
+    @PreAuthorize(RUNNERS)
+    public org.springframework.http.ResponseEntity<byte[]> rosterXlsx(Authentication auth, @PathVariable Long id) { return reports.rosterXlsx(scoped(auth, id)); }
+
+    @GetMapping("/api/office/events/{id}/report.xlsx")
+    @PreAuthorize(RUNNERS)
+    public org.springframework.http.ResponseEntity<byte[]> reportXlsx(Authentication auth, @PathVariable Long id) { return reports.reportXlsx(scoped(auth, id)); }
 
     // ---- Student ----
     @GetMapping("/api/student/events/{id}/details")
@@ -168,6 +224,11 @@ public class EventController {
     @GetMapping("/api/student/events")
     @PreAuthorize("hasRole('STUDENT')")
     public List<StudentEventView> studentEvents(Authentication auth) { return service.listForStudent(current(auth)); }
+
+    /** "I'm coming": confirms a selected seat. 409 when the student has no seat. */
+    @PostMapping("/api/student/events/{id}/confirm")
+    @PreAuthorize("hasRole('STUDENT')")
+    public StudentEventView confirm(Authentication auth, @PathVariable Long id) { return service.confirm(current(auth), id); }
 
     @PostMapping("/api/student/events/{id}/respond")
     @PreAuthorize("hasRole('STUDENT')")

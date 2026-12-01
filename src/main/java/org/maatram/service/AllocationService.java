@@ -53,6 +53,62 @@ public class AllocationService {
         audit.save(new AuditLog(actor, action, "event", e.getId(), before, after, reason));
     }
 
+    // ---------------- seat confirmation ----------------
+
+    /**
+     * A new selection: the student must confirm by min(now+48h, start-24h); when that leaves less than 6 hours,
+     * min(now+6h, start-2h). If even that is not in the future, no confirmation is needed.
+     */
+    public static void startConfirm(EventApplication a, Event e, Instant now) {
+        a.setConfirmedAt(null); a.setRemindedAt(null); a.setDayBeforeAt(null); a.setReleasedAt(null);
+        Instant start = e.getStartAt();
+        Instant by = min(now.plus(48, ChronoUnit.HOURS), start.minus(24, ChronoUnit.HOURS));
+        if (by.isBefore(now.plus(6, ChronoUnit.HOURS))) by = min(now.plus(6, ChronoUnit.HOURS), start.minus(2, ChronoUnit.HOURS));
+        if (!by.isAfter(now)) { a.setConfirmBy(null); a.setConfirmedAt(now); }
+        else a.setConfirmBy(by);
+    }
+    private static Instant min(Instant a, Instant b) { return a.isBefore(b) ? a : b; }
+    private static String confirmNote(EventApplication a) {
+        return a.getConfirmBy() == null || a.getConfirmedAt() != null ? "" : " Confirm your seat by " + Ist.when(a.getConfirmBy()) + ", or it goes to the next student.";
+    }
+
+    /** The student confirms they are coming. */
+    @Transactional
+    public EventApplication confirm(User student, Long eventId) {
+        Event e = event(eventId);
+        EventApplication a = applications.findByEventAndStudent(e, student).orElse(null);
+        if (a == null || a.getStatus() != ApplicationStatus.SELECTED) throw err(HttpStatus.CONFLICT, "You do not have a seat for this event");
+        if (a.getConfirmedAt() == null) {
+            a.setConfirmedAt(Instant.now());
+            applications.save(a);
+            log(student.getId(), "SEAT_CONFIRMED", e, null, "student=" + student.getId(), null);
+        }
+        return a;
+    }
+
+    /** The seat was not confirmed in time: give it to the next student on the waitlist. */
+    @Transactional
+    public void releaseUnconfirmed(EventApplication a) {
+        Event e = a.getEvent();
+        if (a.getStatus() != ApplicationStatus.SELECTED || a.getConfirmedAt() != null) return;
+        a.setStatus(ApplicationStatus.WITHDRAWN); a.setResponse(ApplicationResponse.DECLINED); a.setReleasedAt(Instant.now());
+        applications.save(a);
+        log(null, "SEAT_RELEASED", e, "student=" + a.getStudent().getId() + " SELECTED",
+                "student=" + a.getStudent().getId() + " WITHDRAWN", "Not confirmed in time");
+        notifyUser(a.getStudent(), "SEAT_RELEASED", e, "Your seat for " + e.getTitle() + " was given to the next student because it was not confirmed in time.");
+        promoteNext(e, "Spot freed: student " + a.getStudent().getId() + " did not confirm");
+    }
+
+    /**
+     * Fairness penalty used to rank candidates: each no-show in the last 6 months counts 10; each late drop (giving up a
+     * seat less than 24 hours before the start) counts 5, i.e. half a no-show, because the seat could still be refilled.
+     */
+    private int penalty(User s, Instant windowStart) {
+        int noShows = (int) attendance.countByStudentAndStatusAndMarkedAtAfter(s, AttendanceStatus.ABSENT, windowStart);
+        int lateDrops = (int) applications.countByStudentAndLateDropTrueAndEvent_StartAtAfter(s, windowStart);
+        return noShows * 10 + lateDrops * 5;
+    }
+
     // ---------------- run allocation ----------------
 
     /** Accepted-volunteering points of every student (see VolunteerPoints). */
@@ -90,10 +146,10 @@ public class AllocationService {
                 if (a.getResponse() != ApplicationResponse.ACCEPTED) continue;
                 StudentProfile p = profileOf.get(a.getStudent().getId());
                 if (p == null || p.getStatus() != ProfileStatus.VERIFIED) continue;
-                int noShows = (int) attendance.countByStudentAndStatusAndMarkedAtAfter(a.getStudent(), AttendanceStatus.ABSENT, windowStart);
+                int penalty = penalty(a.getStudent(), windowStart);
                 Instant last = attendance.findFirstByStudentAndStatusInOrderByMarkedAtDesc(a.getStudent(), List.of(AttendanceStatus.PRESENT, AttendanceStatus.LATE)).map(Attendance::getMarkedAt).orElse(null);
                 byId.put(a.getId(), a);
-                cs.add(new Candidate(a.getId(), points.getOrDefault(a.getStudent().getId(), 0), noShows * 10, last, a.getAppliedAt(), a.getEagerness() == null ? 1 : a.getEagerness().ordinal()));
+                cs.add(new Candidate(a.getId(), points.getOrDefault(a.getStudent().getId(), 0), penalty, last, a.getAppliedAt(), a.getEagerness() == null ? 1 : a.getEagerness().ordinal()));
             }
             for (var r : Allocator.allocate(cs, e.getCapacity(), e.getBuffer(), config, now, new Random(e.getId()))) {
                 Map<String, Object> m = row(byId.get(r.id()), profileOf, points,
@@ -166,11 +222,12 @@ public class AllocationService {
             }
             User s = a.getStudent();
             int verifiedCount = points.getOrDefault(s.getId(), 0);              // volunteering points: fewer points get seats first
-            int noShows = (int) attendance.countByStudentAndStatusAndMarkedAtAfter(s, AttendanceStatus.ABSENT, windowStart);
+            int penalty = penalty(s, windowStart);                              // no-shows x10 + late drops x5
+
             Instant last = attendance.findFirstByStudentAndStatusInOrderByMarkedAtDesc(s,
                     List.of(AttendanceStatus.PRESENT, AttendanceStatus.LATE)).map(Attendance::getMarkedAt).orElse(null);
             pool.put(a.getId(), a);
-            candidates.add(new Candidate(a.getId(), verifiedCount, noShows * 10, last, a.getAppliedAt(),
+            candidates.add(new Candidate(a.getId(), verifiedCount, penalty, last, a.getAppliedAt(),
                     a.getEagerness() == null ? 1 : a.getEagerness().ordinal()));
         }
 
@@ -202,10 +259,11 @@ public class AllocationService {
     private boolean setStatus(EventApplication a, ApplicationStatus st, Integer rank, Event e) {
         boolean changed = a.getStatus() != st;
         a.setStatus(st); a.setPriorityRank(rank); a.setSource(ApplicationSource.ALGORITHM);
+        if (changed && st == ApplicationStatus.SELECTED) startConfirm(a, e, Instant.now());
         applications.save(a);
         if (!changed) return false;
         String msg = switch (st) {
-            case SELECTED -> "You have been selected for " + e.getTitle() + ".";
+            case SELECTED -> "You have been selected for " + e.getTitle() + "." + confirmNote(a);
             case WAITLISTED -> "You are on the waitlist for " + e.getTitle() + ". We'll tell you if a spot opens.";
             default -> "You were not selected for " + e.getTitle() + " this time.";
         };
@@ -233,9 +291,10 @@ public class AllocationService {
         else if (a.getStatus() == ApplicationStatus.SELECTED) throw err(HttpStatus.CONFLICT, "Student is already selected");
         a.setResponse(ApplicationResponse.ACCEPTED); a.setStatus(ApplicationStatus.SELECTED);
         a.setSource(ApplicationSource.MANUAL); a.setPriorityRank(null);
+        startConfirm(a, e, Instant.now());
         a = applications.save(a);
         log(actor.getId(), "MANUAL_ADD", e, "student=" + student.getId() + " " + before, "student=" + student.getId() + " SELECTED", reason);
-        notifyUser(student, "MANUAL_ADD", e, "You have been added to " + e.getTitle() + ".");
+        notifyUser(student, "MANUAL_ADD", e, "You have been added to " + e.getTitle() + "." + confirmNote(a));
         return a;
     }
 
@@ -268,6 +327,8 @@ public class AllocationService {
         if (before != ApplicationStatus.SELECTED && before != ApplicationStatus.WAITLISTED)
             throw err(HttpStatus.CONFLICT, "Your application can no longer be changed");
         a.setResponse(ApplicationResponse.DECLINED); a.setStatus(ApplicationStatus.WITHDRAWN);
+        // giving up a seat less than 24 hours before the start counts against the student (see penalty())
+        if (before == ApplicationStatus.SELECTED && Instant.now().isAfter(e.getStartAt().minus(24, ChronoUnit.HOURS))) a.setLateDrop(true);
         applications.save(a);
         log(student.getId(), "STUDENT_DECLINED", e, "student=" + student.getId() + " " + before,
                 "student=" + student.getId() + " WITHDRAWN", "Declined by student");
@@ -275,15 +336,16 @@ public class AllocationService {
     }
 
     /** Promotes the top-ranked WAITLISTED student, if any, and notifies them. */
-    Optional<EventApplication> promoteNext(Event e, String why) {
+    public Optional<EventApplication> promoteNext(Event e, String why) {
         if (e.getStatus() != EventStatus.ALLOCATED && e.getStatus() != EventStatus.ONGOING) return Optional.empty();
         var next = applications.findFirstByEventAndStatusOrderByPriorityRankAsc(e, ApplicationStatus.WAITLISTED);
         next.ifPresent(a -> {
             a.setStatus(ApplicationStatus.SELECTED);
+            startConfirm(a, e, Instant.now());
             applications.save(a);
             log(null, "WAITLIST_PROMOTED", e, "student=" + a.getStudent().getId() + " WAITLISTED",
                     "student=" + a.getStudent().getId() + " SELECTED", why);
-            notifyUser(a.getStudent(), "PROMOTED", e, "A spot opened up: you are now selected for " + e.getTitle() + ".");
+            notifyUser(a.getStudent(), "PROMOTED", e, "A spot opened up: you are now selected for " + e.getTitle() + "." + confirmNote(a));
         });
         return next;
     }

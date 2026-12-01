@@ -229,6 +229,18 @@ public class ReportController {
         return csv("maatram-events.csv", sb.toString());
     }
 
+    /** One row per event, the same columns as events.csv, as an Excel sheet. */
+    @GetMapping("/events.xlsx")
+    public ResponseEntity<byte[]> eventsXlsx() {
+        org.maatram.service.Excel x = new org.maatram.service.Excel();
+        org.maatram.service.Excel.Table t = x.table("Events", "Maatram events", "Event", "Venue", "Status", "Start", "Capacity", "Buffer", "Accepted", "Selected",
+                "Waitlisted", "Not selected", "Present (entry+exit)", "Absent", "Late", "Excused", "Attendance %");
+        for (Map<String, Object> r : eventRows())
+            t.row(r.get("title"), r.get("venue"), String.valueOf(r.get("status")), r.get("startAt"), r.get("capacity"), r.get("buffer"), r.get("accepted"),
+                    r.get("selected"), r.get("waitlisted"), r.get("notSelected"), r.get("present"), r.get("absent"), r.get("late"), r.get("excused"), r.get("attendanceRate"));
+        return x.download("maatram-events-" + org.maatram.service.Ist.today() + ".xlsx");
+    }
+
     @GetMapping("/students.csv")
     public ResponseEntity<byte[]> studentsCsv() {
         Instant sixMonths = Instant.now().minus(180, ChronoUnit.DAYS);

@@ -189,45 +189,122 @@ const CAT_ICONS = {
   OTHER: "M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7L12 3Z",
 };
 const CATEGORIES = [["PHYSICAL_VERIFICATION", "Physical verification"], ["TELE_VERIFICATION", "Tele verification"], ["PALM_SEED", "Palm seed plantation"], ["SCHOOL_VISIT", "School visit"], ["SPOC", "SPOC"], ["OTHER", "Other volunteering"]];
+/* Courses offered in Tamil Nadu colleges, with how many years each takes (the server sends the same list). */
+const COURSES_FALLBACK = [
+  { degree: "B.E.", years: 4, branches: ["Computer Science and Engineering", "Electronics and Communication Engineering", "Electrical and Electronics Engineering", "Mechanical Engineering", "Civil Engineering", "Artificial Intelligence and Data Science", "Computer Science and Business Systems", "Biomedical Engineering", "Automobile Engineering", "Aeronautical Engineering", "Instrumentation and Control Engineering", "Mechatronics Engineering", "Robotics and Automation"] },
+  { degree: "B.Tech", years: 4, branches: ["Information Technology", "Artificial Intelligence and Data Science", "Artificial Intelligence and Machine Learning", "Biotechnology", "Chemical Engineering", "Computer Science and Business Systems", "Food Technology", "Textile Technology", "Cyber Security"] },
+  { degree: "B.Sc", years: 3, branches: ["Computer Science", "Mathematics", "Physics", "Chemistry", "Biotechnology", "Microbiology", "Biochemistry", "Visual Communication", "Nutrition and Dietetics", "Psychology", "Information Technology", "Data Science", "Electronics", "Statistics", "Zoology", "Botany", "Nursing"] },
+  { degree: "B.Com", years: 3, branches: ["General", "Computer Applications", "Corporate Secretaryship", "Accounting and Finance", "Bank Management", "Professional Accounting", "Information Systems Management"] },
+  { degree: "BCA", years: 3, branches: ["Computer Applications", "Data Science", "Cloud Computing"] },
+  { degree: "BBA", years: 3, branches: ["General", "Business Analytics", "Logistics", "Hospital Administration"] },
+  { degree: "B.A.", years: 3, branches: ["English", "Tamil", "Economics", "History", "Political Science", "Sociology", "Journalism", "Defence Studies"] },
+  { degree: "B.Arch", years: 5, branches: ["Architecture"] },
+  { degree: "B.Pharm", years: 4, branches: ["Pharmacy"] },
+  { degree: "B.Ed", years: 2, branches: ["Education"] },
+  { degree: "Diploma", years: 3, branches: ["Computer Engineering", "Electronics and Communication", "Electrical and Electronics", "Mechanical", "Civil", "Automobile"] },
+  { degree: "M.E.", years: 2, branches: ["Computer Science and Engineering", "VLSI Design", "Power Electronics", "Structural Engineering", "Embedded Systems", "Communication Systems"] },
+  { degree: "M.Tech", years: 2, branches: ["Information Technology", "Data Science", "Biotechnology"] },
+  { degree: "M.Sc", years: 2, branches: ["Computer Science", "Mathematics", "Physics", "Chemistry", "Data Science", "Biotechnology", "Microbiology"] },
+  { degree: "M.Com", years: 2, branches: ["General", "Computer Applications"] },
+  { degree: "M.A.", years: 2, branches: ["English", "Tamil", "Economics", "Social Work"] },
+  { degree: "MBA", years: 2, branches: ["General", "Finance", "Marketing", "Human Resources", "Business Analytics"] },
+  { degree: "MCA", years: 2, branches: ["Computer Applications"] },
+];
+
+/** A scrollable list you can search: tap a row to pick it. */
+function PickList({ items, value, onPick, placeholder, render = x => x, keyOf = x => x, group }) {
+  const [q, setQ] = useState("");
+  const listRef = useRef(null);
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = items.filter(it => { const t = (keyOf(it) + " " + (group ? group(it) : "")).toLowerCase(); return words.every(w => t.includes(w)); });
+  useEffect(() => { const el = listRef.current && listRef.current.querySelector(".pick.on"); if (el) el.scrollIntoView({ block: "nearest" }); }, []);
+  let lastGroup = null;
+  return <div className="pickBox">
+    <div className="pickSearch"><span aria-hidden="true">&#128269;</span><input value={q} onChange={e => setQ(e.target.value)} placeholder={placeholder}/>{q && <button type="button" onClick={() => setQ("")} aria-label="Clear">&#10005;</button>}</div>
+    <div className="pickList" ref={listRef} role="listbox">
+      {shown.length === 0 && <p className="pickEmpty">Nothing matches "{q}". Try a shorter word.</p>}
+      {shown.map((it, i) => {
+        const g = group ? group(it) : null; const head = g && g !== lastGroup; lastGroup = g;
+        return <React.Fragment key={keyOf(it)}>
+          {head && <div className="pickGroup">{g}</div>}
+          <button type="button" role="option" aria-selected={value === keyOf(it)} className={`pick ${value === keyOf(it) ? "on" : ""}`} style={{ animationDelay: `${Math.min(i, 12) * 25}ms` }} onClick={() => onPick(it)}>
+            <span>{render(it)}</span>{value === keyOf(it) && <i aria-hidden="true">&#10003;</i>}</button>
+        </React.Fragment>;
+      })}
+    </div>
+  </div>;
+}
+
 function ProfileForm({ onCreated }) {
-  const [form, setForm] = useState({ name: "", degree: "", branch: "", college: "", batchStart: "", batchEnd: "", phone: "" });
+  const thisYear = new Date().getFullYear();
+  const [step, setStep] = useState(0);
+  const [form, setForm] = useState({ name: "", phone: "", college: "", degree: "", branch: "", batchStart: null, lateral: false });
   const [colleges, setColleges] = useState([]);
-  useEffect(() => { api("/api/colleges").then(setColleges).catch(() => {}); }, []);
+  const [courses, setCourses] = useState(COURSES_FALLBACK);
   const [notice, setNotice] = useState(""); const [saving, setSaving] = useState(false);
-  const change = e => setForm({ ...form, [e.target.name]: e.target.value });
-  async function submit(e) {
-    e.preventDefault(); setNotice("");
-    for (const k of ["name", "degree", "branch", "college"]) if (!form[k].trim()) { setNotice("Please fill in every field."); return; }
-    if (!/^\+?[0-9]{10,13}$/.test(form.phone.replace(/[\s-]/g, ""))) { setNotice("Enter a valid 10-digit phone number."); return; }
-    const bs = Number(form.batchStart), be = Number(form.batchEnd);
-    if (!Number.isInteger(bs) || !Number.isInteger(be) || bs < 1990 || be <= bs || be - bs > 8) { setNotice("Enter your batch years, for example 2024 to 2028."); return; }
-    setSaving(true);
+  useEffect(() => {
+    api("/api/colleges").then(setColleges).catch(() => {});
+    api("/api/catalog/courses").then(c => { if (Array.isArray(c) && c.length) setCourses(c); }).catch(() => {});
+  }, []);
+  const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
+  const course = courses.find(c => c.degree === form.degree);
+  const years = course ? course.years : 4;
+  const endYear = form.batchStart ? form.batchStart + years - (form.lateral ? 1 : 0) : null;
+  const sortedColleges = [...colleges].sort((a, b) => (a.zone || "").localeCompare(b.zone || "", undefined, { numeric: true }) || a.name.localeCompare(b.name));
+  const STEPS = ["You", "College", "Course", "Joined"];
+  function next() {
+    setNotice("");
+    if (step === 0) {
+      if (form.name.trim().length < 2) return setNotice("Enter your full name.");
+      if (!/^\+?[0-9]{10,13}$/.test(form.phone.replace(/[\s-]/g, ""))) return setNotice("Enter a valid 10-digit phone number.");
+    }
+    if (step === 1 && !form.college) return setNotice("Pick your college from the list.");
+    if (step === 2 && (!form.degree || !form.branch)) return setNotice("Pick your degree and then your branch.");
+    setStep(step + 1);
+  }
+  async function submit() {
+    if (!form.batchStart) { setNotice("Tap the year you joined college."); return; }
+    setSaving(true); setNotice("");
     try {
       await api("/api/student/profile", { method: "POST", body: JSON.stringify({
-        name: form.name.trim(), degree: form.degree.trim(), branch: form.branch.trim(), college: form.college.trim(),
-        batchStart: bs, batchEnd: be, phone: form.phone.replace(/[\s-]/g, "") }) });
+        name: form.name.trim(), degree: form.degree, branch: form.branch, college: form.college,
+        batchStart: form.batchStart, batchEnd: endYear, lateral: form.lateral, phone: form.phone.replace(/[\s-]/g, "") }) });
+      showTick("Profile sent to your anchor");
       onCreated();
     } catch (err) { setNotice(err.message); } finally { setSaving(false); }
   }
-  return <form className="onboardForm" onSubmit={submit} noValidate>
-    <div className="onboardGrid">
-      <div className="field"><label htmlFor="ob-name">Enter your name</label><input id="ob-name" name="name" value={form.name} onChange={change} autoComplete="name"/></div>
-      <div className="field"><label htmlFor="ob-degree">Enter Degree</label><input id="ob-degree" name="degree" value={form.degree} onChange={change} placeholder="e.g. BE, B.Sc"/></div>
-      <div className="field"><label htmlFor="ob-branch">Branch</label><input id="ob-branch" name="branch" value={form.branch} onChange={change} placeholder="e.g. CSE"/></div>
-      <div className="field"><label htmlFor="ob-college">College</label>
-        {colleges.length > 0
-          ? <select id="ob-college" name="college" value={form.college} onChange={change}><option value="">Select your college</option>
-              {form.college && !colleges.some(c => c.name === form.college) && <option value={form.college}>{form.college}</option>}
-              {colleges.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}</select>
-          : <input id="ob-college" name="college" value={form.college} onChange={change}/>}</div>
-      <div className="field"><label htmlFor="ob-phone">Phone number</label><input id="ob-phone" name="phone" type="tel" inputMode="tel" placeholder="10-digit mobile number" value={form.phone} onChange={change}/></div>
-      <div className="field"><label htmlFor="ob-bs">Batch (from - to)</label>
-        <div className="batchRow"><input id="ob-bs" name="batchStart" type="number" inputMode="numeric" placeholder="2024" value={form.batchStart} onChange={change}/><span>to</span><input id="ob-be" name="batchEnd" type="number" inputMode="numeric" placeholder="2028" aria-label="Batch end year" value={form.batchEnd} onChange={change}/></div></div>
+  return <div className="onboardForm obWizard">
+    <div className="obHead"><p className="eyebrow">Welcome to Maatram</p><h2>Set up your profile</h2><p className="muted">Four quick steps. Your college anchor checks it once, then events open for you.</p></div>
+    <ol className="obSteps">{STEPS.map((s, i) => <li key={s} className={i < step ? "done" : i === step ? "on" : ""}><b>{i < step ? "✓" : i + 1}</b><span>{s}</span></li>)}</ol>
+    <div className="obBody" key={step}>
+      {step === 0 && <div className="onboardGrid">
+        <div className="field full"><label htmlFor="ob-name">Your full name</label><input id="ob-name" value={form.name} onChange={e => set("name", e.target.value)} autoComplete="name" autoFocus/></div>
+        <div className="field full"><label htmlFor="ob-phone">Phone number</label><input id="ob-phone" type="tel" inputMode="tel" placeholder="10-digit mobile number" value={form.phone} onChange={e => set("phone", e.target.value)}/></div>
+      </div>}
+      {step === 1 && <PickList items={sortedColleges.length ? sortedColleges : []} value={form.college} keyOf={c => c.name} render={c => c.name} group={c => c.zone || "Other"}
+        placeholder="Search your college, e.g. Vels or Karpagam" onPick={c => { set("college", c.name); setTimeout(() => setStep(2), 220); }}/>}
+      {step === 2 && <div className="courseStep">
+        <div className="degreeRow" role="listbox" aria-label="Degree">{courses.map((c, i) => <button type="button" key={c.degree} style={{ animationDelay: `${i * 30}ms` }} className={`degChip ${form.degree === c.degree ? "on" : ""}`}
+          onClick={() => setForm(f => ({ ...f, degree: c.degree, branch: c.branches.length === 1 ? c.branches[0] : (f.degree === c.degree ? f.branch : "") }))}><b>{c.degree}</b><small>{c.years} years</small></button>)}</div>
+        {course ? <PickList key={course.degree} items={course.branches} value={form.branch} placeholder={`Search ${course.degree} branches`} onPick={b => { set("branch", b); setTimeout(() => setStep(3), 220); }}/>
+          : <p className="pickEmpty">Tap your degree above, then pick your branch.</p>}
+      </div>}
+      {step === 3 && <div className="yearStep">
+        <p className="yearSummary"><b>{form.degree} {form.branch}</b><span>{form.college}</span></p>
+        <h3>Which year did you join?</h3>
+        <div className="yearRow">{Array.from({ length: 7 }, (_, i) => thisYear + 1 - i).reverse().map(y => <button type="button" key={y} className={`yearChip ${form.batchStart === y ? "on" : ""}`} onClick={() => set("batchStart", y)}>{y}</button>)}</div>
+        <label className="lateral"><input type="checkbox" checked={form.lateral} onChange={e => set("lateral", e.target.checked)}/> I joined directly in the 2nd year (lateral entry)</label>
+        {endYear && <div className="batchCard" key={endYear}><span>Your batch</span><strong>{form.batchStart} &ndash; {endYear}</strong><small>{years}-year course{form.lateral ? ", from the 2nd year" : ""} · we worked out the end year for you</small></div>}
+      </div>}
     </div>
     {notice && <p className="formError">{notice}</p>}
-    <button className="primaryButton" disabled={saving}>{saving ? "Saving..." : "Submit"}</button>
-    <p className="onboardHint">This form is shown once and cannot be changed later, so check your details. Your college anchor will verify them before events open for you.</p>
-  </form>;
+    <div className="obNav">
+      {step > 0 && <button type="button" className="btn" onClick={() => { setNotice(""); setStep(step - 1); }}>&larr; Back</button>}
+      {step < 3 ? <button type="button" className="primaryButton" onClick={next}>Next &rarr;</button>
+        : <button type="button" className="primaryButton" disabled={saving || !form.batchStart} onClick={submit}>{saving ? "Sending..." : "Send to my anchor"}</button>}
+    </div>
+    <p className="onboardHint">These details are set once. Your college anchor checks them before events open for you.</p>
+  </div>;
 }
 
 const shownEmail = e => (e && !/\.invalid$/i.test(e)) ? e : "";
@@ -480,87 +557,93 @@ function Skeleton({ rows = 3 }) {
 const pct = (a, b) => b ? Math.round(a * 100 / b) : 0;
 
 /* ---------- anchor / zone in-charge home ---------- */
-function HomeReadiness({ h, isAnchor }) {
-  const [msg, setMsg] = useState(""); const [busy, setBusy] = useState(false);
-  async function remind() {
-    setBusy(true); setMsg("");
-    try { const r = await api("/api/office/remind-availability", { method: "POST" }); if (r.sent) showTick(`Reminder sent to ${r.sent}`); setMsg(r.sent ? `Reminder sent to ${r.sent} student${r.sent === 1 ? "" : "s"}.` : "Everyone is ready. No reminder needed."); }
-    catch (e) { setMsg(e.message); } finally { setBusy(false); }
-  }
-  const evs = h.upcomingEvents || [];
-  return <div className="homeGrid">
-    <section className="panel">
-      <h3 className="secTitle">Not ready for events <span className="countPill">{h.notReady || 0}</span></h3>
-      {!h.notReady ? <div className="allDone"><span>&#10003;</span><b>Everyone is ready</b><p>All verified students have a travel range and free days.</p></div> : <>
-        <p className="muted">These verified students have not set their travel range or ticked any free day, so they cannot be planned for.</p>
-        <div className="chipWrap">{(h.notReadyNames || []).map((n, i) => <span className="softChip" key={i}>{n}</span>)}{h.notReady > (h.notReadyNames || []).length && <span className="softChip">+{h.notReady - (h.notReadyNames || []).length} more</span>}</div>
-        <div className="stepBtns" style={{ marginTop: 14 }}><button type="button" className="btn primary" disabled={busy} onClick={remind}>{busy ? "Sending..." : "Send them a reminder"}</button></div>
-      </>}
-      {msg && <p className="joinMsg ok" role="status">{msg}</p>}
-    </section>
-    <section className="panel">
-      <h3 className="secTitle">Coming events <span className="countPill">{evs.length}</span></h3>
-      {evs.length === 0 ? <p className="muted">No events coming up for your {isAnchor ? "college" : "zone"}.</p> :
-        <ul className="homeEvents">{evs.slice(0, 6).map(e => <li key={e.id}>
-          <div className="evDate sm"><b>{dayOf(e.startAt)}</b><span>{monOf(e.startAt)}</span></div>
-          <div className="grow"><b>{e.title}</b><span className="muted">{STATUS_TEXT[e.status] || e.status} · {e.venue}</span></div>
-          <div className="heNums"><span><b>{e.accepted}</b>said yes</span><span><b>{e.selected}</b>got a seat</span>{e.waitlisted > 0 && <span><b>{e.waitlisted}</b>waiting</span>}</div>
-        </li>)}</ul>}
-    </section>
-  </div>;
+/* Download an Excel file from the server (needs the sign-in, so it is fetched, then saved). */
+async function downloadFile(path, name) {
+  busyStart();
+  try {
+    const token = localStorage.getItem("maatram_token");
+    const r = await fetch(API + path, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (!r.ok) { let m = "Could not make the file. Please try again."; try { m = (await r.json()).message || m; } catch { /* not json */ } throw new Error(m); }
+    const blob = await r.blob(); const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    showTick("Excel file downloaded");
+  } finally { busyEnd(); }
+}
+function ExcelButton({ path, name, label, className = "btn" }) {
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
+  return <span className="xlWrap"><button type="button" className={`${className} xlBtn`} disabled={busy} onClick={async () => { setBusy(true); setErr(""); try { await downloadFile(path, name); } catch (e) { setErr(e.message); } finally { setBusy(false); } }}>
+    <span className="xlIcon" aria-hidden="true">X</span>{busy ? "Preparing..." : label}</button>{err && <small className="formError">{err}</small>}</span>;
+}
+
+/* What each role does, and what the website does for them. */
+const ROLE_FLOW = {
+  ANCHOR: [["you", "Verify new students", "Open the profile, tick the checklist, verify. About a minute each."],
+    ["auto", "Students keep themselves ready", "The website reminds students every week to tick their free days."],
+    ["auto", "Seats are filled fairly", "Students who did less volunteering get seats first. Dropouts are replaced automatically."],
+    ["auto", "Files come to you", "Download your college's students and their events as Excel whenever you want."]],
+  ZONE_INCHARGE: [["you", "Create an event", "Pick a template and the best day. Publish."],
+    ["auto", "Students join and confirm", "Students in range get it, seats go fairly, unconfirmed seats pass to the next student."],
+    ["you", "Scan at the venue", "Attendance opens by itself an hour before. Scan each QR at entry and exit."],
+    ["auto", "Report arrives", "The event closes by itself and the Excel report is ready for you."]],
+};
+function RoleFlow({ role }) {
+  const steps = ROLE_FLOW[role]; if (!steps) return null;
+  return <section className="panel flowPanel"><h3 className="secTitle">How it works for you</h3>
+    <ol className="flowSteps">{steps.map(([who, t, d], i) => <li key={t} className={who} style={{ animationDelay: `${i * 120}ms` }}>
+      <span className="flowNum">{who === "auto" ? "⚡" : i + 1}</span><b>{t}</b><p>{d}</p><em>{who === "auto" ? "Automatic" : "You"}</em></li>)}</ol></section>;
 }
 
 function OfficeHome({ me, goTo }) {
-  const [h, setH] = useState(null);
+  const [h, setH] = useState(null); const [msg, setMsg] = useState(""); const [busy, setBusy] = useState(false);
   useEffect(() => { api("/api/office/home").then(setH).catch(() => setH({ contacts: [], colleges: [] })); }, []);
   const isAnchor = me.role === "ANCHOR";
   if (!h) return <section className="panel"><Skeleton rows={4}/></section>;
+  const todo = isAnchor ? h.pendingProfiles || 0 : h.pendingContributions || 0;
+  const evs = h.upcomingEvents || [];
+  async function remind() {
+    setBusy(true); setMsg("");
+    try { const r = await api("/api/office/remind-availability", { method: "POST" }); if (r.sent) showTick(`Reminder sent to ${r.sent}`); setMsg(r.sent ? `Reminder sent to ${r.sent} student${r.sent === 1 ? "" : "s"}.` : "Everyone is ready."); }
+    catch (e) { setMsg(e.message); } finally { setBusy(false); }
+  }
   return <>
     <PageHead art="shield" kicker={isAnchor ? "Anchor" : "Zone in-charge"} title={isAnchor ? me.college : h.zone || me.zone}
-      sub={isAnchor ? `${h.zone || "No zone yet"} · you verify the students of this college` : `${(h.colleges || []).length} colleges · you accept the contributions of this zone`}>
+      sub={isAnchor ? `${h.zone || "No zone yet"} · you only verify new students. The rest is automatic.` : `${(h.colleges || []).length} colleges · create events and scan at the venue. The rest is automatic.`}>
       <span className="roleSeal">{isAnchor ? "Anchor" : "Zone in-charge"}</span>
     </PageHead>
-    <div className="kpiRow">
-      {isAnchor
-        ? <Kpi tone="gold" label="Students to verify" value={h.pendingProfiles} hint="Open your queue" onClick={() => goTo("verification")}/>
-        : <Kpi tone="gold" label="Volunteering to check" value={h.pendingContributions} hint="Outside-Maatram claims" onClick={() => goTo("verification")}/>}
-      <Kpi label="Students" value={h.students}/>
-      <Kpi label="Verified" value={h.verified} hint={`${pct(h.verified, h.students)}% of students`}/>
-      <Kpi label="Shared availability" value={h.availabilitySet} hint={`${pct(h.availabilitySet, h.verified)}% of verified students`}/>
-      {isAnchor ? <Kpi label="Previous contributions to check" value={h.pendingContributions} hint="Open your queue" onClick={() => goTo("verification")}/>
-        : <Kpi label="Students waiting for anchors" value={h.pendingProfiles}/>}
-      <Kpi label="Not ready for events" value={h.notReady} hint="No travel range or free days"/>
-      <Kpi label="Active events here" value={h.activeEvents}/>
+    <section className={`todoHero ${todo ? "" : "done"}`}>
+      {todo ? <><div className="todoNum"><CountUp value={todo}/></div>
+        <div className="grow"><b>{isAnchor ? `student${todo === 1 ? "" : "s"} waiting for you` : `volunteering claim${todo === 1 ? "" : "s"} to check`}</b><p>{isAnchor ? "One at a time: open, tick, verify. The next one opens by itself." : "Outside-Maatram work your students claimed."}</p></div>
+        <button type="button" className="joinBtn" onClick={() => goTo("verification")}>Start &rarr;</button></>
+      : <><div className="todoNum ok">&#10003;</div><div className="grow"><b>Nothing to do right now</b><p>{isAnchor ? "No student is waiting. You get a notification when someone signs up." : "No claims are waiting."}</p></div>
+        {!isAnchor && <button type="button" className="joinBtn" onClick={() => goTo("events")}>+ New event</button>}</>}
+    </section>
+    <div className="kpiRow three">
+      <Kpi label="Verified students" value={h.verified} hint={`of ${h.students} students`}/>
+      <Kpi label="Ready for events" value={h.availabilitySet} hint={`${pct(h.availabilitySet, h.verified)}% shared free days`}/>
+      <Kpi label="Coming events" value={evs.length}/>
     </div>
-    <HomeReadiness h={h} isAnchor={isAnchor}/>
+    <RoleFlow role={me.role}/>
     <div className="homeGrid">
       <section className="panel">
-        <h3 className="secTitle">Your job, in three steps</h3>
-        <ol className="steps">
-          {isAnchor ? <>
-            <li><b>Verify new students</b><span>Open each profile, check their details and the previous contributions they entered, then verify.</span></li>
-            <li><b>Keep them ready</b><span>Students without a travel range or free days cannot be planned for. Send them a reminder below.</span></li>
-            <li><b>Follow your college at events</b><span>See how many of your students said yes and got a seat in the coming events.</span></li>
-          </> : <>
-            <li><b>Take attendance</b><span>At each event of your zone, scan students at entry and at exit. Only both together count.</span></li>
-            <li><b>Check outside volunteering</b><span>Accept real work students did with other organisations, or reject it with a reason.</span></li>
-            <li><b>Keep details right</b><span>Correct a student's details or add a welfare note from Students.</span></li>
-          </>}
-        </ol>
-        <div className="stepBtns">
-          <button className="btn primary" onClick={() => goTo(isAnchor ? "verification" : "attendance")}>{isAnchor ? "Verify students" : "Take attendance"}</button>
-          <button className="btn" onClick={() => goTo("students")}>Search students</button>
-        </div>
+        <h3 className="secTitle">Coming events</h3>
+        {evs.length === 0 ? <p className="muted">No events coming up for your {isAnchor ? "college" : "zone"}.</p> :
+          <ul className="homeEvents">{evs.slice(0, 5).map((e, i) => <li key={e.id} style={{ animationDelay: `${i * 80}ms` }}>
+            <div className="evDate sm"><b>{dayOf(e.startAt)}</b><span>{monOf(e.startAt)}</span></div>
+            <div className="grow"><b>{e.title}</b><span className="muted">{STATUS_TEXT[e.status] || e.status} · {e.venue}</span></div>
+            <div className="heNums"><span><b>{e.selected}</b>going</span>{e.waitlisted > 0 && <span><b>{e.waitlisted}</b>waiting</span>}</div>
+          </li>)}</ul>}
+        {h.notReady > 0 && <p className="softNote">&#9889; {h.notReady} verified student{h.notReady === 1 ? " has" : "s have"} not shared free days yet. The website reminds them every week. <button type="button" className="linkBtn inline" disabled={busy} onClick={remind}>Remind now</button></p>}
+        {msg && <p className="joinMsg ok" role="status">{msg}</p>}
       </section>
       <section className="panel">
-        <h3 className="secTitle">{isAnchor ? "Your zone in-charge" : "Anchors in your zone"}</h3>
+        <h3 className="secTitle">Files</h3>
+        <p className="muted">Everything you used to keep in spreadsheets, ready as Excel.</p>
+        <div className="xlList"><ExcelButton path="/api/office/export/students.xlsx" name={`maatram-students-${String(isAnchor ? me.college : me.zone || "zone").replace(/\W+/g, "-").toLowerCase()}.xlsx`} label={isAnchor ? "My college's students" : "Students of my zone"}/></div>
+        <h3 className="secTitle sm">{isAnchor ? "Your zone in-charge" : "Anchors in your zone"}</h3>
         {(h.contacts || []).length === 0 ? <p className="muted">No one assigned yet. Ask the Maatram office.</p> :
           <ul className="contactList">{h.contacts.map(c => <li key={c.email}>
             <span className="cAvatar">{(c.name || c.college || c.zone || "?").split(" ").map(x => x[0]).slice(0, 2).join("").toUpperCase()}</span>
             <div><strong>{c.name || (c.role === "ANCHOR" ? c.college : c.zone)}</strong><a href={`mailto:${c.email}`}>{c.email}</a></div></li>)}</ul>}
-        {!isAnchor && (h.colleges || []).length > 0 && <>
-          <h3 className="secTitle sm">Colleges in {h.zone}</h3>
-          <div className="chipWrap">{h.colleges.map(c => <span className="softChip" key={c}>{c}</span>)}</div></>}
       </section>
     </div>
   </>;
@@ -577,10 +660,11 @@ function ReviewQueue({ me }) {
     try { setContributions(await api("/api/office/contributions/pending")); } catch { setContributions([]); }
   }
   useEffect(() => { load(); }, []);
-  async function decide(kind, item, action) {
-    let reason = "";
-    if (action === "reject") { reason = await askText(kind === "profile" ? `Why are you rejecting ${item.name}? They will see this reason.` : `Why are you rejecting "${item.title}"? The student will see this reason.`, { title: "Reject", placeholder: "Reason (required)", confirmText: "Reject", danger: true }); if (!reason) return; }
-    setBusyId(kind + item.id);
+  const [rejectId, setRejectId] = useState(null); const [showAll, setShowAll] = useState(false); const [showWork, setShowWork] = useState(false);
+  async function decide(kind, item, action, given) {
+    let reason = given || "";
+    if (action === "reject" && !reason) { setRejectId(kind + item.id); return; }
+    setRejectId(null); setBusyId(kind + item.id);
     try {
       await api(kind === "profile" ? `/api/moderator/profiles/${item.id}/${action}` : `/api/office/contributions/${item.id}/${action}`, { method: "POST", body: JSON.stringify({ reason }) });
       setNotice(action === "verify" ? `${kind === "profile" ? item.name : item.studentName || "Contribution"}: ${kind === "profile" ? "verified" : "accepted"}.` : "Rejected. The student can see the reason.");
@@ -607,7 +691,8 @@ function ReviewQueue({ me }) {
     {showProfiles && <section className="panel">
       <h3 className="secTitle">Student profiles <span className="countPill">{pList.length}</span></h3>
       {profiles === null ? <Skeleton/> : pList.length === 0 ? <div className="allDone"><span>&#10003;</span><b>All caught up</b><p>No student is waiting for verification.</p></div> :
-        <div className="cardList">{pList.map(p => <article className="qCard qClick" key={p.id} role="button" tabIndex={0} onClick={() => setReviewId(p.id)} onKeyDown={e => { if (e.key === "Enter") setReviewId(p.id); }}>
+        <>{!q.trim() && !showAll && <div className="focusIntro"><b>One student at a time.</b> Open the profile, tick the checklist, decide. The next student opens by itself.</div>}
+        <div className="cardList">{(q.trim() || showAll ? pList : pList.slice(0, 1)).map(p => <article className={`qCard qClick ${!q.trim() && !showAll ? "focusCard" : ""}`} key={p.id} role="button" tabIndex={0} onClick={() => setReviewId(p.id)} onKeyDown={e => { if (e.key === "Enter") setReviewId(p.id); }}>
           <span className="cAvatar lg">{p.name.split(" ").map(x => x[0]).slice(0, 2).join("").toUpperCase()}</span>
           <div className="qMain"><strong>{p.name}</strong>
             <span>{[p.degree, p.branch].filter(v => v && v !== "Not provided").join(" · ") || (p.user?.email?.endsWith("@students.maatram.invalid") ? "From the Maatram student list · not signed in yet" : "Details not given")}{p.batchStart ? ` · Batch ${p.batchStart}-${p.batchEnd}` : ""}</span>
@@ -615,8 +700,11 @@ function ReviewQueue({ me }) {
               return <span className="qSub">{cs.length ? `${cs.length} previous contribution${cs.length === 1 ? "" : "s"}${photos ? ` · ${photos} with photos` : ""}` : "No previous contributions entered"}</span>; })()}
             {p.phone && <a className="tel" href={`tel:${p.phone}`} onClick={e => e.stopPropagation()}>&#9742; {p.phone}</a>}</div>
           <div className="qActions"><button type="button" className="btn primary sm" onClick={e => { e.stopPropagation(); setReviewId(p.id); }}>Review profile &rarr;</button></div>
-        </article>)}</div>}
+        </article>)}</div>
+        {pList.length > 1 && !q.trim() && <button type="button" className="linkBtn moreBtn" onClick={() => setShowAll(!showAll)}>{showAll ? "Show one at a time" : `${pList.length - 1} more waiting · show the list`}</button>}</>}
     </section>}
+
+    {!isZone && !showWork ? <button type="button" className="linkBtn moreBtn" onClick={() => setShowWork(true)}>Previous contributions are checked inside each profile. Show them as a separate list ({cList.length})</button> :
 
     <section className="panel">
       <h3 className="secTitle">{isZone ? "Volunteering to check" : "Previous contributions to check"} <span className="countPill">{cList.length}</span>
@@ -630,8 +718,9 @@ function ReviewQueue({ me }) {
             {safeUrl(c.proofUrl) ? <a className="proof" href={c.proofUrl} target="_blank" rel="noopener noreferrer">{c.category === "PHYSICAL_VERIFICATION" ? "View photos" : "View proof"}</a> : <span className="noProof">{c.category === "TELE_VERIFICATION" ? "No proof needed" : "No proof attached"}</span>}</div>
           <div className="qActions"><button className="btn primary sm" disabled={busyId === "contribution" + c.id} onClick={() => decide("contribution", c, "verify")}>Accept</button>
             <button className="btn sm danger" disabled={busyId === "contribution" + c.id} onClick={() => decide("contribution", c, "reject")}>Reject</button></div>
+          {rejectId === "contribution" + c.id && <div className="qReason"><ReasonPicker presets={REASONS_WORK} onCancel={() => setRejectId(null)} onSend={r => decide("contribution", c, "reject", r)}/></div>}
         </article>)}</div>}
-    </section>
+    </section>}
     {reviewId && <StudentProfileSheet key={reviewId} id={reviewId} me={me} review onClose={() => setReviewId(null)} onChanged={load}
       onDecided={(action, name) => {
         const rest = pList.filter(x => x.id !== reviewId); const next = rest[0];
@@ -683,6 +772,20 @@ function StudentDirectory({ me }) {
 }
 
 const STATUS_PILL = { VERIFIED: ["accepted", "Accepted"], PENDING: ["pending", "In review"], REJECTED: ["rejected", "Rejected"] };
+const REASONS_PROFILE = ["Not a student of our college", "Name does not match college records", "Wrong degree, branch or batch", "Phone number is wrong", "Duplicate account"];
+const REASONS_WORK = ["Photos or link do not open", "Count looks too high", "Wrong year", "Not done with Maatram", "Duplicate entry"];
+/* Reject right here, without a pop-up: tap a reason (or type one) and send. */
+function ReasonPicker({ presets, onSend, onCancel, busy }) {
+  const [r, setR] = useState("");
+  return <div className="reasonBox">
+    <b>Why? The student sees this and can fix it.</b>
+    <div className="reasonChips">{presets.map((p, i) => <button type="button" key={p} style={{ animationDelay: `${i * 40}ms` }} className={`reasonChip ${r === p ? "on" : ""}`} onClick={() => setR(p)}>{p}</button>)}</div>
+    <input value={presets.includes(r) ? "" : r} onChange={e => setR(e.target.value)} placeholder="Or type your own reason"/>
+    <div className="reasonBtns"><button type="button" className="btn sm" onClick={onCancel}>Cancel</button>
+      <button type="button" className="btn sm danger" disabled={busy || !r.trim()} onClick={() => onSend(r.trim())}>Send back</button></div>
+  </div>;
+}
+
 function StudentProfileSheet({ id, me, onClose, onChanged, review = false, onDecided }) {
   const [d, setD] = useState(null); const [err, setErr] = useState(""); const [edit, setEdit] = useState(false);
   const [form, setForm] = useState({}); const [msg, setMsg] = useState("");
@@ -710,15 +813,17 @@ function StudentProfileSheet({ id, me, onClose, onChanged, review = false, onDec
   ];
   const allChecked = checklist.every(([k]) => checks[k]);
   const canDecideC = c => c.status === "PENDING" && (me.role === "MODERATOR" || (me.role === "ANCHOR" ? c.kind === "PREVIOUS" : me.role === "ZONE_INCHARGE" && c.kind !== "PREVIOUS"));
-  async function decideC(c, action) {
-    let reason = "";
-    if (action === "reject") { reason = await askText(`Why are you rejecting "${c.title}"? The student will see this reason.`, { title: "Reject contribution", placeholder: "Reason (required)", confirmText: "Reject", danger: true }); if (!reason) return; }
+  const [rejectC, setRejectC] = useState(null); const [rejectP, setRejectP] = useState(false);
+  async function decideC(c, action, given) {
+    let reason = given || "";
+    if (action === "reject" && !reason) { setRejectC(c.id); return; }
+    setRejectC(null);
     try { await api(`/api/office/contributions/${c.id}/${action}`, { method: "POST", body: JSON.stringify({ reason }) }); load(); onChanged && onChanged(); }
     catch (e) { setMsg(e.message); }
   }
-  async function decide(action) {
-    let reason = "";
-    if (action === "reject") { reason = await askText(`Why are you rejecting ${d.name}? They will see this reason and can fix their details.`, { title: "Reject student", placeholder: "Reason (required)", confirmText: "Reject", danger: true }); if (!reason) return; }
+  async function decide(action, given) {
+    let reason = given || "";
+    if (action === "reject" && !reason) { setRejectP(true); return; }
     setDeciding(true);
     try { await api(`/api/moderator/profiles/${id}/${action}${action === "verify" ? "?acceptContributions=true" : ""}`, { method: "POST", body: JSON.stringify({ reason }) }); showTick(action === "verify" ? `${d.name.split(" ")[0]} verified` : "Returned with your reason"); onDecided ? onDecided(action, d.name) : onClose(); }
     catch (e) { setMsg(e.message); } finally { setDeciding(false); }
@@ -759,7 +864,8 @@ function StudentProfileSheet({ id, me, onClose, onChanged, review = false, onDec
                     {c.rejectReason && <span className="formError">Reason: {c.rejectReason}</span>}</div>
                   <div className="profRight"><span className={`ctStatus ${cls}`}>{text}</span>
                     {safeUrl(c.proofUrl) && <a className="proof" href={c.proofUrl} target="_blank" rel="noopener noreferrer">{c.category === "OTHER" ? "Link" : "Photos"}</a>}
-                    {canDecideC(c) && <span className="miniDecide"><button type="button" className="miniBtn ok" onClick={() => decideC(c, "verify")}>Accept</button><button type="button" className="miniBtn" onClick={() => decideC(c, "reject")}>Reject</button></span>}</div>
+                    {canDecideC(c) && rejectC !== c.id && <span className="miniDecide"><button type="button" className="miniBtn ok" onClick={() => decideC(c, "verify")}>Accept</button><button type="button" className="miniBtn" onClick={() => decideC(c, "reject")}>Reject</button></span>}</div>
+                  {rejectC === c.id && <ReasonPicker presets={REASONS_WORK} onCancel={() => setRejectC(null)} onSend={r => decideC(c, "reject", r)}/>}
                 </li>; })}</ul>
             </div>)}
           </>}
@@ -790,8 +896,9 @@ function StudentProfileSheet({ id, me, onClose, onChanged, review = false, onDec
             <ul className="checkList">{checklist.map(([k, text]) => <li key={k}>
               <label className={checks[k] ? "on" : ""}><input type="checkbox" checked={!!checks[k]} onChange={e => setChecks({ ...checks, [k]: e.target.checked })}/>
                 <span className="ckBox" aria-hidden="true">{checks[k] && <TickMark/>}</span>{text}</label></li>)}</ul>
+            {rejectP && <ReasonPicker presets={REASONS_PROFILE} busy={deciding} onCancel={() => setRejectP(false)} onSend={r => decide("reject", r)}/>}
             <div className="reviewActions">
-              <button type="button" className="declineBtn" disabled={deciding} onClick={() => decide("reject")}>Reject with a reason</button>
+              <button type="button" className="declineBtn" disabled={deciding || rejectP} onClick={() => decide("reject")}>Reject with a reason</button>
               <button type="button" className="joinBtn" disabled={deciding || !allChecked} onClick={() => decide("verify")}>{deciding ? "Saving..." : allChecked ? `\u2713 Verify ${d.name.split(" ")[0]}` : `Tick all ${checklist.length} to verify`}</button>
             </div>
           </div>}
@@ -847,7 +954,7 @@ function Reports() {
   </section>;
   return <>
     <PageHead kicker="Reports" title="How Maatram is doing" sub="Students, events and colleges at a glance. Every list can be downloaded for Excel.">
-      <div className="phBtns"><button className="btn sm" onClick={() => dl("students.csv")}>Students CSV</button><button className="btn sm" onClick={() => dl("events.csv")}>Events CSV</button><button className="btn sm" onClick={() => dl("colleges.csv")}>Colleges CSV</button></div>
+      <div className="phBtns"><ExcelButton className="btn sm" path="/api/office/export/students.xlsx" name="maatram-students.xlsx" label="Students (Excel)"/><ExcelButton className="btn sm" path="/api/office/reports/events.xlsx" name="maatram-events.xlsx" label="Events (Excel)"/><button className="btn sm" onClick={() => dl("students.csv")}>Students CSV</button><button className="btn sm" onClick={() => dl("events.csv")}>Events CSV</button><button className="btn sm" onClick={() => dl("colleges.csv")}>Colleges CSV</button></div>
     </PageHead>
     <Notice text={msg} onClose={() => setMsg("")}/>
     <div className="kpiRow">
@@ -991,17 +1098,23 @@ const TickMark = () => <svg className="tickSvg" viewBox="0 0 24 24" aria-hidden=
 function StudentAvailability() {
   const [saved, setSaved] = useState(null); const [picked, setPicked] = useState(() => new Set());
   const [msg, setMsg] = useState(null); const [saving, setSaving] = useState(false); const [dirty, setDirty] = useState(false);
-  useEffect(() => { api("/api/student/availability").then(d => { setSaved(d); setPicked(new Set(d.dates)); }).catch(e => setMsg({ ok: false, text: e.message })); }, []);
+  const [repeat, setRepeat] = useState(() => new Set());
+  useEffect(() => { api("/api/student/availability").then(d => { setSaved(d); setPicked(new Set(d.dates)); setRepeat(new Set(d.repeat || [])); }).catch(e => setMsg({ ok: false, text: e.message })); }, []);
   const [justSaved, setJustSaved] = useState(0); const saveRef = useRef(null);
-  useEffect(() => { if (!dirty) return; const t = setTimeout(() => saveRef.current && saveRef.current(), 650); return () => clearTimeout(t); }, [picked, dirty]);
+  useEffect(() => { if (!dirty) return; const t = setTimeout(() => saveRef.current && saveRef.current(), 650); return () => clearTimeout(t); }, [picked, repeat, dirty]);
   if (!saved) return msg ? <Notice text={msg.text} onClose={() => setMsg(null)}/> : <Skeleton/>;
   const days = dayList(saved.from, saved.days);
   const change = next => { setPicked(next); setDirty(true); setMsg(null); };
-  const toggle = d => { const n = new Set(picked); n.has(d) ? n.delete(d) : n.add(d); change(n); };
+  const WEEK = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"];
+  const repeats = d => repeat.has(WEEK[dowIndex(d)]);
+  const isFree = d => picked.has(d) || repeats(d);
+  const toggle = d => { if (repeats(d)) { setMsg({ ok: false, text: `Every ${WEEK[dowIndex(d)].charAt(0) + WEEK[dowIndex(d)].slice(1).toLowerCase()} is on repeat. Turn it off above to change single days.` }); return; } const n = new Set(picked); n.has(d) ? n.delete(d) : n.add(d); change(n); };
+  const toggleRepeat = w => { const n = new Set(repeat); n.has(w) ? n.delete(w) : n.add(w); setRepeat(n); setDirty(true); setMsg(null); };
+  const freeCount = days.filter(isFree).length;
   const addWhere = fn => change(new Set([...picked, ...days.filter(fn)]));
   async function save() {
     setSaving(true); setMsg(null);
-    try { const r = await api("/api/student/availability", { method: "PUT", body: JSON.stringify({ dates: [...picked].sort() }) }); setSaved(s0 => ({ ...s0, ...r })); setDirty(false); setJustSaved(Date.now());
+    try { const r = await api("/api/student/availability", { method: "PUT", body: JSON.stringify({ dates: [...picked].sort(), repeat: [...repeat] }) }); setSaved(s0 => ({ ...s0, ...r })); setDirty(false); setJustSaved(Date.now());
       if (r.autoJoinedNow) showTick(`Joined ${r.autoJoinedNow} event${r.autoJoinedNow === 1 ? "" : "s"} for you`); }
     catch (e) { setMsg({ ok: false, text: e.message }); } finally { setSaving(false); }
   }
@@ -1014,14 +1127,17 @@ function StudentAvailability() {
       <div className="avAnim" aria-hidden="true">
         <div className="avRoad"><i className="avCar">&#128663;</i><i className="avPin">&#128205;</i></div>
         <div className="avCal"><b/>{Array.from({ length: 15 }).map((_, i) => <span key={i} className={[1, 5, 6, 9, 12, 13].includes(i) ? `t t${[1, 5, 6, 9, 12, 13].indexOf(i)}` : ""}/>)}</div>
-        <div className="avCount"><strong key={picked.size} className="bump">{picked.size}</strong><span>day{picked.size === 1 ? "" : "s"} free</span></div>
+        <div className="avCount"><strong key={freeCount} className="bump">{freeCount}</strong><span>day{freeCount === 1 ? "" : "s"} free</span></div>
       </div>
     </header>
     <TravelRange data={saved} onSaved={r => setSaved(r)}/>
     <section className="panel avPanel">
       <div className="avTitle"><i>2</i><div><h3>Free days</h3><span>Tick the days you can volunteer. Every tap is saved by itself.</span></div>
         <span className={`autoSaved ${saving || dirty ? "busy" : justSaved ? "done" : ""}`} key={justSaved}>{saving || dirty ? "Saving..." : justSaved ? "\u2713 Saved" : ""}</span></div>
+      <div className="repeatBox"><b>&#8635; Repeat every week</b><span>Set it once and you never have to come back. Pick the days you are usually free.</span>
+        <div className="repeatDays">{WEEK.map((w, i) => <button type="button" key={w} aria-pressed={repeat.has(w)} className={`repeatDay ${repeat.has(w) ? "on" : ""} ${i >= 5 ? "wk" : ""}`} onClick={() => toggleRepeat(w)}>{AV_DOW[i]}</button>)}</div></div>
       <div className="avQuick">
+        <span className="muted">Or tick single days:</span>
         <button type="button" className="softBtn" onClick={() => addWhere(d => dowIndex(d) >= 5)}>+ All weekends</button>
         <button type="button" className="softBtn" onClick={() => addWhere(d => dowIndex(d) < 5)}>+ All weekdays</button>
         <button type="button" className="softBtn" onClick={() => addWhere(() => true)}>Every day</button>
@@ -1030,12 +1146,12 @@ function StudentAvailability() {
       <div className="calGrid" role="group" aria-label="Your free days">
         {AV_DOW.map((d, i) => <span key={d} className={`calDow ${i >= 5 ? "wk" : ""}`}>{d}</span>)}
         {Array.from({ length: lead }).map((_, i) => <span key={"b" + i} className="calBlank"/>)}
-        {days.map((d, i) => { const on = picked.has(d), dt = new Date(d + "T00:00:00"), first = i === 0 || dt.getDate() === 1;
-          return <button type="button" key={d} className={`dayCell ${on ? "on" : ""} ${dowIndex(d) >= 5 ? "wk" : ""}`} aria-pressed={on}
+        {days.map((d, i) => { const on = isFree(d), rep = repeats(d), dt = new Date(d + "T00:00:00"), first = i === 0 || dt.getDate() === 1;
+          return <button type="button" key={d} className={`dayCell ${on ? "on" : ""} ${rep ? "rep" : ""} ${dowIndex(d) >= 5 ? "wk" : ""}`} aria-pressed={on}
             aria-label={`${niceDay(d)}: ${on ? "free" : "not free"}`} onClick={() => toggle(d)}>
             <span className="dcTop">{i === 0 ? "Today" : first ? dt.toLocaleDateString([], { month: "short" }) : dt.toLocaleDateString([], { weekday: "short" })}</span>
             <b>{dt.getDate()}</b>
-            <span className="dcTick">{on && <TickMark/>}</span>
+            <span className="dcTick">{on && (rep ? <i className="repMark">&#8635;</i> : <TickMark/>)}</span>
           </button>; })}
       </div>
     </section>
@@ -1142,6 +1258,8 @@ function evState(ev) {
   if (ev.status === "PUBLISHED") return ev.myResponse === "ACCEPTED" ? ["accepted", `You accepted · ${eagerName(ev.myEagerness)}`] : ev.myResponse === "DECLINED" ? ["declined", "You declined"] : ["open", "Open"];
   if (ev.status === "COMPLETED") return ["st-completed", "Completed"];
   if (ev.status === "ONGOING" && ev.myStatus === "SELECTED") return ["selected", "Happening now"];
+  if (ev.myStatus === "SELECTED" && ev.confirmBy && !ev.confirmed) return ["confirm", "Confirm your seat!"];
+  if (ev.myStatus === "SELECTED" && ev.confirmed) return ["selected", "Seat confirmed"];
   const m = { SELECTED: "Selected", WAITLISTED: "Waitlisted", NOT_SELECTED: "Not selected", WITHDRAWN: "You declined" };
   return [(ev.myStatus || "info").toLowerCase(), m[ev.myStatus] || STATUS_TEXT[ev.status] || ev.status];
 }
@@ -1157,6 +1275,10 @@ function StudentEvents({ spocFor = [], onSetAvailability, openId = null, onOpen,
       return { ok: true, v };
     } catch (err) { load(); return { ok: false, msg: err.message }; }
   }
+  async function confirmSeat(id) {
+    try { const v = await api(`/api/student/events/${id}/confirm`, { method: "POST" }); setEvents(list => list.map(e => e.id === id ? { ...e, ...v, confirmed: true } : e)); return { ok: true }; }
+    catch (err) { load(); return { ok: false, msg: err.message }; }
+  }
   const all = events || [];
   const going = all.filter(e => e.status !== "COMPLETED" && ((e.status === "PUBLISHED" && e.myResponse === "ACCEPTED") || ["SELECTED", "WAITLISTED"].includes(e.myStatus)));
   const open = all.filter(e => e.status === "PUBLISHED" && e.myResponse !== "ACCEPTED" && !isFar(e));
@@ -1167,7 +1289,7 @@ function StudentEvents({ spocFor = [], onSetAvailability, openId = null, onOpen,
   const section = (title, list, hint) => list.length > 0 && <section className="tktSection">
     <h3 className="tktHead">{title} <span className="countPill">{list.length}</span>{hint && <small className="muted">{hint}</small>}</h3>
     <div className="tktList">{list.map(card)}</div></section>;
-  if (current) return <EventSheet key={current.id} ev={current} spoc={spocFor.includes(current.title) && current.myStatus === "SELECTED"} onClose={onBack} respond={respond} onSetAvailability={onSetAvailability}/>;
+  if (current) return <EventSheet key={current.id} ev={current} spoc={spocFor.includes(current.title) && current.myStatus === "SELECTED"} onClose={onBack} respond={respond} confirmSeat={confirmSeat} onSetAvailability={onSetAvailability}/>;
   return <section className="evPage">
     <header className="evHero hasArt">
       <HeroArt kind="ticket"/>
@@ -1236,15 +1358,45 @@ function WhoIsGoing({ ev }) {
   </div>;
 }
 
-function EventSheet({ ev, spoc, onClose, respond, onSetAvailability }) {
+/* "I'm coming" / "Can't come": a seat that is not confirmed in time goes to the next student automatically. */
+function SeatConfirm({ ev, confirmSeat, giveUp }) {
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
+  if (ev.confirmed || !ev.confirmBy) return <div className="seatCard ok"><span className="seatIcon">&#10003;</span><div><b>Your seat is confirmed</b><p>We will remind you the day before. If your plans change, tap Can't come so the next student can go.</p></div>
+    <button type="button" className="declineBtn" disabled={busy} onClick={async () => { if (await askConfirm("The next student on the waitlist gets your seat straight away.", { title: "Can't come?", confirmText: "Give my seat", danger: true })) { setBusy(true); await giveUp(); setBusy(false); } }}>Can't come</button></div>;
+  return <div className="seatCard ask"><span className="seatIcon pulse">&#9203;</span>
+    <div><b>You got a seat! Confirm by {dueText(ev.confirmBy)}</b><p>{timeLeft(ev.confirmBy)}. If you don't confirm, the seat goes to the next student automatically.</p>{err && <p className="joinMsg bad">{err}</p>}</div>
+    <div className="seatBtns"><button type="button" className="joinBtn" disabled={busy} onClick={async () => { setBusy(true); const r = await confirmSeat(ev.id); setBusy(false); if (r.ok) showTick("Seat confirmed!"); else setErr(r.msg); }}>I'm coming</button>
+      <button type="button" className="declineBtn" disabled={busy} onClick={async () => { if (await askConfirm("The next student on the waitlist gets your seat.", { title: "Can't come?", confirmText: "Give my seat", danger: true })) { setBusy(true); await giveUp(); setBusy(false); } }}>Can't come</button></div></div>;
+}
+
+/* Instead of a WhatsApp group: put the event in your calendar, or send it to a friend or parent. */
+function EventShare({ ev }) {
+  const stamp = iso => new Date(iso).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  function calendar() {
+    const esc = t => String(t || "").replace(/[,;\\]/g, m => "\\" + m).replace(/\r?\n/g, "\\n");
+    const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Maatram//Planner//EN", "BEGIN:VEVENT", `UID:maatram-${ev.id}@maatram`, `DTSTAMP:${stamp(new Date().toISOString())}`,
+      `DTSTART:${stamp(ev.startAt)}`, `DTEND:${stamp(ev.endAt)}`, `SUMMARY:${esc("Maatram: " + ev.title)}`, `LOCATION:${esc(ev.venue)}`, `DESCRIPTION:${esc(ev.description)}`,
+      "BEGIN:VALARM", "TRIGGER:-PT12H", "ACTION:DISPLAY", "DESCRIPTION:Maatram event tomorrow", "END:VALARM", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar" })); a.download = `maatram-${ev.id}.ics`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    showTick("Added to your calendar");
+  }
+  const text = `I'm volunteering with Maatram: ${ev.title}, ${longDay(ev.startAt)} ${clock(ev.startAt)} at ${ev.venue}.`;
+  return <div className="shareRow"><button type="button" className="evBtn" onClick={calendar}>&#128197; Add to calendar</button>
+    <a className="evBtn" href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noopener noreferrer">Share on WhatsApp</a></div>;
+}
+
+function EventSheet({ ev, spoc, onClose, respond, confirmSeat, onSetAvailability }) {
   const [pick, setPick] = useState(ev.myResponse === "ACCEPTED" ? ev.myEagerness : null);
   const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);
   const ref = useRef(null);
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
-    const onKey = e => { if (e.key === "Escape") onClose(); };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const onKey = e => { if (e.key === "Escape" || (e.key === "Backspace" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || ""))) onClose(); };
+    let sx = null, sy = null;
+    const ts = e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; };
+    const te = e => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx, dy = Math.abs(e.changedTouches[0].clientY - sy); if (sx < 60 && dx > 90 && dy < 60) onClose(); sx = null; };
+    window.addEventListener("keydown", onKey); window.addEventListener("touchstart", ts, { passive: true }); window.addEventListener("touchend", te, { passive: true });
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("touchstart", ts); window.removeEventListener("touchend", te); };
   }, []);
   const open = ev.status === "PUBLISHED";
   const accepted = ev.myResponse === "ACCEPTED", declined = ev.myResponse === "DECLINED";
@@ -1271,7 +1423,9 @@ function EventSheet({ ev, spoc, onClose, respond, onSetAvailability }) {
     : locked ? (declined ? "You declined this event. Your answer is final." : "You have used both changes. You can still decline.")
     : `You can change your answer ${left} more time${left === 1 ? "" : "s"}. After that you can only decline.`;
   return <section className="eventPage">
-    <button type="button" className="backLink" onClick={onClose}>&larr; All events</button>
+    <div className="evTopBar"><button type="button" className="backLink" onClick={onClose}>&larr; All events</button>
+      <span className="evTopTitle">{ev.title}</span>
+      <button type="button" className="evClose" onClick={onClose} aria-label="Close event" title="Close (Esc)">&#10005;</button></div>
     <div className="sheet pageSheet" aria-labelledby="sheetTitle" tabIndex={-1} ref={ref}>
       <header className="sheetHead">
         <div className="sheetDate"><b>{dayOf(ev.startAt)}</b><span>{monOf(ev.startAt)}</span></div>
@@ -1282,6 +1436,7 @@ function EventSheet({ ev, spoc, onClose, respond, onSetAvailability }) {
         </div>
       </header>
       <div className="sheetBody">
+        {ev.myStatus === "SELECTED" && ev.status !== "COMPLETED" && <SeatConfirm ev={ev} confirmSeat={confirmSeat} giveUp={() => respond(ev.id, "DECLINED")}/>}
         <div className="factGrid">
           <div className="fact"><span>Venue</span><b>{ev.venue}</b>{safeUrl(ev.locationLink) && <a href={ev.locationLink} target="_blank" rel="noopener noreferrer">Open in maps &rarr;</a>}</div>
           {ev.distanceKm != null && <div className={`fact ${isFar(ev) ? "farFact" : ""}`}><span>Distance</span><b>About {kmText(ev.distanceKm)}</b><small>from {ev.distanceFrom === "where you are now" ? "where you are now" : `your ${ev.distanceFrom || "home"}`} · your range {ev.travelKm} km</small></div>}
@@ -1295,7 +1450,7 @@ function EventSheet({ ev, spoc, onClose, respond, onSetAvailability }) {
         <h3 className="sheetH">Who is going <span className="countPill">{ev.joined || 0}</span></h3>
         <WhoIsGoing ev={ev}/>
         {spoc && <p className="spocLine">&#9733; You are the SPOC for your college at this event.</p>}
-        {ev.myStatus === "SELECTED" && !open && <SelectedDetails id={ev.id}/>}
+        {ev.myStatus === "SELECTED" && !open && <><SelectedDetails id={ev.id}/><EventShare ev={ev}/></>}
         {ev.myStatus === "SELECTED" && ev.status === "ONGOING" && <QrCheckIn id={ev.id}/>}
         {open && !(isFar(ev) && !accepted) && <FitNote ev={ev}/>}
         {open && isFar(ev) && !accepted && <div className="farBox">
@@ -1415,8 +1570,11 @@ function AttendancePanel({ ev, onChanged, onClose, say }) {
           <input placeholder="student email" value={walkIn.email} onChange={e => setWalkIn({ ...walkIn, email: e.target.value })}/>
           <input placeholder="reason (required)" value={walkIn.reason} onChange={e => setWalkIn({ ...walkIn, reason: e.target.value })}/>
           <button type="button" className="evBtn dark" disabled={busy} onClick={async () => { if (!walkIn.email.trim() || !walkIn.reason.trim()) { say("Enter the email and a reason."); return; } if (await call("attendance/manual", { email: walkIn.email.trim(), status: "PRESENT", reason: walkIn.reason.trim() })) { say("Walk-in marked present."); setWalkIn({ email: "", reason: "" }); } }}>Mark present</button></div>
-        <div><button type="button" className="evBtn gold" disabled={busy} onClick={complete}>Complete event</button></div>
+        <div><button type="button" className="evBtn gold" disabled={busy} onClick={complete}>Complete event</button> <small className="muted">or leave it: it completes by itself 3 hours after the end.</small></div>
       </>}
+      {ev.status === "COMPLETED" && <div className="reportReady"><b>&#127881; The report is ready</b><p>Who came (entry and exit), who was absent and the college-wise count.</p>
+        <div className="shareRow"><ExcelButton className="evBtn gold" path={`/api/office/events/${ev.id}/report.xlsx`} name={`maatram-${ev.id}-report.xlsx`} label="Download report"/>
+          <ExcelButton className="evBtn" path={`/api/office/events/${ev.id}/roster.xlsx`} name={`maatram-${ev.id}-seats.xlsx`} label="Seat list"/></div></div>}
     </>}
   </div>;
 }
@@ -1424,7 +1582,18 @@ function AttendancePanel({ ev, onChanged, onClose, say }) {
 const toLocalInput = iso => { const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 const SEATS_LOCKED = ["APPLICATIONS_CLOSED", "ALLOCATED"];
 
-function OfficeEvents() {
+const EVENT_TEMPLATES_FALLBACK = [
+  { key: "pv", title: "Physical verification", description: "Visit the homes of scholarship applicants with a Maatram mentor and check their details. Bring your college ID and a phone with a camera.", durationHours: 5, capacity: 12, buffer: 4 },
+  { key: "tele", title: "Tele verification", description: "Call applicants from the Maatram office and confirm their details using the given script. Bring your phone charger.", durationHours: 4, capacity: 15, buffer: 5 },
+  { key: "palm", title: "Palm seed plantation", description: "Plant palm seeds along the lake bund with the local team. Wear comfortable clothes and bring a water bottle and a cap.", durationHours: 4, capacity: 30, buffer: 9 },
+  { key: "school", title: "School visit", description: "Visit a government school and guide class 12 students about higher studies and scholarships. Bring your college ID.", durationHours: 3, capacity: 10, buffer: 3 },
+  { key: "awareness", title: "Awareness camp", description: "Run an awareness camp with posters and short talks in the village. Training is given at the start.", durationHours: 4, capacity: 20, buffer: 6 },
+];
+
+function OfficeEvents({ me }) {
+  const zoneLead = me && me.role === "ZONE_INCHARGE";
+  const [templates, setTemplates] = useState(EVENT_TEMPLATES_FALLBACK);
+  useEffect(() => { api("/api/office/event-templates").then(t => { if (Array.isArray(t) && t.length) setTemplates(t); }).catch(() => {}); }, []);
   const [events,setEvents]=useState([]); const [form,setForm]=useState(emptyEvent); const [editingId,setEditingId]=useState(null);
   const [notice,setNotice]=useState(""); const [zoneList,setZoneList]=useState([]); const [pickedZones,setPickedZones]=useState([]);
   const [busy,setBusy]=useState(false); const [apps,setApps]=useState(null); const [instr,setInstr]=useState(null); const [announce,setAnnounce]=useState(null); const [att,setAtt]=useState(null);
@@ -1436,7 +1605,12 @@ function OfficeEvents() {
   const set=(k)=>(e)=>setForm({...form,[k]:e.target.value});
   const closePanels=()=>{ setApps(null); setInstr(null); setAnnounce(null); setAtt(null); };
 
-  function openNew() { setEditingId(null); setForm(emptyEvent); setPickedZones([]); setShowForm(true); }
+  function openNew() { setEditingId(null); setForm(emptyEvent); setPickedZones(zoneLead && me.zone ? [me.zone] : []); setShowForm(true); }
+  function applyTemplate(t) {
+    setForm(f => { const out = { ...f, title: t.title, description: t.description, capacity: t.capacity, buffer: t.buffer };
+      if (f.startAt) out.endAt = localInput(new Date(new Date(f.startAt).getTime() + (t.durationHours || 3) * 3600e3)); return out; });
+    showTick(`${t.title} filled in`);
+  }
   function startEdit(ev) {
     setEditingId(ev.id);
     setForm({ title:ev.title, description:ev.description||"", venue:ev.venue, locationLink:ev.locationLink||"", startAt:toLocalInput(ev.startAt), endAt:toLocalInput(ev.endAt),
@@ -1552,6 +1726,9 @@ function OfficeEvents() {
 
     {showForm && <form className="evForm" onSubmit={save}>
       <div className="formTop"><h3>{editingId?"Edit event":"Create an event"}</h3><button type="button" className="panelClose" onClick={closeForm}>Close &#10005;</button></div>
+      {!editingId && <div className="tplRow"><span>Start from a template</span><div>{templates.map((t, i) => <button type="button" key={t.key} className={`tplChip ${form.title === t.title ? "on" : ""}`} style={{ animationDelay: `${i * 50}ms` }} onClick={() => applyTemplate(t)}>
+        <b>{t.title}</b><small>{t.capacity} seats · {t.durationHours} h</small></button>)}</div>
+        <p className="muted">Then pick the best day below (it shows how many students are free), and the venue. Everything else is filled in for you.</p></div>}
       <div className="evFormGrid">
         <div className="field full"><label>Title</label><input value={form.title} onChange={set("title")} placeholder="e.g. Palm seed plantation drive" required/></div>
         <div className="field full"><label>Description</label><textarea value={form.description} onChange={set("description")} placeholder="What will volunteers do?"/></div>
@@ -1563,13 +1740,14 @@ function OfficeEvents() {
             {PLACES.map(([n])=><option key={n} value={n}>{n}</option>)}
           </select>
           {form.venueLat==="" && <small className="muted">Without it, students cannot see how far the event is.</small>}</div>
+        {zoneLead ? <div className="field full"><label>Zone</label><div className="zonePick"><span className="zoneChip on">{me.zone}</span></div></div> :
         <div className="field full"><label>Zones</label>
           <div className="zonePick" role="group" aria-label="Zones">
             <button type="button" className={`zoneChip ${zoneList.length>0&&pickedZones.length===zoneList.length?"on":""}`} onClick={()=>setPickedZones(pickedZones.length===zoneList.length?[]:[...zoneList])}>All zones</button>
             {zoneList.map(z=><button type="button" key={z} className={`zoneChip ${pickedZones.includes(z)?"on":""}`} aria-pressed={pickedZones.includes(z)}
               onClick={()=>setPickedZones(pickedZones.includes(z)?pickedZones.filter(x=>x!==z):[...pickedZones,z])}>{z}</button>)}
             {zoneList.length===0 && <small className="muted">No zones yet. Add colleges with zones first.</small>}
-          </div></div>
+          </div></div>}
         <div className="field full"><PlannerPanel zones={pickedZones} startAt={form.startAt} endAt={form.endAt} capacity={form.capacity} lat={form.venueLat} lng={form.venueLng}
           onPick={(startAt, endAt) => setForm(f => { const dl = new Date(new Date(startAt).getTime() - 2 * 864e5); const keep = seatsLocked || (f.applyDeadline && f.applyDeadline < startAt);
             return { ...f, startAt, endAt, applyDeadline: keep ? f.applyDeadline : localInput(dl > new Date() ? dl : new Date(Date.now() + 3600e3)) }; })}/></div>
@@ -1578,7 +1756,7 @@ function OfficeEvents() {
         <div className="field"><label>Apply deadline</label><input type="datetime-local" value={form.applyDeadline} onChange={set("applyDeadline")} disabled={seatsLocked} required/></div>
         <div className="field"><label>Capacity</label><input type="number" min="1" value={form.capacity} onChange={set("capacity")} disabled={seatsLocked} required/></div>
         <div className="field"><label>Waitlist buffer</label><input type="number" min="0" value={form.buffer} onChange={set("buffer")} disabled={seatsLocked}/></div>
-        <div className="field"><label>WhatsApp link</label><input type="url" value={form.whatsappLink} onChange={set("whatsappLink")} placeholder="https://chat.whatsapp.com/..."/></div>
+        <div className="field"><label>Group link <small>(optional, the event page already works as the group)</small></label><input type="url" value={form.whatsappLink} onChange={set("whatsappLink")} placeholder="https://chat.whatsapp.com/..."/></div>
       </div>
       {seatsLocked && <p className="muted">Seats and the apply deadline are fixed once applications have closed.</p>}
       <div className="evFormActions"><button type="button" className="btn" onClick={closeForm}>Cancel</button><button className="primaryButton">{editingId?"Save changes":"Create draft"}</button></div>
@@ -1613,6 +1791,8 @@ function OfficeEvents() {
         <button className={`evBtn ${instr?.id===ev.id?"on":""}`} onClick={()=>showInstr(ev.id,true)}>Instructions</button>
         {["ALLOCATED","ONGOING","COMPLETED"].includes(ev.status) && <button className={`evBtn ${att===ev.id?"on":""}`} onClick={()=>{ const open=att===ev.id; closePanels(); if(!open) setAtt(ev.id); }}>Attendance</button>}
         {ev.status!=="DRAFT" && <button className={`evBtn ${announce?.id===ev.id?"on":""}`} onClick={()=>toggleAnnounce(ev.id)}>Announce</button>}
+        {["ALLOCATED","ONGOING","COMPLETED"].includes(ev.status) && <ExcelButton className="evBtn" path={`/api/office/events/${ev.id}/roster.xlsx`} name={`maatram-${ev.id}-seats.xlsx`} label="Seat list"/>}
+        {ev.status==="COMPLETED" && <ExcelButton className="evBtn gold" path={`/api/office/events/${ev.id}/report.xlsx`} name={`maatram-${ev.id}-report.xlsx`} label="Event report"/>}
       </div>
       <div className="evBtns minor">
         {!["ONGOING","COMPLETED"].includes(ev.status) && <button className="evBtn ghost" onClick={()=>startEdit(ev)}>Edit</button>}
@@ -2277,7 +2457,7 @@ function OfficeDashboard({ me }) {
   const NAVS = {
     MODERATOR: [["profile", "profile", "Profile"], ["students", "students", "Students"], ["staff", "staff", "Officials"], ["events", "events", "Events"], ["reports", "reports", "Reports"], ["settings", "settings", "Settings"]],
     ANCHOR: [["profile", "profile", "Home"], ["verification", "verify", "Verification"], ["students", "students", "Students"], ["settings", "settings", "Settings"]],
-    ZONE_INCHARGE: [["profile", "profile", "Home"], ["attendance", "events", "Attendance"], ["verification", "verify", "Verification"], ["students", "students", "Students"], ["settings", "settings", "Settings"]],
+    ZONE_INCHARGE: [["profile", "profile", "Home"], ["events", "events", "Events"], ["attendance", "verify", "Attendance"], ["verification", "verify", "Verification"], ["students", "students", "Students"], ["settings", "settings", "Settings"]],
   };
   const items = NAVS[me.role] || [["profile", "profile", "Profile"], ["settings", "settings", "Settings"]];
   const [tab, , goTab] = useHashTab("profile", ["profile", "students", "staff", "events", "reports", "settings", "verification", "attendance"]);
@@ -2291,7 +2471,7 @@ function OfficeDashboard({ me }) {
       {tab === "attendance" && <ZoneAttendance me={me}/>}
       {tab === "staff" && me.role === "MODERATOR" && <StaffAdmin/>}
       {tab === "reports" && me.role === "MODERATOR" && <Reports/>}
-      {tab === "events" && me.role === "MODERATOR" && <OfficeEvents/>}
+      {tab === "events" && (me.role === "MODERATOR" || me.role === "ZONE_INCHARGE") && <OfficeEvents me={me}/>}
       {tab === "settings" && <section className="panel"><p className="eyebrow">Settings</p><h2>Account</h2>
         <div className="kv"><div><span>Email</span><strong>{me.email}</strong></div><div><span>Role</span><strong>{ROLE_LABEL[me.role] || me.role}</strong></div></div>
         {me.role === "MODERATOR" && <><h3 className="subhead">Edit profile</h3><EditOfficialProfile/></>}

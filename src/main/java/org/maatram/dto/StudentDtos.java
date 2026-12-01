@@ -14,7 +14,8 @@ public class StudentDtos {
                                  java.util.Map<String, Object> details,
                                  Integer batchStart,
                                  Integer batchEnd,
-                                 String phone) {}
+                                 String phone,
+                                 Boolean lateral) {}
     public record ContributionRequest(@NotBlank @Size(max=200) String title,
                                       @Size(max=2000) String description,
                                       @NotNull LocalDate date,

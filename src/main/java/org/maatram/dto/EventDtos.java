@@ -7,7 +7,7 @@ import java.time.Instant;
 public class EventDtos {
     public record EventRequest(
             @NotBlank @Size(max = 200) String title, @Size(max = 4000) String description, @NotBlank @Size(max = 250) String venue, @Size(max = 250) String zone,
-            @NotNull Instant startAt, @NotNull Instant endAt, @NotNull Instant applyDeadline,
+            @NotNull Instant startAt, Instant endAt, Instant applyDeadline,
             @NotNull @Min(1) @Max(5000) Integer capacity, @Min(0) @Max(5000) Integer buffer, @Size(max = 250) String whatsappLink, @Size(max = 1000) String locationLink,
             Double venueLat, Double venueLng) {}
 
@@ -26,5 +26,6 @@ public class EventDtos {
                                    Instant startAt, Instant endAt, Instant applyDeadline, String status,
                                    String myResponse, String myStatus, String myEagerness, int editsLeft,
                                    String availability, Double distanceKm, Integer travelKm, String distanceFrom,
-                                   Integer capacity, long joined, boolean autoJoined) {}
+                                   Integer capacity, long joined, boolean autoJoined,
+                                   Instant confirmBy, boolean confirmed, boolean lateDrop) {}
 }
