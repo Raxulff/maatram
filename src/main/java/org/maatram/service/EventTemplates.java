@@ -25,9 +25,6 @@ public final class EventTemplates {
             t("palm_seed_plantation", "Palm seed plantation",
                     "Plant palm seeds along lake bunds and village roads with the local panchayat. "
                             + "Wear old clothes and slippers you can get muddy, bring a cap, water bottle and a small digging tool if you have one.", 4, 30),
-            t("school_visit", "School visit",
-                    "Spend the morning at a government school talking to students about higher studies and scholarships. "
-                            + "Bring your college ID, a few printouts of the Maatram scholarship poster and be ready to share your own story.", 4, 8),
             t("awareness_camp", "Awareness camp",
                     "Run a stall in a village or town to tell families about Maatram scholarships and help them fill the form. "
                             + "Bring your college ID, pens, a charged phone and water; the banner and forms are given at the venue.", 5, 12),

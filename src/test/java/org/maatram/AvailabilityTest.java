@@ -221,7 +221,7 @@ class AvailabilityTest {
         // a far-away event, one seat and no buffer: both are joined automatically when it is published
         User mod = user(Role.MODERATOR, null);
         Instant start = day.atTime(9, 0).atZone(AvailabilityService.IST).toInstant();
-        String body = "{\"title\":\"Auto drive\",\"venue\":\"Far away\",\"startAt\":\"" + start + "\",\"endAt\":\"" + start.plus(Duration.ofHours(3))
+        String body = "{\"title\":\"Auto drive\",\"locationLink\":\"https://maps.app.goo.gl/venue\",\"venue\":\"Far away\",\"startAt\":\"" + start + "\",\"endAt\":\"" + start.plus(Duration.ofHours(3))
                 + "\",\"applyDeadline\":\"" + Instant.now().plus(Duration.ofDays(2)) + "\",\"capacity\":1,\"buffer\":0,\"venueLat\":8.18,\"venueLng\":77.41}";
         String res = mvc.perform(as(post("/api/office/events").contentType(MediaType.APPLICATION_JSON).content(body), mod)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         long id = Long.parseLong(res.replaceAll(".*\"id\":(\\d+).*", "$1"));

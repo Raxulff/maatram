@@ -106,7 +106,7 @@ class InstructionVisibilityTest {
     void nonHttpsWhatsappLinkIsRejected() throws Exception {
         User mod = user(Role.MODERATOR, false, 0);
         Instant s = Instant.now().plus(10, ChronoUnit.DAYS);
-        String body = "{\"title\":\"x\",\"venue\":\"v\",\"startAt\":\"" + s + "\",\"endAt\":\"" + s.plusSeconds(3600)
+        String body = "{\"title\":\"x\",\"locationLink\":\"https://maps.app.goo.gl/venue\",\"venue\":\"v\",\"startAt\":\"" + s + "\",\"endAt\":\"" + s.plusSeconds(3600)
                 + "\",\"applyDeadline\":\"" + s.minusSeconds(3600) + "\",\"capacity\":1,\"whatsappLink\":\"javascript:alert(1)\"}";
         mvc.perform(as(post("/api/office/events").contentType(MediaType.APPLICATION_JSON).content(body), mod)).andExpect(status().isBadRequest());
     }

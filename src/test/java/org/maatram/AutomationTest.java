@@ -241,7 +241,7 @@ class AutomationTest {
     // ---------------- zone in-charge runs events ----------------
 
     private String body(String title, String zone, Instant start, String extra) {
-        return "{\"title\":\"" + title + "\",\"venue\":\"Lake bund\"" + (zone == null ? "" : ",\"zone\":\"" + zone + "\"")
+        return "{\"title\":\"" + title + "\",\"locationLink\":\"https://maps.app.goo.gl/venue\",\"venue\":\"Lake bund\"" + (zone == null ? "" : ",\"zone\":\"" + zone + "\"")
                 + ",\"startAt\":\"" + start + "\",\"capacity\":10" + extra + "}";
     }
     private long id(String json) { return Long.parseLong(json.replaceAll("(?s).*?\"id\":(\\d+).*", "$1")); }
@@ -306,8 +306,8 @@ class AutomationTest {
     void eventTemplatesForOfficials() throws Exception {
         User zic = official(Role.ZONE_INCHARGE, "Zone 7");
         mvc.perform(as(get("/api/office/event-templates"), zic)).andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(6)))
-                .andExpect(jsonPath("$[*].key", contains("physical_verification", "tele_verification", "palm_seed_plantation", "school_visit", "awareness_camp", "other")))
+                .andExpect(jsonPath("$", hasSize(5)))
+                .andExpect(jsonPath("$[*].key", contains("physical_verification", "tele_verification", "palm_seed_plantation", "awareness_camp", "other")))
                 .andExpect(jsonPath("$[0].durationHours").isNumber()).andExpect(jsonPath("$[0].capacity").isNumber())
                 .andExpect(jsonPath("$[0].buffer").isNumber()).andExpect(jsonPath("$[0].description", containsString("Bring")));
         mvc.perform(as(get("/api/office/event-templates"), student("T", "C"))).andExpect(status().isForbidden());

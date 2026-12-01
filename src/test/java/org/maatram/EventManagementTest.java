@@ -35,7 +35,7 @@ class EventManagementTest {
     }
     private User user(Role r) { User u = new User(UUID.randomUUID() + "@t.local"); u.setRole(r); return users.save(u); }
     private String body(String title, String link) {
-        return "{\"title\":\"" + title + "\",\"description\":\"d\",\"venue\":\"Adyar\",\"zone\":\"Zone 1, Zone 2\","
+        return "{\"title\":\"" + title + "\",\"description\":\"d\",\"locationLink\":\"https://maps.app.goo.gl/venue\",\"venue\":\"Adyar\",\"zone\":\"Zone 1, Zone 2\","
                 + (link == null ? "" : "\"locationLink\":\"" + link + "\",")
                 + "\"startAt\":\"" + Instant.now().plus(10, ChronoUnit.DAYS) + "\",\"endAt\":\"" + Instant.now().plus(11, ChronoUnit.DAYS)
                 + "\",\"applyDeadline\":\"" + Instant.now().plus(5, ChronoUnit.DAYS) + "\",\"capacity\":10,\"buffer\":2}";
@@ -52,9 +52,9 @@ class EventManagementTest {
         StudentProfile p = new StudentProfile();
         p.setUser(student); p.setName("N"); p.setCollege("C"); p.setBranch("B"); p.setDegree("D"); p.setStatus(ProfileStatus.VERIFIED); profiles.save(p);
 
-        // the optional venue location link is checked
+        // the venue's map link is required and checked
         mvc.perform(as(post("/api/office/events").contentType(MediaType.APPLICATION_JSON).content(body("Bad link", "javascript:alert(1)")), mod)).andExpect(status().isBadRequest());
-        mvc.perform(as(post("/api/office/events").contentType(MediaType.APPLICATION_JSON).content(body("No link", null)), mod)).andExpect(status().isOk()).andExpect(jsonPath("$.locationLink").doesNotExist());
+        mvc.perform(as(post("/api/office/events").contentType(MediaType.APPLICATION_JSON).content(body("No link", null).replace("\"locationLink\":\"https://maps.app.goo.gl/venue\",", "")), mod)).andExpect(status().isBadRequest());
         Long id = create(mod, "Palm drive");
 
         // only the moderator manages events

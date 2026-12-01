@@ -45,7 +45,7 @@ class EventFlowTest {
     }
     private String body(Instant deadline) {
         Instant start = Instant.now().plus(10, ChronoUnit.DAYS);
-        return "{\"title\":\"Cleanup\",\"venue\":\"Beach\",\"startAt\":\"" + start + "\",\"endAt\":\"" + start.plus(3, ChronoUnit.HOURS)
+        return "{\"title\":\"Cleanup\",\"locationLink\":\"https://maps.app.goo.gl/venue\",\"venue\":\"Beach\",\"startAt\":\"" + start + "\",\"endAt\":\"" + start.plus(3, ChronoUnit.HOURS)
                 + "\",\"applyDeadline\":\"" + deadline + "\",\"capacity\":5,\"buffer\":2,\"whatsappLink\":\"https://chat.whatsapp.com/secret\"}";
     }
 
@@ -130,7 +130,7 @@ class EventFlowTest {
     void invalidDatesRejected() throws Exception {
         User mod = user(Role.MODERATOR, null);
         Instant start = Instant.now().plus(1, ChronoUnit.DAYS);
-        String bad = "{\"title\":\"x\",\"venue\":\"v\",\"startAt\":\"" + start + "\",\"endAt\":\"" + start.minusSeconds(60)
+        String bad = "{\"title\":\"x\",\"locationLink\":\"https://maps.app.goo.gl/venue\",\"venue\":\"v\",\"startAt\":\"" + start + "\",\"endAt\":\"" + start.minusSeconds(60)
                 + "\",\"applyDeadline\":\"" + start.minusSeconds(3600) + "\",\"capacity\":1}";
         mvc.perform(as(post("/api/office/events").contentType(MediaType.APPLICATION_JSON).content(bad), mod)).andExpect(status().isBadRequest());
     }
@@ -140,7 +140,7 @@ class EventFlowTest {
         User mod = user(Role.MODERATOR, null);
         User st = user(Role.STUDENT, ProfileStatus.VERIFIED);
         Instant start = Instant.now().plus(10, ChronoUnit.DAYS);
-        String body = "{\"title\":\"Physical verification\",\"venue\":\"12 Gandhi Street, Avadi\",\"locationLink\":\"https://maps.google.com/?q=13.1,80.1\",\"startAt\":\"" + start
+        String body = "{\"title\":\"Physical verification\",\"locationLink\":\"https://maps.app.goo.gl/venue\",\"venue\":\"12 Gandhi Street, Avadi\",\"locationLink\":\"https://maps.google.com/?q=13.1,80.1\",\"startAt\":\"" + start
                 + "\",\"capacity\":5,\"privateVisit\":true}";
         String res = mvc.perform(as(post("/api/office/events").contentType(MediaType.APPLICATION_JSON).content(body), mod))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.capacity").value(1)).andExpect(jsonPath("$.privateVisit").value(true))

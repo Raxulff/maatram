@@ -615,17 +615,17 @@ function OfficeHome({ me, goTo }) {
         <div className="grow"><b>{isAnchor ? `student${todo === 1 ? "" : "s"} waiting for you` : `volunteering claim${todo === 1 ? "" : "s"} to check`}</b><p>{isAnchor ? "One at a time: open, tick, verify. The next one opens by itself." : "Outside-Maatram work your students claimed."}</p></div>
         <button type="button" className="joinBtn" onClick={() => goTo("verification")}>Start &rarr;</button></>
       : <><div className="todoNum ok">&#10003;</div><div className="grow"><b>Nothing to do right now</b><p>{isAnchor ? "No student is waiting. You get a notification when someone signs up." : "No claims are waiting."}</p></div>
-        {!isAnchor && <button type="button" className="joinBtn" onClick={() => goTo("events")}>+ New event</button>}</>}
+        {!isAnchor && <button type="button" className="joinBtn" onClick={() => goTo("events")}>+ New volunteering</button>}</>}
     </section>
     <div className="kpiRow three">
       <Kpi label="Verified students" value={h.verified} hint={`of ${h.students} students`}/>
       <Kpi label="Ready for events" value={h.availabilitySet} hint={`${pct(h.availabilitySet, h.verified)}% shared free days`}/>
-      <Kpi label="Coming events" value={evs.length}/>
+      <Kpi label="Coming volunteering" value={evs.length}/>
     </div>
     <RoleFlow role={me.role}/>
     <div className="homeGrid">
       <section className="panel">
-        <h3 className="secTitle">Coming events</h3>
+        <h3 className="secTitle">Coming volunteering</h3>
         {evs.length === 0 ? <p className="muted">No events coming up for your {isAnchor ? "college" : "zone"}.</p> :
           <ul className="homeEvents">{evs.slice(0, 5).map((e, i) => <li key={e.id} style={{ animationDelay: `${i * 80}ms` }}>
             <div className="evDate sm"><b>{dayOf(e.startAt)}</b><span>{monOf(e.startAt)}</span></div>
@@ -1226,7 +1226,7 @@ function PlannerPanel({ zones, startAt, endAt, capacity, lat, lng, onPick }) {
   const seg = (n, cls) => check && check.total ? <i className={cls} style={{ width: `${(n / check.total) * 100}%` }}/> : null;
   return <div className="planner">
     <div className="plHead"><p className="plKicker">Availability planner</p><h4>Find the best day</h4>
-      <span>{!heat ? "Loading students' free days..." : heat.error ? "Could not load availability." : `${heat.withAvailability} of ${heat.total} verified students in ${zones.length ? z : "all zones"} have ticked their free days.${geo ? " Counting only students who can reach this venue." : " Set the venue area to count only students who can reach it."} Tap a day to use it.`}</span></div>
+      <span>{!heat ? "Loading students' free days..." : heat.error ? "Could not load availability." : `${heat.withAvailability} of ${heat.total} verified students in ${zones.length ? z : "all zones"} have ticked their free days.${geo ? " Counting only students who can reach this venue." : " Paste the venue map link to count only students who can reach it."} Tap a day to use it.`}</span></div>
     {check && <div className="plCheck">
       <div className="plCheckTop"><b>On the day you chose</b>
         {seats > 0 && <span className={`plVerdict ${check.free >= seats ? "ok" : check.free >= seats / 2 ? "warn" : "bad"}`}>{check.free >= seats ? `Enough free students for ${seats} seats` : `Only ${check.free} free for ${seats} seats`}</span>}</div>
@@ -1294,13 +1294,13 @@ function StudentEvents({ spocFor = [], onSetAvailability, openId = null, onOpen,
   return <section className="evPage">
     <header className="evHero hasArt">
       <HeroArt kind="ticket"/>
-      <div><p className="evKicker">Opportunities</p><h2>Events for you</h2>
+      <div><p className="evKicker">Opportunities</p><h2>Volunteering for you</h2>
         <p>Open an event to see the details, who is going and your place in the queue.</p></div>
       <div className="evCount"><strong><CountUp value={open.length}/></strong><span>open near you</span></div>
     </header>
     <Notice text={notice} onClose={() => setNotice("")}/>
     {onSetAvailability && <AvailabilityNudge onSet={onSetAvailability}/>}
-    {events === null ? <Skeleton/> : all.length === 0 ? <div className="evEmpty"><div className="evEmptyArt" aria-hidden="true">&#127775;</div><strong>No events right now</strong><p>When the office publishes an event it shows up here, and you get a notification.</p></div> : <>
+    {events === null ? <Skeleton/> : all.length === 0 ? <div className="evEmpty"><div className="evEmptyArt" aria-hidden="true">&#127775;</div><strong>No volunteering right now</strong><p>When the office publishes an event it shows up here, and you get a notification.</p></div> : <>
       {section("You are going", going)}
       {section("Open near you", open, open.length ? "" : undefined)}
       {open.length === 0 && going.length === 0 && <div className="evEmpty small"><strong>Nothing open near you right now</strong><p>{far.length ? "The open events are beyond your travel range." : "New events appear here as soon as they are published."}</p></div>}
@@ -1425,7 +1425,7 @@ function EventSheet({ ev, spoc, onClose, respond, confirmSeat, onSetAvailability
     : locked ? (declined ? "You declined this event. Your answer is final." : "You have used both changes. You can still decline.")
     : `You can change your answer ${left} more time${left === 1 ? "" : "s"}. After that you can only decline.`;
   return <section className="eventPage">
-    <div className="evTopBar"><button type="button" className="backLink" onClick={onClose}>&larr; All events</button>
+    <div className="evTopBar"><button type="button" className="backLink" onClick={onClose}>&larr; All volunteering</button>
       <span className="evTopTitle">{ev.title}</span>
       <button type="button" className="evClose" onClick={onClose} aria-label="Close event" title="Close (Esc)">&#10005;</button></div>
     <div className="sheet pageSheet" aria-labelledby="sheetTitle" tabIndex={-1} ref={ref}>
@@ -1589,7 +1589,6 @@ const EVENT_TEMPLATES_FALLBACK = [
   { key: "pv", title: "Physical verification", description: "Visit the homes of scholarship applicants with a Maatram mentor and check their details. Bring your college ID and a phone with a camera.", durationHours: 5, capacity: 12, buffer: 4 },
   { key: "tele", title: "Tele verification", description: "Call applicants from the Maatram office and confirm their details using the given script. Bring your phone charger.", durationHours: 4, capacity: 15, buffer: 5 },
   { key: "palm", title: "Palm seed plantation", description: "Plant palm seeds along the lake bund with the local team. Wear comfortable clothes and bring a water bottle and a cap.", durationHours: 4, capacity: 30, buffer: 9 },
-  { key: "school", title: "School visit", description: "Visit a government school and guide class 12 students about higher studies and scholarships. Bring your college ID.", durationHours: 3, capacity: 10, buffer: 3 },
   { key: "awareness", title: "Awareness camp", description: "Run an awareness camp with posters and short talks in the village. Training is given at the start.", durationHours: 4, capacity: 20, buffer: 6 },
 ];
 
@@ -1628,6 +1627,7 @@ function OfficeEvents({ me }) {
   async function save(e) {
     e.preventDefault(); setNotice("");
     if(pickedZones.length===0) { setNotice("Choose at least one zone for this event."); return; }
+    if(!form.locationLink.trim()) { setNotice("Paste the venue's Google Maps link. It is required so students know where to go."); return; }
     try {
       const body=JSON.stringify({...form,zone:pickedZones.join(", "),locationLink:form.locationLink.trim()||null,
         startAt:new Date(form.startAt).toISOString(),endAt:new Date(form.endAt).toISOString(),
@@ -1723,13 +1723,13 @@ function OfficeEvents({ me }) {
 
   return <section className="evPage">
     <header className="evHero office">
-      <div><p className="evKicker">Control room</p><h2>Events</h2><p>Create an event, open applications, run the fair allocation and track attendance, all from here.</p></div>
-      <button className="evNew" type="button" onClick={() => showForm ? closeForm() : openNew()}>{showForm ? "Close" : "+ New event"}</button>
+      <div><p className="evKicker">Control room</p><h2>Volunteering &amp; events</h2><p>Create a volunteering, open applications, run the fair allocation and track attendance, all from here.</p></div>
+      <button className="evNew" type="button" onClick={() => showForm ? closeForm() : openNew()}>{showForm ? "Close" : "+ New volunteering"}</button>
     </header>
     <Notice text={notice} onClose={()=>setNotice("")}/>
 
     {showForm && <form className="evForm" onSubmit={save}>
-      <div className="formTop"><h3>{editingId?"Edit event":"Create an event"}</h3><button type="button" className="panelClose" onClick={closeForm}>Close &#10005;</button></div>
+      <div className="formTop"><h3>{editingId?"Edit volunteering":"Create a volunteering"}</h3><button type="button" className="panelClose" onClick={closeForm}>Close &#10005;</button></div>
       {!editingId && <div className="tplRow"><span>Start from a template</span><div>{templates.map((t, i) => <button type="button" key={t.key} className={`tplChip ${form.title === t.title ? "on" : ""}`} style={{ animationDelay: `${i * 50}ms` }} onClick={() => applyTemplate(t)}>
         <b>{t.title}</b><small>{t.capacity} seats · {t.durationHours} h</small></button>)}</div>
         <p className="muted">Then pick the best day below (it shows how many students are free), and the venue. Everything else is filled in for you.</p></div>}
@@ -1739,13 +1739,9 @@ function OfficeEvents({ me }) {
         <div className="field full"><label className={`visitToggle ${form.privateVisit ? "on" : ""}`}><input type="checkbox" checked={!!form.privateVisit} onChange={e => setForm(f => ({ ...f, privateVisit: e.target.checked, capacity: e.target.checked ? 1 : (f.capacity === 1 ? 10 : f.capacity), buffer: e.target.checked ? 2 : f.buffer }))}/>
           <span><b>&#127968; Home visit (physical verification)</b><small>One student goes. Students see only the date and zone; the address and map show only to the student who gets the seat.</small></span></label></div>
         <div className="field"><label>{form.privateVisit ? "Family's address (private)" : "Venue"}</label><input value={form.venue} onChange={set("venue")} placeholder={form.privateVisit ? "Door number, street, area" : ""} required/></div>
-        <div className="field"><label>Venue location link <small>(optional)</small></label><input type="url" value={form.locationLink} onChange={e=>{ const v=e.target.value, c=coordsFromLink(v); setForm(f=>({...f,locationLink:v,...(c?{venueLat:c[0],venueLng:c[1],venueArea:""}:{})})); }} placeholder="https://maps.google.com/..."/></div>
-        <div className="field"><label>Venue area on the map <small>(for travel ranges)</small></label>
-          <select value={form.venueArea} onChange={e=>{ const p=placeBy(e.target.value); setForm(f=>({...f,venueArea:e.target.value,venueLat:p?p[1]:"",venueLng:p?p[2]:""})); }}>
-            <option value="">{form.venueLat!=="" ? `\u{1F4CD} ${Number(form.venueLat).toFixed(3)}, ${Number(form.venueLng).toFixed(3)}${coordsFromLink(form.locationLink)?" (from the map link)":""}` : "Choose the nearest area"}</option>
-            {PLACES.map(([n])=><option key={n} value={n}>{n}</option>)}
-          </select>
-          {form.venueLat==="" && <small className="muted">Without it, students cannot see how far the event is.</small>}</div>
+        <div className="field"><label>Venue Google Maps link <small>(required)</small></label><input type="url" required value={form.locationLink} onChange={e=>{ const v=e.target.value, c=coordsFromLink(v); setForm(f=>({...f,locationLink:v,venueLat:c?c[0]:"",venueLng:c?c[1]:""})); }} placeholder="https://maps.google.com/..."/>
+          {form.locationLink.trim() && (form.venueLat!=="" ? <small className="okNote">&#10003; Location found. Students will see how far it is.</small>
+            : <small className="muted">Open the place in Google Maps on a computer and copy the full link from the address bar (it has @12.9,80.2 in it), so students can see the distance.</small>)}</div>
         {zoneLead ? <div className="field full"><label>Zone</label><div className="zonePick"><span className="zoneChip on">{me.zone}</span></div></div> :
         <div className="field full"><label>Zones</label>
           <div className="zonePick" role="group" aria-label="Zones">
@@ -2194,7 +2190,7 @@ function StudentDashboard({me}) {
   if (loadState==="loading") return <section className="panel" style={{margin:24}}><p className="muted">Loading your profile...</p></section>;
   if (loadState==="error") return <section className="panel" style={{margin:24}}><p className="formError">Could not reach the server. Your details are safe.</p><button className="btn primary" onClick={()=>{setLoadState("loading");load();}}>Try again</button></section>;
   if (!profile) return <ProfileForm onCreated={load}/>;
-  const NAV=[["profile","profile","Profile"],["contribution","contribution","Contribution"],["events","events","Events"],["availability","availability","Availability"],["settings","settings","Settings"]]
+  const NAV=[["profile","profile","Profile"],["contribution","contribution","Contribution"],["events","events","Volunteering"],["availability","availability","Availability"],["settings","settings","Settings"]]
     .filter(([k])=>!(k==="contribution" && profile.status==="VERIFIED"));   // once verified, contributions come from events
   return <div className="plannerLayout">
     {!celebrate && profile.status==="VERIFIED" && <AnnouncementPopup onOpenEvent={id => goTab("events", String(id))}/>}
@@ -2484,9 +2480,9 @@ function EditOfficialProfile() {
 
 function OfficeDashboard({ me }) {
   const NAVS = {
-    MODERATOR: [["profile", "profile", "Profile"], ["students", "students", "Students"], ["staff", "staff", "Officials"], ["events", "events", "Events"], ["reports", "reports", "Reports"], ["settings", "settings", "Settings"]],
+    MODERATOR: [["profile", "profile", "Profile"], ["students", "students", "Students"], ["staff", "staff", "Officials"], ["events", "events", "Volunteering"], ["reports", "reports", "Reports"], ["settings", "settings", "Settings"]],
     ANCHOR: [["profile", "profile", "Home"], ["verification", "verify", "Verification"], ["students", "students", "Students"], ["settings", "settings", "Settings"]],
-    ZONE_INCHARGE: [["profile", "profile", "Home"], ["events", "events", "Events"], ["attendance", "verify", "Attendance"], ["verification", "verify", "Verification"], ["students", "students", "Students"], ["settings", "settings", "Settings"]],
+    ZONE_INCHARGE: [["profile", "profile", "Home"], ["events", "events", "Volunteering"], ["attendance", "verify", "Attendance"], ["verification", "verify", "Verification"], ["students", "students", "Students"], ["settings", "settings", "Settings"]],
   };
   const items = NAVS[me.role] || [["profile", "profile", "Profile"], ["settings", "settings", "Settings"]];
   const [tab, , goTab] = useHashTab("profile", ["profile", "students", "staff", "events", "reports", "settings", "verification", "attendance"]);

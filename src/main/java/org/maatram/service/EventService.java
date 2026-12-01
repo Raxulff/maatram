@@ -96,6 +96,7 @@ public class EventService {
             throw err(HttpStatus.BAD_REQUEST, "WhatsApp link must start with https://");
         e.setWhatsappLink(link == null || link.isEmpty() ? null : link);
         String loc = r.locationLink() == null ? null : r.locationLink().trim();
+        if (loc == null || loc.isEmpty()) throw err(HttpStatus.BAD_REQUEST, "The venue's Google Maps link is required");
         if (loc != null && !loc.isEmpty() && (!loc.matches("(?i)^https?://\\S+$") || loc.length() > 1000))
             throw err(HttpStatus.BAD_REQUEST, "The venue location link must start with http:// or https://");
         e.setLocationLink(loc == null || loc.isEmpty() ? null : loc);
