@@ -638,7 +638,8 @@ function OfficeHome({ me, goTo }) {
       <section className="panel">
         <h3 className="secTitle">Files</h3>
         <p className="muted">Everything you used to keep in spreadsheets, ready as Excel.</p>
-        <div className="xlList"><ExcelButton path="/api/office/export/students.xlsx" name={`maatram-students-${String(isAnchor ? me.college : me.zone || "zone").replace(/\W+/g, "-").toLowerCase()}.xlsx`} label={isAnchor ? "My college's students" : "Students of my zone"}/></div>
+        <div className="xlList"><ExcelButton path="/api/office/export/students.xlsx" name={`maatram-students-${String(isAnchor ? me.college : me.zone || "zone").replace(/\W+/g, "-").toLowerCase()}.xlsx`} label={isAnchor ? "My college's students" : "Students of my zone"}/>
+          <ExcelButton path="/api/office/export/volunteering.xlsx" name={`maatram-volunteering-${String(isAnchor ? me.college : me.zone || "zone").replace(/\W+/g, "-").toLowerCase()}.xlsx`} label={isAnchor ? "All volunteering of my college" : "All volunteering of my zone"}/></div>
         <h3 className="secTitle sm">{isAnchor ? "Your zone in-charge" : "Anchors in your zone"}</h3>
         {(h.contacts || []).length === 0 ? <p className="muted">No one assigned yet. Ask the Maatram office.</p> :
           <ul className="contactList">{h.contacts.map(c => <li key={c.email}>
@@ -786,7 +787,22 @@ function ReasonPicker({ presets, onSend, onCancel, busy }) {
   </div>;
 }
 
+/* The phone's Back button closes an open sheet instead of leaving the page. */
+let sheetDepth = 0;
+function useBackToClose(onClose) {
+  const ref = useRef(onClose); ref.current = onClose;
+  useEffect(() => {
+    sheetDepth++;
+    if (!(window.history.state && window.history.state.maatramSheet)) window.history.pushState({ ...(window.history.state || {}), maatramSheet: true }, "");
+    const onPop = () => { if (!(window.history.state && window.history.state.maatramSheet)) ref.current(); };
+    window.addEventListener("popstate", onPop);
+    return () => { window.removeEventListener("popstate", onPop); sheetDepth--;
+      setTimeout(() => { if (sheetDepth === 0 && window.history.state && window.history.state.maatramSheet) window.history.back(); }, 60); };
+  }, []);
+}
+
 function StudentProfileSheet({ id, me, onClose, onChanged, review = false, onDecided }) {
+  useBackToClose(onClose);
   const [d, setD] = useState(null); const [err, setErr] = useState(""); const [edit, setEdit] = useState(false);
   const [form, setForm] = useState({}); const [msg, setMsg] = useState("");
   const canEdit = me.role === "MODERATOR" || me.role === "ZONE_INCHARGE";
@@ -843,6 +859,7 @@ function StudentProfileSheet({ id, me, onClose, onChanged, review = false, onDec
           </div>
         </header>
         <div className="sheetBody">
+          <div className="xlList profXl"><ExcelButton className="btn sm" path={`/api/office/students/${id}/volunteering.xlsx`} name={`maatram-${String(d.name).replace(/\W+/g, "-").toLowerCase()}-volunteering.xlsx`} label="Download volunteering details"/></div>
           {reviewing && <p className="reviewHint">&#128269; Check {d.name.split(" ")[0]}'s details, contributions and photos below. The checklist and your decision are at the bottom.</p>}
           <div className="factGrid">
             <div className="fact"><span>Course</span><b>{[d.degree, d.branch].filter(v => v && v !== "Not provided").join(" · ") || "Not given"}</b></div>
@@ -1095,6 +1112,29 @@ const FIT_NOTE = {
 };
 const TickMark = () => <svg className="tickSvg" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>;
 
+/* Top of the student planner: a student studies, grows, and becomes a leader. We are proud of them. */
+function GrowStory() {
+  return <div className="growStory" aria-hidden="true">
+    <svg className="gsArt" viewBox="0 0 64 58">
+      <line x1="4" y1="55" x2="60" y2="55" className="gsGround"/>
+      <g className="gsArrow"><path d="M54 40 V22" /><path d="M49 27 L54 21 L59 27" /></g>
+      <g className="gsFig">
+        <line x1="29" y1="44" x2="28" y2="55" className="gsLeg"/><line x1="35" y1="44" x2="36" y2="55" className="gsLeg"/>
+        <rect x="25" y="28" width="14" height="18" rx="6" className="gsBody"/>
+        <g className="gsArmsDown"><line x1="26" y1="32" x2="22" y2="41" className="gsArm"/><line x1="38" y1="32" x2="42" y2="41" className="gsArm"/></g>
+        <g className="gsArmsUp"><line x1="26" y1="31" x2="19" y2="20" className="gsArm"/><line x1="38" y1="31" x2="45" y2="20" className="gsArm"/></g>
+        <circle cx="32" cy="21" r="6.5" className="gsHead"/>
+        <path d="M25.6 19.5 Q32 12 38.4 19.5 Q35 16.5 32 17 Q28.6 16.6 25.6 19.5 Z" className="gsHair"/>
+        <g className="gsCapG"><path d="M23 14.5 L32 10 L41 14.5 L32 19 Z" className="gsCapTop"/><path d="M27 16.6 V19.5 Q32 21.6 37 19.5 V16.6" className="gsCapBand"/><path d="M41 14.5 V20" className="gsTassel"/></g>
+      </g>
+      <g className="gsDesk"><rect x="6" y="38" width="52" height="4" rx="2" className="gsWood"/><rect x="10" y="42" width="3" height="13" className="gsWood"/><rect x="51" y="42" width="3" height="13" className="gsWood"/>
+        <path d="M32 37 L21 33.5 V37.5 Z" className="gsPageL"/><path d="M32 37 L43 33.5 V37.5 Z" className="gsPageR"/><path d="M32 37 L43 33.5 V37.5 Z" className="gsPageFlip"/></g>
+      <g className="gsBurst">{[0, 45, 90, 135, 180, 225, 270, 315].map(a => <line key={a} x1="32" y1="3" x2="32" y2="7" transform={`rotate(${a} 32 17)`}/>)}</g>
+    </svg>
+    <div className="gsCap"><span className="c1">&#128214; Studying hard</span><span className="c2">&#127793; Growing with every volunteering</span><span className="c3">&#127942; Becoming a leader. Proud of you!</span></div>
+  </div>;
+}
+
 function StudentAvailability() {
   const [saved, setSaved] = useState(null); const [picked, setPicked] = useState(() => new Set());
   const [msg, setMsg] = useState(null); const [saving, setSaving] = useState(false); const [dirty, setDirty] = useState(false);
@@ -1143,11 +1183,18 @@ function StudentAvailability() {
         <button type="button" className="softBtn" onClick={() => addWhere(() => true)}>Every day</button>
         <button type="button" className="softBtn ghost" onClick={() => change(new Set())}>Clear</button>
       </div>
+      {(() => { const next = days.find(isFree); const today = localDate();
+        return <div className="avSummary">
+          <div className="avsNum"><b key={freeCount} className="bump">{freeCount}</b><span>free day{freeCount === 1 ? "" : "s"}<br/>in the next 30</span></div>
+          <div className="avsMid"><div className="avsBar" aria-hidden="true"><i style={{ transform: `scaleX(${Math.min(1, freeCount / 30)})` }}/></div>
+            <span>{!next ? "Tick a day (or a repeat day) so you can be picked." : next === today ? <>You are free <b>today</b>. Volunteering near you can pick you.</> : <>Next free day: <b>{niceDay(next)}</b></>}</span></div>
+          {repeat.size > 0 && <div className="avsRep">&#8635; Every {WEEK.filter(w => repeat.has(w)).map(w => w.charAt(0) + w.slice(1, 3).toLowerCase()).join(", ")}</div>}
+        </div>; })()}
       <div className="calGrid" role="group" aria-label="Your free days">
         {AV_DOW.map((d, i) => <span key={d} className={`calDow ${i >= 5 ? "wk" : ""}`}>{d}</span>)}
         {Array.from({ length: lead }).map((_, i) => <span key={"b" + i} className="calBlank"/>)}
-        {days.map((d, i) => { const on = isFree(d), rep = repeats(d), dt = new Date(d + "T00:00:00"), first = i === 0 || dt.getDate() === 1;
-          return <button type="button" key={d} className={`dayCell ${on ? "on" : ""} ${rep ? "rep" : ""} ${dowIndex(d) >= 5 ? "wk" : ""}`} aria-pressed={on}
+        {days.map((d, i) => { const on = isFree(d), rep = repeats(d), isToday = d === localDate(), dt = new Date(d + "T00:00:00"), first = i === 0 || dt.getDate() === 1;
+          return <button type="button" key={d} className={`dayCell ${on ? "on" : ""} ${rep ? "rep" : ""} ${isToday ? "today" : ""} ${dowIndex(d) >= 5 ? "wk" : ""}`} style={{ "--i": i }} aria-pressed={on}
             aria-label={`${niceDay(d)}: ${on ? "free" : "not free"}`} onClick={() => toggle(d)}>
             <span className="dcTop">{i === 0 ? "Today" : first ? dt.toLocaleDateString([], { month: "short" }) : dt.toLocaleDateString([], { weekday: "short" })}</span>
             <b>{dt.getDate()}</b>
@@ -2109,31 +2156,158 @@ function Celebration({ name, onDone }) {
   </div>, document.body);
 }
 
-function OutsideVolunteering({ list, onAdded }) {
+function TeamPerson({ role, p }) {
+  if (typeof p === "string") return <div><span>{role}</span><strong>{p}</strong></div>;
+  const tel = p.phone ? p.phone.replace(/[^+\d]/g, "") : "";
+  return <div className="teamPerson"><span>{role}</span><strong>{p.name || (role === "Anchor" ? "Your college anchor" : "Your zone in-charge")}</strong>
+    {tel ? <a className="telLink" href={`tel:${tel}`}>&#128222; {p.phone}</a> : p.email ? <a className="mailLink" href={`mailto:${p.email}`}>&#9993; {p.email}</a> : <small className="muted">Contact not added yet</small>}</div>;
+}
+
+function OutsideVolunteering({ list, onAdded, locked }) {
   const blank = { organisation: "", title: "", date: "", description: "", proofUrl: "" };
   const [open, setOpen] = useState(false); const [f, setF] = useState(blank); const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);
   async function submit() {
-    if (!f.organisation.trim() || !f.title.trim() || !f.date) { setMsg({ ok: false, text: "Fill in the organisation, what you did and the date." }); return; }
+    if (!f.title.trim() || !f.date) { setMsg({ ok: false, text: "Write what you did and the date." }); return; }
     if (f.proofUrl.trim() && !/^https?:\/\//i.test(f.proofUrl.trim())) { setMsg({ ok: false, text: "The proof link must start with https://" }); return; }
     setBusy(true); setMsg(null);
-    try { await api("/api/student/contributions/outside", { method: "POST", body: JSON.stringify({ ...f, organisation: f.organisation.trim(), title: f.title.trim(), description: f.description.trim() || null, proofUrl: f.proofUrl.trim() || null }) });
+    try { await api("/api/student/contributions/outside", { method: "POST", body: JSON.stringify({ ...f, organisation: f.organisation.trim() || null, title: f.title.trim(), description: f.description.trim() || null, proofUrl: f.proofUrl.trim() || null }) });
       setF(blank); setOpen(false); setMsg({ ok: true, text: "Sent to your zone in-charge for checking." }); showTick("Claim sent"); onAdded(); }
     catch (e) { setMsg({ ok: false, text: e.message }); } finally { setBusy(false); }
   }
-  const [cls, text] = [{ VERIFIED: "accepted", PENDING: "pending", REJECTED: "rejected" }, { VERIFIED: "Accepted", PENDING: "In review", REJECTED: "Rejected" }];
-  return <section className="panel outsidePanel">
-    <div className="avTitle"><i>&#127758;</i><div><h3>Volunteering outside Maatram</h3><span>Did you volunteer with another organisation (NSS, Red Cross, an NGO)? Claim it here. Your zone in-charge checks it.</span></div></div>
+  const [cls, text] = [{ VERIFIED: "accepted", PENDING: "pending", REJECTED: "rejected" }, { VERIFIED: "Accepted", PENDING: "In review", REJECTED: "Returned" }];
+  if (locked) return <section className="panel claimPanel isLocked">
+    <div className="avTitle"><i>&#128274;</i><div><h3>Claim volunteering</h3><span>Opens after your anchor verifies your profile.</span></div></div>
+    <div className="lockStage" aria-hidden="true">
+      <svg viewBox="0 0 260 120" className="chainSvg">
+        <g className="chainL">{[0, 1, 2, 3].map(i => <rect key={i} x={10 + i * 26} y={54} width="30" height="14" rx="7" className="link"/>)}</g>
+        <g className="chainR">{[0, 1, 2, 3].map(i => <rect key={i} x={142 + i * 26} y={54} width="30" height="14" rx="7" className="link"/>)}</g>
+        <g className="padlock"><path d="M112 52 v-14 a18 18 0 0 1 36 0 v14" className="shackle"/><rect x="104" y="50" width="52" height="42" rx="9" className="lockBody"/><circle cx="130" cy="68" r="5" className="keyHole"/><rect x="128" y="70" width="4" height="10" rx="2" className="keyHole"/></g>
+      </svg>
+    </div>
+    <p className="lockNote">Once you are verified, you can claim any volunteering you did. It goes to your zone in-charge to check.</p>
+  </section>;
+  return <section className="panel claimPanel unlocked">
+    <div className="avTitle"><i>&#128275;</i><div><h3>Claim volunteering</h3><span>Did some volunteering? Claim it here. Your zone in-charge checks it, then it counts.</span></div></div>
     {list.length > 0 && <ul className="profList">{list.map(c => <li key={c.id}><div className="grow"><b>{c.title}</b><span className="muted">{[c.place, c.date].filter(Boolean).join(" · ")}</span>
       {c.rejectReason && <span className="formError">Reason: {c.rejectReason}</span>}</div><span className={`ctStatus ${cls[c.status]}`}>{text[c.status]}</span></li>)}</ul>}
-    {!open ? <button type="button" className="addPlace" onClick={() => { setOpen(true); setMsg(null); }}>+ Claim outside volunteering</button> : <div className="placeCard">
-      <label>Organisation<input value={f.organisation} onChange={e => setF({ ...f, organisation: e.target.value })} placeholder="e.g. NSS Unit, Indian Red Cross" maxLength={120}/></label>
-      <label>What did you do?<input value={f.title} onChange={e => setF({ ...f, title: e.target.value })} placeholder="e.g. Flood relief kit packing" maxLength={200}/></label>
+    {!open ? <button type="button" className="addPlace" onClick={() => { setOpen(true); setMsg(null); }}>+ Claim volunteering</button> : <div className="placeCard">
+      <label>What did you do?<input value={f.title} onChange={e => setF({ ...f, title: e.target.value })} maxLength={200}/></label>
       <label>Date<input type="date" max={localDate()} value={f.date} onChange={e => setF({ ...f, date: e.target.value })}/></label>
-      <label>Details <small>(optional)</small><textarea rows="3" value={f.description} onChange={e => setF({ ...f, description: e.target.value })} placeholder="Where, how long, who was with you" maxLength={2000}/></label>
-      <label>Proof link <small>(certificate or photos, recommended)</small><input type="url" value={f.proofUrl} onChange={e => setF({ ...f, proofUrl: e.target.value })} placeholder="https://drive.google.com/..."/></label>
-      <div className="joinActions"><button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button><button type="button" className="joinBtn sm" disabled={busy} onClick={submit}>{busy ? "Sending..." : "Send for checking"}</button></div>
+      <label>Who organised it <small>(optional)</small><input value={f.organisation} onChange={e => setF({ ...f, organisation: e.target.value })} maxLength={120}/></label>
+      <label>Details <small>(optional)</small><textarea rows="3" value={f.description} onChange={e => setF({ ...f, description: e.target.value })} maxLength={2000}/></label>
+      <label>Photos or certificate link <small>(recommended)</small><input type="url" value={f.proofUrl} onChange={e => setF({ ...f, proofUrl: e.target.value })} placeholder="https://drive.google.com/..."/></label>
+      <div className="joinActions"><button type="button" className="btn" onClick={() => setOpen(false)}>Cancel</button><button type="button" className="joinBtn sm" disabled={busy} onClick={submit}>{busy ? "Sending..." : "Send to zone in-charge"}</button></div>
     </div>}
     {msg && <p className={`joinMsg ${msg.ok ? "ok" : "bad"}`} role="status">{msg.text}</p>}
+  </section>;
+}
+
+/* Delete my account (everyone except the office). Type DELETE to confirm. */
+function DeleteAccount({ role }) {
+  const [open, setOpen] = useState(false); const [typed, setTyped] = useState(""); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
+  if (role === "MODERATOR") return null;
+  async function go() {
+    setBusy(true); setErr("");
+    try { await api("/api/me/delete", { method: "POST", body: JSON.stringify({ confirm: typed.trim() }) }); localStorage.removeItem("maatram_token"); window.location.href = role === "STUDENT" ? "/login" : "/admin"; }
+    catch (e) { setErr(e.message); setBusy(false); }
+  }
+  return <div className="dangerZone">
+    <h3 className="subhead">Delete account</h3>
+    {!open ? <><p className="muted">Your name, phone and sign-in are removed for good. {role === "STUDENT" ? "Any seat you hold goes to the next student." : "Your students will no longer see you as their contact."}</p>
+      <button type="button" className="btn danger" onClick={() => setOpen(true)}>Delete my account</button></>
+    : <><p>This cannot be undone. Type <b>DELETE</b> to confirm.</p>
+      <input value={typed} onChange={e => setTyped(e.target.value)} autoFocus aria-label="Type DELETE to confirm"/>
+      {err && <p className="formError">{err}</p>}
+      <div className="reasonBtns"><button type="button" className="btn" onClick={() => { setOpen(false); setTyped(""); }}>Cancel</button>
+        <button type="button" className="btn danger" disabled={busy || typed.trim() !== "DELETE"} onClick={go}>{busy ? "Deleting..." : "Delete for good"}</button></div></>}
+  </div>;
+}
+
+/* Anchors and zone in-charges: the name and phone their students see. */
+function MyContact() {
+  const [f, setF] = useState(null); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
+  useEffect(() => { api("/api/me/contact").then(setF).catch(() => setF({ name: "", phone: "" })); }, []);
+  if (!f) return null;
+  async function save() {
+    setBusy(true); setErr("");
+    try { setF(await api("/api/me/contact", { method: "PUT", body: JSON.stringify(f) })); showTick("Saved"); } catch (e) { setErr(e.message); } finally { setBusy(false); }
+  }
+  return <div className="myContact"><h3 className="subhead">What your students see</h3>
+    <p className="muted">Your name and phone number show on your students' profile page, so they can call you.</p>
+    <div className="formGrid"><label>Your name<input value={f.name} onChange={e => setF({ ...f, name: e.target.value })} maxLength={150}/></label>
+      <label>Phone number<input type="tel" inputMode="tel" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} placeholder="10-digit mobile number"/></label></div>
+    {err && <p className="formError">{err}</p>}
+    <button type="button" className="btn primary" disabled={busy} onClick={save}>{busy ? "Saving..." : "Save"}</button></div>;
+}
+
+/* ---------- phone alerts (Web Push): seat news, reminders and announcements reach the phone even when the app is closed ---------- */
+function urlBase64ToUint8Array(base64) {
+  const pad = "=".repeat((4 - base64.length % 4) % 4);
+  const raw = atob((base64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
+}
+const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const isInstalled = () => (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+function PhoneAlerts({ compact = false }) {
+  // checking | off | on | blocked | ios (must add to Home Screen first) | none (browser cannot)
+  const [state, setState] = useState("checking"); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
+  useEffect(() => { let live = true;
+    (async () => {
+      if (!pushSupported()) { if (live) setState(isIos() && !isInstalled() ? "ios" : "none"); return; }
+      try {
+        const reg = await navigator.serviceWorker.getRegistration("/"); const sub = reg && await reg.pushManager.getSubscription();
+        if (!live) return;
+        if (sub) { setState("on"); api("/api/push/subscribe", { method: "POST", body: JSON.stringify(sub.toJSON()) }).catch(() => {}); }  // keeps it linked to whoever is signed in
+        else setState(Notification.permission === "denied" ? "blocked" : "off");
+      } catch { if (live) setState("off"); }
+    })();
+    const sync = e => live && setState(e.detail);                     // the popup and the profile card stay in step
+    window.addEventListener("maatram-push", sync);
+    return () => { live = false; window.removeEventListener("maatram-push", sync); };
+  }, []);
+  const announce = st => { setState(st); window.dispatchEvent(new CustomEvent("maatram-push", { detail: st })); };
+  async function turnOn() {
+    setBusy(true); setErr("");
+    try {
+      const perm = await Notification.requestPermission();          // first, while the tap still counts (iPhone needs that)
+      if (perm !== "granted") { setState(perm === "denied" ? "blocked" : "off"); return; }
+      const reg = await navigator.serviceWorker.register("/sw.js"); await navigator.serviceWorker.ready;
+      const { publicKey } = await api("/api/push/key"); const key = urlBase64ToUint8Array(publicKey);
+      let sub = await reg.pushManager.getSubscription();
+      if (sub && sub.options && sub.options.applicationServerKey) {    // made with an older server key: start again
+        const cur = new Uint8Array(sub.options.applicationServerKey);
+        if (cur.length !== key.length || cur.some((b, i) => b !== key[i])) { await sub.unsubscribe(); sub = null; }
+      }
+      if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      await api("/api/push/subscribe", { method: "POST", body: JSON.stringify(sub.toJSON()) });
+      announce("on"); showTick("Phone alerts on");
+    } catch (e) { setErr(e.message || "Could not turn on phone alerts. Please try again."); }
+    finally { setBusy(false); }
+  }
+  async function turnOff() {
+    setBusy(true); setErr("");
+    try {
+      const reg = await navigator.serviceWorker.getRegistration("/"); const sub = reg && await reg.pushManager.getSubscription();
+      if (sub) { await api("/api/push/unsubscribe", { method: "POST", body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => {}); await sub.unsubscribe(); }
+      announce("off"); showTick("Phone alerts off");
+    } catch (e) { setErr(e.message || "Could not turn off phone alerts."); }
+    finally { setBusy(false); }
+  }
+  if (state === "checking" || state === "none") return null;
+  if (compact && state !== "off" && state !== "ios") return null;       // the popup only nudges; the profile page shows every state
+  return <section className={`panel pushCard${compact ? " compact" : ""}${state === "on" ? " on" : ""}`} aria-live="polite">
+    <span className="pushBell" aria-hidden="true">{state === "on" ? "\u{1F514}" : "\u{1F4F2}"}</span>
+    <div className="pushText">
+      <strong>{state === "on" ? "Phone alerts are on" : "Get alerts on your phone"}</strong>
+      <span className="muted">{state === "on" ? "Seat news, reminders and announcements come to this phone." :
+        state === "ios" ? "On iPhone, first add this site to your Home Screen (Share \u2192 Add to Home Screen) and open Maatram from there: iOS only allows alerts for installed web apps." :
+        state === "blocked" ? "Alerts are blocked for this site. Allow notifications in your browser's site settings, then come back." :
+        "Know at once when you get a seat, need to confirm it, or there is news. Even when the app is closed."}</span>
+      {err && <span className="formError">{err}</span>}
+    </div>
+    {state === "off" && <button type="button" className="joinBtn sm" disabled={busy} onClick={turnOn}>{busy ? "Turning on..." : "Turn on phone alerts"}</button>}
+    {state === "on" && <button type="button" className="linkBtn" disabled={busy} onClick={turnOff}>Turn off</button>}
   </section>;
 }
 
@@ -2153,6 +2327,7 @@ function AnnouncementPopup({ onOpenEvent }) {
       <p className="annKicker">{isAnn ? "Announcement" : n.type === "DAY_BEFORE" ? "Reminder" : "About your seat"}{items.length > 1 ? ` · ${i + 1} of ${items.length}` : ""}</p>
       {isAnn && rest.length ? <><h3>{head}</h3><p className="annMsg">{rest.join(": ")}</p></> : <p className="annMsg big">{n.message}</p>}
       <small className="muted">{new Date(n.createdAt).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</small>
+      <PhoneAlerts compact/>
       <div className="annBtns">{n.eventId && <button type="button" className="btn" onClick={() => { done(); onOpenEvent(n.eventId); }}>Open the event</button>}
         <button type="button" className="joinBtn" onClick={done}>{i + 1 < items.length ? "Got it · next" : "Got it"}</button></div>
     </div>
@@ -2193,6 +2368,7 @@ function StudentDashboard({me}) {
     {tab==="settings" && <section className="panel settingsPanel">
       <p className="eyebrow">Settings</p><h2>Your details</h2>
       <AccountSettings profile={profile} me={me} onChanged={load}/>
+      <DeleteAccount role="STUDENT"/>
       <button className="btn" type="button" onClick={()=>{localStorage.removeItem("maatram_token");window.location.href="/login";}}>Log out</button>
     </section>}
     {tab==="profile" && <section className="profileCard fancy">
@@ -2203,6 +2379,10 @@ function StudentDashboard({me}) {
           <p>{profile.college}</p>
           <div className="pcTags"><span className={`status ${profile.status.toLowerCase()}`}>{profile.status}</span>
             {profile.batchStart && profile.batchEnd && <span className="pcTag">Batch {profile.batchStart}-{profile.batchEnd}</span>}</div>
+        </div>
+        <div className="pcFloat" aria-hidden="true">
+          <span className="pf f1">&#129309;</span><span className="pf f2">&#127793;</span><span className="pf f3">&#11088;</span><span className="pf f4">&#128154;</span>
+          <svg className="pfPath" viewBox="0 0 200 120"><path d="M10 100 C 60 10, 140 10, 190 100" /></svg>
         </div>
         <div className="gradCap" aria-hidden="true">
           <svg viewBox="0 0 120 90" width="120" height="90">
@@ -2231,19 +2411,21 @@ function StudentDashboard({me}) {
           </div>
         </section>
 
+        <PhoneAlerts/>
+
         {contacts && (contacts.zone || contacts.anchor || contacts.zoneIncharge) && <section className="pcSection">
           <h3>Your Maatram team</h3>
           <div className="pcGrid">
             {contacts.zone && <div><span>Zone</span><strong>{contacts.zone}</strong></div>}
-            {contacts.anchor && <div><span>Anchor</span><strong>{contacts.anchor}</strong></div>}
-            {contacts.zoneIncharge && <div><span>Zone in-charge</span><strong>{contacts.zoneIncharge}</strong></div>}
+            {contacts.anchor && <TeamPerson role="Anchor" p={contacts.anchor}/>}
+            {contacts.zoneIncharge && <TeamPerson role="Zone in-charge" p={contacts.zoneIncharge}/>}
           </div>
         </section>}
 
         <section className="pcSection">
           <h3>Contribution</h3>
           {(() => {
-            const counts = stats.categoryCounts || {};
+            const counts = stats.categoryCounts || {}; const work = stats.categoryWork || {};
             const shown = CATEGORIES.filter(([k]) => k !== "SPOC");
             const total = shown.reduce((a, [k]) => a + (counts[k] || 0), 0);
             return <>
@@ -2276,8 +2458,9 @@ function StudentDashboard({me}) {
                 {shown.map(([k, label]) => { const n = counts[k] || 0; const pct = total ? Math.round(n * 100 / total) : 0;
                   return <div className={`cCard c-${k.toLowerCase()} ${n ? "has" : ""}`} key={k}>
                     <div className="cIcon"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={CAT_ICONS[k]}/></svg></div>
-                    <strong className="cNum">{n}</strong>
+                    <strong className="cNum"><CountUp value={work[k] || n}/></strong>
                     <span className="cLabel">{label}</span>
+                    {n > 0 && <small className="cSub">{k === "PHYSICAL_VERIFICATION" || k === "TELE_VERIFICATION" ? "verifications done" : k === "PALM_SEED" ? "seeds / areas" : k === "SCHOOL_VISIT" ? "visits" : "done"} · {n} accepted</small>}
                     <div className="cBar" aria-hidden="true"><i style={{ width: pct + "%" }}/></div>
                   </div>; })}
               </div>
@@ -2305,7 +2488,7 @@ function StudentDashboard({me}) {
           <MySubmissions list={contributions.filter(c=>c.kind==="PREVIOUS")} onChanged={load}/>
         </>}
     </div>}
-    {tab==="profile" && profile.status==="VERIFIED" && <OutsideVolunteering list={contributions.filter(c=>c.kind==="OUTSIDE")} onAdded={load}/>}
+    {tab==="profile" && <OutsideVolunteering locked={profile.status!=="VERIFIED"} list={contributions.filter(c=>c.kind==="OUTSIDE")} onAdded={load}/>}
     {tab==="availability" && <StudentAvailability/>}
     {tab==="events" && (profile.status==="VERIFIED" ? <StudentEvents spocFor={stats.spocFor||[]} onSetAvailability={()=>setTab("availability")} openId={sub} onOpen={id=>goTab("events", String(id))} onBack={()=>goTab("events")}/> :
       <WaitingForVerification status={profile.status}/>)}
@@ -2493,7 +2676,9 @@ function OfficeDashboard({ me }) {
       {tab === "settings" && <section className="panel"><p className="eyebrow">Settings</p><h2>Account</h2>
         <div className="kv"><div><span>Email</span><strong>{me.email}</strong></div><div><span>Role</span><strong>{ROLE_LABEL[me.role] || me.role}</strong></div></div>
         {me.role === "MODERATOR" && <><h3 className="subhead">Edit profile</h3><EditOfficialProfile/></>}
+        {me.role !== "MODERATOR" && <MyContact/>}
         <h3 className="subhead">Change password</h3><ChangePassword/>
+        <DeleteAccount role={me.role}/>
         <button className="btn" type="button" onClick={() => { localStorage.removeItem("maatram_token"); window.location.href = "/admin"; }}>Log out</button></section>}
     </div>
   </div>;
@@ -2515,7 +2700,7 @@ function Dashboard() {
   if(!me)return <main className="auth"><p>Loading...</p></main>;
   const office=["MODERATOR","ANCHOR","ZONE_INCHARGE","SITE_INCHARGE"].includes(me.role);
   return <main>
-    {!office && <header className="plannerHeader studentBar"><h1 title="Home" onClick={()=>window.location.assign("/")}><img src={logo} alt="Maatram Foundation"/><span>Student planner</span></h1><div className="headerRight"><Bell/><button className="plannerLogout" onClick={logout}>Logout</button></div></header>}
+    {!office && <header className="plannerHeader studentBar"><h1 title="Home" onClick={()=>window.location.assign("/")}><img src={logo} alt="Maatram Foundation"/><span>Student planner</span></h1><GrowStory/><div className="headerRight"><Bell/><button className="plannerLogout" onClick={logout}>Logout</button></div></header>}
     {office && <header className="plannerHeader studentBar"><h1 role="link" tabIndex={0} title="Home" onClick={()=>window.location.assign("/")} onKeyDown={e=>e.key==="Enter"&&window.location.assign("/")}><img src={logo} alt="Maatram Foundation"/><span>Maatram Official</span></h1><div className="headerRight"><Bell/><button className="plannerLogout" onClick={logout}>Logout</button></div></header>}
     {office?<OfficeDashboard me={me}/>:<StudentDashboard me={me}/>}
   </main>;

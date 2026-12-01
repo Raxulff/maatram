@@ -22,6 +22,16 @@ The planner does that coordination for them. **Each person has one short job; th
 5. **At the venue:** attendance opens by itself an hour before the start. The zone in-charge scans each student's rotating QR code (30-second signed tokens, single use) at **entry and again at exit**. Only both count.
 6. **After:** the event completes by itself 3 hours after the end. Attended students get a verified contribution and points; absences are recorded. The zone in-charge and office get a notification and an Excel report (summary, attendance, college-wise).
 
+## Reaching students without WhatsApp groups
+
+- **Pop-ups:** announcements and seat messages pop up the moment a student opens the app.
+- **Phone alerts (free Web Push):** a student taps *Turn on phone alerts* once; every notification (verified, got a seat, confirm your seat, the day-before reminder, announcements) then reaches their phone's lock screen, even when the site is closed. On iPhone the site must first be added to the Home Screen (iOS 16.4+). Text messages to a phone number would need a paid SMS provider and DLT registration, so they are not used.
+- **Calls:** each student's profile shows their anchor's and zone in-charge's name with a tap-to-call phone number.
+
+## Excel files
+
+Anchors and zone in-charges download, any time: their students; all volunteering of their college or zone with who went; one student's full record (from the student's profile); and, after each volunteering, the seat list and the report.
+
 ## Points
 
 Physical verification 10 · tele-verification 10 · school visit 10 · palm seeds in one area 10 · other or outside volunteering 15 · a Maatram event attended (entry + exit) 10.

@@ -85,7 +85,7 @@ public class VerificationController {
                     c.setStatus(ContributionStatus.VERIFIED); c.setVerifiedBy(actor.getId()); c.setVerifiedAt(Instant.now());
                     c.setVerificationComment("Accepted by the anchor with the profile"); contributions.save(c); accepted++;
                 }
-        notifier.to(profile.getUser(),"PROFILE_VERIFIED",null,"Your volunteering profile was verified" + (accepted > 0 ? " and " + accepted + " contribution" + (accepted == 1 ? " was" : "s were") + " accepted" : "") + ". You can now see and apply to events.");
+        notifier.to(profile.getUser(),"PROFILE_VERIFIED",null,"Your profile is verified." + (accepted > 0 ? " " + accepted + " contribution" + (accepted == 1 ? " was" : "s were") + " accepted." : "") + " Volunteering is open for you now.");
         audit.save(new AuditLog(actor.getId(),"VERIFY_PROFILE","STUDENT_PROFILE",id,"PENDING","VERIFIED","Verified by "+actor.getRole()));
         return profile;
     }

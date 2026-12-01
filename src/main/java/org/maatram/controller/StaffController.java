@@ -359,6 +359,123 @@ public class StaffController {
         return x.download("maatram-students-" + today + ".xlsx");
     }
 
+
+    private static final Map<ContributionCategory, String> CAT_NAMES = Map.of(
+            ContributionCategory.PHYSICAL_VERIFICATION, "Physical verification", ContributionCategory.TELE_VERIFICATION, "Tele verification",
+            ContributionCategory.PALM_SEED, "Palm seed plantation", ContributionCategory.SCHOOL_VISIT, "School visit",
+            ContributionCategory.SPOC, "SPOC", ContributionCategory.OTHER, "Other volunteering");
+    private static String catName(Contribution c) {
+        if (c.getSource() == ContributionSource.APP_ATTENDANCE) return "Maatram volunteering (attended)";
+        if (c.getKind() == ContributionKind.OUTSIDE) return "Outside volunteering";
+        return c.getCategory() == null ? "Other volunteering" : CAT_NAMES.getOrDefault(c.getCategory(), c.getCategory().name());
+    }
+    private static String outcome(EventApplication a, Attendance at) {
+        if (at != null && at.completed()) return "Attended (entry and exit)";
+        if (at != null && at.getStatus() == AttendanceStatus.ABSENT) return "Absent";
+        if (at != null && at.getStatus() == AttendanceStatus.PRESENT) return "Entry only";
+        if (a == null) return "";
+        return switch (a.getStatus()) {
+            case SELECTED -> a.getEvent().getStatus() == EventStatus.COMPLETED ? "No attendance" : "Has a seat";
+            case WAITLISTED -> "Waitlist";
+            case NOT_SELECTED -> "Not selected";
+            case WITHDRAWN -> a.getReleasedAt() != null ? "Seat released (not confirmed)" : "Declined";
+            default -> a.getResponse() == ApplicationResponse.ACCEPTED ? "Said yes" : "Declined";
+        };
+    }
+
+    /** Anchor: every volunteering the college's students took part in, and who went, as one Excel file. */
+    @GetMapping("/export/volunteering.xlsx")
+    @PreAuthorize("hasAnyRole('MODERATOR','ZONE_INCHARGE','ANCHOR')")
+    public org.springframework.http.ResponseEntity<byte[]> volunteeringXlsx(Authentication auth) {
+        User me = actor(auth);
+        Map<Long, StudentProfile> mine = new HashMap<>();
+        for (StudentProfile p : profiles.findAll()) if (visible(me, p)) mine.put(p.getUser().getId(), p);
+        Map<Long, List<EventApplication>> byEvent = new LinkedHashMap<>();
+        for (EventApplication a : applicationRepo.findAll()) if (mine.containsKey(a.getStudent().getId())) byEvent.computeIfAbsent(a.getEvent().getId(), k -> new ArrayList<>()).add(a);
+        String scope = me.getRole() == Role.ANCHOR ? me.getCollege() : me.getRole() == Role.ZONE_INCHARGE ? me.getZone() : "All colleges";
+        org.maatram.service.Excel x = new org.maatram.service.Excel();
+        org.maatram.service.Excel.Table sum = x.table("Volunteering", "Volunteering of " + scope,
+                "Volunteering", "Date", "Time", "Venue", "Status", "Said yes", "Got a seat", "Attended (entry+exit)", "Absent", "Waitlist");
+        org.maatram.service.Excel.Table rows = x.table("Who went", "Every student of " + scope + " in each volunteering",
+                "Volunteering", "Date", "Student", "College", "Phone", "Outcome", "Seat confirmed");
+        List<Event> evs = new ArrayList<>();
+        for (Long id : byEvent.keySet()) eventRepo.findById(id).ifPresent(evs::add);
+        evs.sort(Comparator.comparing(Event::getStartAt).reversed());
+        for (Event e : evs) {
+            Map<Long, Attendance> att = new HashMap<>();
+            for (Attendance a : attendanceRepo.findByEvent(e)) att.put(a.getStudent().getId(), a);
+            long yes = 0, seat = 0, came = 0, absent = 0, wait = 0;
+            List<EventApplication> list = byEvent.get(e.getId());
+            list.sort(Comparator.comparing(a -> String.valueOf(mine.get(a.getStudent().getId()).getName()).toLowerCase()));
+            for (EventApplication a : list) {
+                Attendance at = att.get(a.getStudent().getId());
+                if (a.getResponse() == ApplicationResponse.ACCEPTED) yes++;
+                if (a.getStatus() == ApplicationStatus.SELECTED) seat++;
+                if (a.getStatus() == ApplicationStatus.WAITLISTED) wait++;
+                if (at != null && at.completed()) came++;
+                if (at != null && at.getStatus() == AttendanceStatus.ABSENT) absent++;
+                StudentProfile p = mine.get(a.getStudent().getId());
+                rows.row(e.getTitle(), e.getStartAt().atZone(org.maatram.service.Ist.ZONE).toLocalDate(), p.getName(), p.getCollege(), p.getPhone(),
+                        outcome(a, at), a.getStatus() == ApplicationStatus.SELECTED ? a.isConfirmed() : null);
+            }
+            boolean hide = e.homeVisit();
+            sum.row(e.getTitle(), e.getStartAt().atZone(org.maatram.service.Ist.ZONE).toLocalDate(), new org.maatram.service.Excel.Time(e.getStartAt()),
+                    hide ? "Home visit" : e.getVenue(), e.getStatus().name(), yes, seat, came, absent, wait);
+        }
+        return x.download("maatram-volunteering-" + org.maatram.service.Excel.slug(scope) + "-" + org.maatram.service.Ist.today() + ".xlsx");
+    }
+
+    /** One student's full volunteering record: totals, everything they entered, and every Maatram volunteering. */
+    @GetMapping("/students/{id}/volunteering.xlsx")
+    @PreAuthorize("hasAnyRole('MODERATOR','ZONE_INCHARGE','ANCHOR')")
+    public org.springframework.http.ResponseEntity<byte[]> studentXlsx(Authentication auth, @PathVariable Long id) {
+        StudentProfile p = profiles.findById(id).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Student not found"));
+        if (!visible(actor(auth), p)) throw err(HttpStatus.NOT_FOUND, "Student not found");
+        User u = p.getUser();
+        List<Contribution> cs = new ArrayList<>(contributions.findByStudent(u));
+        cs.sort(Comparator.comparing((Contribution c) -> c.getYear() == null ? 0 : c.getYear()).reversed());
+        List<EventApplication> apps = new ArrayList<>(applicationRepo.findByStudent(u));
+        apps.sort(Comparator.comparing((EventApplication a) -> a.getEvent().getStartAt()).reversed());
+
+        int points = 0; Map<String, long[]> byKind = new LinkedHashMap<>();       // [entries, count of work, accepted]
+        for (Contribution c : cs) {
+            long[] k = byKind.computeIfAbsent(catName(c), n -> new long[3]);
+            k[0]++; k[1] += c.getCount() == null ? 1 : c.getCount();
+            if (c.getStatus() == ContributionStatus.VERIFIED) { k[2]++; points += org.maatram.service.VolunteerPoints.of(c); }
+        }
+        long attended = 0, absent = 0;
+        Map<Long, Attendance> att = new HashMap<>();
+        for (EventApplication a : apps) attendanceRepo.findByEventAndStudent(a.getEvent(), u).ifPresent(x -> att.put(a.getEvent().getId(), x));
+        for (Attendance a : att.values()) { if (a.completed()) attended++; if (a.getStatus() == AttendanceStatus.ABSENT) absent++; }
+
+        org.maatram.service.Excel x = new org.maatram.service.Excel();
+        org.maatram.service.Excel.Pairs s = x.pairs("Summary", p.getName() + " - volunteering record");
+        String email = u.getEmail() == null || u.getEmail().endsWith(".invalid") ? "" : u.getEmail();
+        s.add("Name", p.getName()).add("College", p.getCollege()).add("Degree", p.getDegree() + " " + p.getBranch())
+                .add("Batch", p.getBatchStart() == null ? "" : p.getBatchStart() + "-" + p.getBatchEnd()).add("Phone", p.getPhone()).add("Email", email)
+                .add("Status", p.getStatus().name()).gap()
+                .add("Volunteering points", points).add("Maatram volunteering attended (entry+exit)", attended).add("Absent", absent)
+                .add("Said yes to", apps.stream().filter(a -> a.getResponse() == ApplicationResponse.ACCEPTED).count()).gap();
+        for (var k : byKind.entrySet()) s.add(k.getKey(), k.getValue()[1] + " done · " + k.getValue()[2] + " of " + k.getValue()[0] + " entries accepted");
+
+        org.maatram.service.Excel.Table t = x.table("Contributions", "Everything " + p.getName() + " entered or earned",
+                "Type", "Title", "Year", "Date", "Count", "Place / school", "When (tele)", "Status", "Points", "Proof link", "Reason if returned");
+        for (Contribution c : cs)
+            t.row(catName(c), c.getTitle(), c.getYear(), c.getDate(), c.getCount(), c.getPlace(), c.getPeriod(), c.getStatus().name(),
+                    c.getStatus() == ContributionStatus.VERIFIED ? org.maatram.service.VolunteerPoints.of(c) : 0, c.getProofUrl(), c.getRejectReason());
+
+        org.maatram.service.Excel.Table v = x.table("Maatram volunteering", "Maatram volunteering of " + p.getName(),
+                "Volunteering", "Date", "Venue", "Outcome", "Entry", "Exit", "Eagerness", "Joined automatically");
+        for (EventApplication a : apps) {
+            Event e = a.getEvent(); Attendance at = att.get(e.getId());
+            boolean hide = e.homeVisit() && a.getStatus() != ApplicationStatus.SELECTED;
+            v.row(e.getTitle(), e.getStartAt().atZone(org.maatram.service.Ist.ZONE).toLocalDate(), hide ? "Home visit" : e.getVenue(), outcome(a, at),
+                    at == null ? null : new org.maatram.service.Excel.Time(at.getCheckInAt()), at == null ? null : new org.maatram.service.Excel.Time(at.getCheckOutAt()),
+                    a.getEagerness() == null ? "" : a.getEagerness().name(), a.isAutoJoined());
+        }
+        return x.download("maatram-" + org.maatram.service.Excel.slug(p.getName()) + "-volunteering.xlsx");
+    }
+
     /** Zone in-charge / Office: record welfare information about a student. */
     @PutMapping("/students/{id}/welfare")
     @Transactional

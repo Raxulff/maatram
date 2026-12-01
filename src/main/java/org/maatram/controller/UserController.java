@@ -96,6 +96,36 @@ public class UserController {
         return java.util.Map.of("changed",true);
     }
 
+    public record ContactRequest(String name, String phone) {}
+    /** Anchors and zone in-charges: the name and phone number their students see. */
+    @PutMapping("/me/contact")
+    @PreAuthorize("hasAnyRole('MODERATOR','ANCHOR','ZONE_INCHARGE','SITE_INCHARGE')")
+    public java.util.Map<String,Object> saveContact(Authentication authentication, @RequestBody ContactRequest r) {
+        User u=users.findByEmail(authentication.getName()).orElseThrow();
+        String phone=r.phone()==null?"":r.phone().replaceAll("[\\s-]","");
+        if (!phone.isEmpty() && !phone.matches("\\+?[0-9]{10,13}")) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST,"Enter a valid 10-digit phone number");
+        u.setOfficialName(optional(r.name(),"Name")); u.setOfficialPhone(phone.isEmpty()?null:phone);
+        users.save(u);
+        return java.util.Map.of("name",u.getOfficialName()==null?"":u.getOfficialName(),"phone",u.getOfficialPhone()==null?"":u.getOfficialPhone());
+    }
+    @GetMapping("/me/contact")
+    @PreAuthorize("hasAnyRole('MODERATOR','ANCHOR','ZONE_INCHARGE','SITE_INCHARGE')")
+    public java.util.Map<String,Object> contact(Authentication authentication) {
+        User u=users.findByEmail(authentication.getName()).orElseThrow();
+        return java.util.Map.of("name",u.getOfficialName()==null?"":u.getOfficialName(),"phone",u.getOfficialPhone()==null?"":u.getOfficialPhone());
+    }
+
+    public record DeleteRequest(String confirm) {}
+    @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.AccountService accounts;
+    /** Anyone except the office can delete their own account (type DELETE to confirm). */
+    @PostMapping("/me/delete")
+    @PreAuthorize("isAuthenticated()")
+    public java.util.Map<String,Object> deleteAccount(Authentication authentication, @RequestBody DeleteRequest r) {
+        if (r==null || !"DELETE".equals(r.confirm())) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST,"Type DELETE to confirm");
+        accounts.delete(users.findByEmail(authentication.getName()).orElseThrow());
+        return java.util.Map.of("deleted",true);
+    }
+
     @GetMapping("/me")
     @PreAuthorize("isAuthenticated()")
     public MeResponse me(Authentication authentication) {

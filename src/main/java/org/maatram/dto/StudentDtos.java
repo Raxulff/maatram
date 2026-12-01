@@ -29,7 +29,7 @@ public class StudentDtos {
     /** Everything the student did, sent together at the end of the wizard. */
     public record BatchRequest(@NotNull @Size(min=1, max=60) java.util.List<@jakarta.validation.Valid WorkEntry> entries) {}
     /** Volunteering with another organisation, claimed by a verified student; the zone in-charge checks it. */
-    public record OutsideRequest(@NotBlank @Size(max=120) String organisation, @NotBlank @Size(max=200) String title,
+    public record OutsideRequest(@Size(max=120) String organisation, @NotBlank @Size(max=200) String title,
                                  @NotNull LocalDate date, @Size(max=2000) String description, @Size(max=1000) String proofUrl) {}
     public record DecisionRequest(String reason, @Size(max=1000) String comment) {}
 }

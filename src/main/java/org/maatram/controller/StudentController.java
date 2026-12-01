@@ -58,7 +58,11 @@ public class StudentController {
                 .map(this::label).findFirst().orElse(null));
         return out;
     }
-    private String label(User u) { return u.getOfficialName()!=null ? u.getOfficialName() : u.getEmail(); }
+    private Map<String,Object> label(User u) {
+        Map<String,Object> m=new java.util.LinkedHashMap<>();
+        m.put("name",u.getOfficialName()); m.put("phone",u.getOfficialPhone()); m.put("email",u.getEmail());
+        return m;
+    }
     private static String norm(String v) { return org.maatram.service.Names.key(v); }
 
     public record EmailChange(String newEmail, String code) {}
@@ -148,9 +152,11 @@ public class StudentController {
         // only accepted contributions are counted
         Map<String,Long> byCategory=new java.util.LinkedHashMap<>();
         for (org.maatram.model.ContributionCategory c: org.maatram.model.ContributionCategory.values()) byCategory.put(c.name(),0L);
-        for (var c: own) if (c.getStatus()==ContributionStatus.VERIFIED) byCategory.merge(c.getCategory().name(),1L,Long::sum);
+        Map<String,Long> work=new java.util.HashMap<>();          // how many verifications, visits... were actually done
+        for (var c: own) if (c.getStatus()==ContributionStatus.VERIFIED) { byCategory.merge(c.getCategory().name(),1L,Long::sum);
+            work.merge(c.getCategory().name(),(long)(c.getCount()==null||c.getCount()<1?1:c.getCount()),Long::sum); }
         return Map.of("profile",profile,"submittedCount",submitted,"verifiedCount",verified,
-                "currentContributionUnlocked",unlocked,"categoryCounts",byCategory,
+                "currentContributionUnlocked",unlocked,"categoryCounts",byCategory,"categoryWork",work,
                 "isSpoc",!spocFor.isEmpty(),"spocFor",spocFor);
     }
 }

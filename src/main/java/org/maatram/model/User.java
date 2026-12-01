@@ -22,6 +22,7 @@ public class User {
     private String college;          // the anchor's college
     // the official's own profile, filled in from Settings; empty until they save it
     private String officialName;
+    @Column(length = 20) private String officialPhone;   // shown to the official's students so they can call
     private String studiedCollege;
     private String officialDegree;
     private String officialCourse;
@@ -44,6 +45,7 @@ public class User {
     public String getCollege() { return college; } public void setCollege(String c) { college = c; }
     public String getZone() { return zone; } public void setZone(String z) { zone = z; }
     public String getOfficialName() { return officialName; } public void setOfficialName(String v) { officialName = v; }
+    public String getOfficialPhone() { return officialPhone; } public void setOfficialPhone(String v) { officialPhone = v; }
     public String getStudiedCollege() { return studiedCollege; } public void setStudiedCollege(String v) { studiedCollege = v; }
     public String getOfficialDegree() { return officialDegree; } public void setOfficialDegree(String v) { officialDegree = v; }
     public String getOfficialCourse() { return officialCourse; } public void setOfficialCourse(String v) { officialCourse = v; }

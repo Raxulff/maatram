@@ -68,8 +68,8 @@ class CollegeContactsTest {
         // nothing to type: anchor, zone in-charge and zone come from the college
         mvc.perform(as(get("/api/student/contacts"), student)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.zone").value(zone))
-                .andExpect(jsonPath("$.anchor").value("Priya Anchor"))
-                .andExpect(jsonPath("$.zoneIncharge").value(zic.getEmail()));
+                .andExpect(jsonPath("$.anchor.name").value("Priya Anchor"))      // students see the name and phone, not just an email
+                .andExpect(jsonPath("$.zoneIncharge.email").value(zic.getEmail()));
         mvc.perform(as(get("/api/student/contacts"), stranger)).andExpect(status().isNotFound());
     }
 }

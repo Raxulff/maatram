@@ -248,10 +248,10 @@ public class StudentService {
         checkLink(r.proofUrl());
         Contribution c = new Contribution();
         c.setStudent(user); c.setKind(ContributionKind.OUTSIDE); c.setCategory(ContributionCategory.OTHER);
-        c.setPlace(r.organisation().trim()); c.setTitle(r.title().trim()); c.setDescription(clean(r.description()));
+        c.setPlace(r.organisation() == null || r.organisation().isBlank() ? null : r.organisation().trim()); c.setTitle(r.title().trim()); c.setDescription(clean(r.description()));
         c.setDate(r.date()); c.setYear(r.date().getYear()); c.setProofUrl(clean(r.proofUrl()));
         Contribution saved = contributions.save(c);
-        notifier.zoneInchargesOfCollege(p.getCollege(), "CONTRIBUTION_WAITING", p.getName() + " from " + p.getCollege() + " claimed outside volunteering: " + saved.getTitle() + ".");
+        notifier.zoneInchargesOfCollege(p.getCollege(), "CONTRIBUTION_WAITING", p.getName() + " from " + p.getCollege() + " claimed volunteering: " + saved.getTitle() + ".");
         return saved;
     }
 

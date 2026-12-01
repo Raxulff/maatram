@@ -5,6 +5,7 @@ import java.time.Instant;
 
 @Entity
 @Table(name = "notifications")
+@EntityListeners(org.maatram.service.NotificationPushListener.class)   // every saved notification also goes out as a phone alert
 public class Notification {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
