@@ -2203,3 +2203,52 @@ html { scroll-behavior:smooth; }
 .demoBanner { position:sticky; top:0; z-index:60; display:flex; align-items:center; justify-content:center; gap:14px; padding:8px 16px; background:#1c150a; color:#ffd45a; font-size:14px; }
 .demoBanner button { padding:5px 14px !important; border-radius:999px !important; border:1px solid #ffd45a !important; background:transparent !important; color:#ffd45a !important; font-weight:700; cursor:pointer; }
 @media (max-width:520px) { .demoRoles { grid-template-columns:1fr; } .demoBanner { font-size:12.5px; } }
+
+/* =====================================================================
+   v30 - header story, richer: books stack in, a sun rises, clouds drift, the student blinks,
+         legs swing on each hop with a dust puff, a medal pops on, the cap is tossed and caught, light rings ripple.
+         Still only transform and opacity.
+   ===================================================================== */
+.gsBk, .gsSunG, .gsCloud, .gsDust, .gsLegL, .gsLegR, .gsEyes, .gsMedal, .gsRing, .gsTorso { transform-box:fill-box; }
+.gsBookShine { fill:rgba(255,255,255,.28); }
+/* books fall onto the stack one by one */
+.gsBk { transform-origin:50% 100%; animation:gsBkK 12s cubic-bezier(.2,1.4,.4,1) infinite; }
+.gsBk.b2 { animation-name:gsBkK2; } .gsBk.b3 { animation-name:gsBkK3; }
+@keyframes gsBkK  { 0% { opacity:0; transform:translate3d(0,-26px,0); } 3% { opacity:1; transform:translate3d(0,0,0) scale(1.03,.94); } 4.5%, 96% { opacity:1; transform:none; } 100% { opacity:0; transform:none; } }
+@keyframes gsBkK2 { 0%, 2% { opacity:0; transform:translate3d(0,-26px,0); } 5% { opacity:1; transform:translate3d(0,0,0) scale(1.03,.94); } 6.5%, 96% { opacity:1; transform:none; } 100% { opacity:0; transform:none; } }
+@keyframes gsBkK3 { 0%, 4% { opacity:0; transform:translate3d(0,-26px,0); } 7% { opacity:1; transform:translate3d(0,0,0) scale(1.03,.94); } 8.5%, 96% { opacity:1; transform:none; } 100% { opacity:0; transform:none; } }
+/* the sun rises with the student */
+.gsSunG { transform-origin:50% 50%; animation:gsSunK 12s ease-in-out infinite; }
+@keyframes gsSunK { 0% { opacity:0; transform:translate3d(0,22px,0) scale(.8); } 10% { opacity:.55; } 62% { opacity:.8; transform:translate3d(0,4px,0) scale(1); } 80% { opacity:1; transform:translate3d(0,-14px,0) scale(1.12); } 96% { opacity:.9; transform:translate3d(0,-16px,0) scale(1.12); } 100% { opacity:0; transform:translate3d(0,-16px,0) scale(1.12); } }
+.gsCloud { fill:#fff8e6; opacity:.9; animation:gsCloudK 14s linear infinite; }
+.gsCloud.c2 { animation-duration:19s; animation-delay:-7s; opacity:.7; }
+@keyframes gsCloudK { 0% { transform:translate3d(-14px,0,0); } 50% { transform:translate3d(10px,0,0); } 100% { transform:translate3d(-14px,0,0); } }
+/* the student blinks and breathes */
+.gsEyes { transform-origin:50% 50%; animation:gsBlink 3.4s ease-in-out infinite; }
+@keyframes gsBlink { 0%, 90%, 100% { transform:scaleY(1); } 93% { transform:scaleY(.1); } 96% { transform:scaleY(1); } }
+.gsTorso { transform-origin:50% 100%; animation:gsBreath 2.6s ease-in-out infinite; }
+@keyframes gsBreath { 0%, 100% { transform:scale(1); } 50% { transform:scale(1.015,1.03); } }
+/* legs swing on each hop */
+.gsLegL { transform-origin:50% 0%; animation:gsLegLK 12s ease-in-out infinite; }
+.gsLegR { transform-origin:50% 0%; animation:gsLegRK 12s ease-in-out infinite; }
+@keyframes gsLegLK { 0%, 43% { transform:rotate(0); } 45% { transform:rotate(16deg); } 48% { transform:rotate(-10deg); } 50%, 55% { transform:rotate(0); } 57% { transform:rotate(16deg); } 60% { transform:rotate(-10deg); } 62%, 100% { transform:rotate(0); } }
+@keyframes gsLegRK { 0%, 43% { transform:rotate(0); } 45% { transform:rotate(-14deg); } 48% { transform:rotate(12deg); } 50%, 55% { transform:rotate(0); } 57% { transform:rotate(-14deg); } 60% { transform:rotate(12deg); } 62%, 100% { transform:rotate(0); } }
+/* a little dust on each landing */
+.gsDust { fill:#e6d7b0; transform-origin:50% 100%; opacity:0; }
+.gsDust.d1 { animation:gsDust1 12s ease-out infinite; } .gsDust.d2 { animation:gsDust2 12s ease-out infinite; }
+@keyframes gsDust1 { 0%, 49.5% { opacity:0; transform:scale(.4); } 50.5% { opacity:.9; transform:scale(.8); } 55%, 100% { opacity:0; transform:scale(1.6,1.2); } }
+@keyframes gsDust2 { 0%, 61.5% { opacity:0; transform:scale(.4); } 62.5% { opacity:.9; transform:scale(.8); } 67%, 100% { opacity:0; transform:scale(1.6,1.2); } }
+/* a medal pops on at the top */
+.gsRibbonV { fill:none; stroke:#b3361c; stroke-width:.9; stroke-linejoin:round; }
+.gsMedal { transform-origin:50% 0%; opacity:0; animation:gsMedalK 12s cubic-bezier(.2,1.6,.4,1) infinite; }
+@keyframes gsMedalK { 0%, 67% { opacity:0; transform:scale(.2); } 71% { opacity:1; transform:scale(1.3) rotate(-10deg); } 74% { transform:scale(1) rotate(6deg); } 78%, 92% { opacity:1; transform:rotate(0); } 97%, 100% { opacity:0; } }
+/* the cap lands, then is tossed high and caught */
+@keyframes gsCapK { 0%, 63% { opacity:0; transform:translate3d(0,-14px,0) rotate(-200deg) scale(.6); } 69% { opacity:1; transform:translate3d(0,1px,0) rotate(6deg) scale(1.05); } 72%, 76% { opacity:1; transform:none; }
+  81% { transform:translate3d(0,-17px,0) rotate(-200deg) scale(1.1); } 86% { transform:translate3d(0,-19px,0) rotate(-340deg) scale(1.1); } 90% { transform:translate3d(0,1px,0) rotate(-362deg); } 92%, 100% { opacity:1; transform:rotate(-360deg); } }
+/* rings of light ripple out from the top */
+.gsRing { fill:none; stroke:#ffd45a; stroke-width:1.2; transform-origin:50% 50%; opacity:0; animation:gsRingK 12s ease-out infinite; }
+.gsRing.r2 { animation-delay:.5s; }
+@keyframes gsRingK { 0%, 70% { opacity:0; transform:scale(.4); } 72% { opacity:.9; } 84%, 100% { opacity:0; transform:scale(2.2); } }
+/* more confetti */
+.gsConf.q7 { left:58px; background:#ffd45a; animation-delay:.9s; } .gsConf.q8 { left:114px; background:#22b26b; animation-delay:1.05s; width:3px; }
+.gsT.t5 { animation-delay:1.3s; }

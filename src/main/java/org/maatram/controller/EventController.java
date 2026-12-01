@@ -198,6 +198,18 @@ public class EventController {
 
     // ---- Results ----
     /** What happened: attended (entry and exit), absent, without exit, walk-ins, seats, confirmations, late drops, by college. */
+    @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.HomeVisitService homeVisits;
+    public record HomesRequest(java.util.List<org.maatram.service.HomeVisitService.HomeInput> homes) {}
+    /** Physical verification with many homes: the list of families, one seat per home. */
+    @PutMapping("/api/office/events/{id}/homes")
+    @PreAuthorize(RUNNERS)
+    public java.util.List<Map<String, Object>> setHomes(Authentication auth, @PathVariable Long id, @RequestBody HomesRequest r) {
+        return homeVisits.setHomes(scoped(auth, id), r == null ? null : r.homes());
+    }
+    @GetMapping("/api/office/events/{id}/homes")
+    @PreAuthorize(RUNNERS)
+    public java.util.List<Map<String, Object>> homes(Authentication auth, @PathVariable Long id) { return homeVisits.list(scoped(auth, id)); }
+
     @GetMapping("/api/office/events/{id}/summary")
     @PreAuthorize(RUNNERS)
     public Map<String, Object> summary(Authentication auth, @PathVariable Long id) { return reports.summary(scoped(auth, id)); }

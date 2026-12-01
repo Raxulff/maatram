@@ -161,6 +161,7 @@ public class EventService {
         attendanceRepo.deleteAll(attendanceRepo.findByEvent(e));
         eventRoles.deleteAll(eventRoles.findByEvent(e));
         instructions.deleteAll(instructions.findByEventOrderByIdAsc(e));
+        if (homeVisitRepo != null) homeVisitRepo.deleteAll(homeVisitRepo.findByEventOrderByIdAsc(e));
         applications.deleteAll(applications.findByEvent(e));
         events.delete(e);
         audit.save(new AuditLog(actor.getId(), "EVENT_DELETED", "event", id, before, null, null));
@@ -260,6 +261,8 @@ public class EventService {
         if (p.getStatus() != ProfileStatus.VERIFIED) throw err(HttpStatus.FORBIDDEN, "Your profile must be verified to view events");
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false) private HomeVisitService homeVisits;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) private HomeVisitRepository homeVisitRepo;
     private StudentEventView view(Event e, EventApplication a, User student) {
         String fit = availability == null ? "UNKNOWN" : availability.fitFor(student, e.getStartAt(), e.getEndAt());
         var reach = availability == null ? null : availability.reach(student, e);
@@ -267,7 +270,13 @@ public class EventService {
         boolean assigned = a != null && a.getStatus() == ApplicationStatus.SELECTED && e.getStatus() != EventStatus.PUBLISHED && e.getStatus() != EventStatus.DRAFT;
         boolean hide = e.homeVisit() && !assigned;
         Boolean within = reach == null ? null : !reach.tooFar();
-        return new StudentEventView(e.getId(), e.getTitle(), e.getDescription(), hide ? "Address shared after you are assigned" : e.getVenue(), e.getZone(), hide ? null : e.getLocationLink(), e.getStartAt(),
+        String venue = hide ? "Address shared after you are assigned" : e.getVenue(), link = hide ? null : e.getLocationLink();
+        if (!hide && e.homeVisit() && homeVisits != null && homeVisits.hasHomes(e)) {          // a drive with many homes: show only this student's home
+            var h = homeVisits.homeOf(e, student);
+            venue = h.map(v -> v.getFamily() + " family, " + v.getAddress()).orElse("Your home is being assigned");
+            link = h.map(HomeVisit::getMapLink).orElse(null);
+        }
+        return new StudentEventView(e.getId(), e.getTitle(), e.getDescription(), venue, e.getZone(), link, e.getStartAt(),
                 e.getEndAt(), e.getApplyDeadline(), e.getStatus().name(),
                 a == null ? null : a.getResponse().name(), a == null ? null : a.getStatus().name(),
                 a == null || a.getEagerness() == null ? null : a.getEagerness().name(),

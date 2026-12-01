@@ -1139,12 +1139,14 @@ const starPath = (x, y, r) => `M${x} ${y - r}L${x + r * .28} ${y - r * .28}L${x 
 
 /* Top of the student planner: a student reads, the books become steps, they climb to the top and graduate. We are proud of them. */
 function GrowStory() {
-  const book = (x, y, w, cover, spine) => <g>
+  const book = (x, y, w, cover, spine, k) => <g className={`gsBk ${k}`}>
     <rect x={x} y={y} width={w} height="8" rx="1.6" fill={cover}/>
     <rect x={x + 4.6} y={y + 1.4} width={w - 6} height="5.2" rx="1" fill="url(#gsPages)"/>
     <path d={`M${x + 4.6} ${y + 3.1}H${x + w - 1.4}M${x + 4.6} ${y + 4.9}H${x + w - 1.4}`} className="gsLines"/>
     <rect x={x} y={y} width="3.4" height="8" rx="1.2" fill={spine}/>
+    <rect x={x + 3.4} y={y} width={w - 3.4} height="1.2" rx=".6" className="gsBookShine"/>
   </g>;
+  const dust = (x, y, k) => <g className={`gsDust ${k}`}><ellipse cx={x - 5} cy={y} rx="2.6" ry="1.2"/><ellipse cx={x + 5} cy={y} rx="2.6" ry="1.2"/><ellipse cx={x} cy={y - 1.5} rx="1.6" ry=".9"/></g>;
   return <div className="growStory" aria-hidden="true">
     <span className="gsHalo"/>
     <svg className="gsArt" viewBox="0 0 124 72" width="124" height="72">
@@ -1154,13 +1156,20 @@ function GrowStory() {
         <linearGradient id="gsPages" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#fffdf6"/><stop offset="1" stopColor="#eee2c4"/></linearGradient>
         <radialGradient id="gsBookGlow"><stop offset="0" stopColor="#fff3c4" stopOpacity=".95"/><stop offset="1" stopColor="#fff3c4" stopOpacity="0"/></radialGradient>
         <radialGradient id="gsTopGlow"><stop offset="0" stopColor="#ffd45a" stopOpacity=".7"/><stop offset="1" stopColor="#ffd45a" stopOpacity="0"/></radialGradient>
+        <radialGradient id="gsSun"><stop offset="0" stopColor="#ffe9a3"/><stop offset=".55" stopColor="#ffd45a" stopOpacity=".85"/><stop offset="1" stopColor="#ffd45a" stopOpacity="0"/></radialGradient>
       </defs>
+      {/* sky: a sun that rises as the student grows, two drifting clouds */}
+      <circle cx="98" cy="40" r="16" fill="url(#gsSun)" className="gsSunG"/>
+      <g className="gsCloud c1"><circle cx="14" cy="16" r="3.4"/><circle cx="18.5" cy="14.2" r="4.4"/><circle cx="23" cy="16.4" r="3.2"/><rect x="11" y="16" width="15" height="3.4" rx="1.7"/></g>
+      <g className="gsCloud c2"><circle cx="50" cy="8" r="2.4"/><circle cx="53.4" cy="6.8" r="3.2"/><circle cx="56.6" cy="8.4" r="2.3"/><rect x="48" y="8" width="11" height="2.6" rx="1.3"/></g>
       <ellipse cx="84" cy="24" rx="28" ry="21" fill="url(#gsTopGlow)" className="gsWin"/>
+      <circle cx="84" cy="20" r="10" className="gsRing r1"/><circle cx="84" cy="20" r="10" className="gsRing r2"/>
       <g className="gsRays">{Array.from({ length: 10 }).map((_, k) => <line key={k} x1="84" y1="3.5" x2="84" y2="-1" transform={`rotate(${k * 36} 84 18)`}/>)}</g>
       <ellipse cx="60" cy="70.4" rx="44" ry="1.8" className="gsShadow"/>
-      {book(20, 62, 80, "#1d6b38", "#0f4d27")}
-      {book(46, 54, 54, "#e09a00", "#b27a00")}
-      {book(70, 46, 30, "#2a2214", "#120d06")}
+      {book(20, 62, 80, "#1d6b38", "#0f4d27", "b1")}
+      {book(46, 54, 54, "#e09a00", "#b27a00", "b2")}
+      {book(70, 46, 30, "#2a2214", "#120d06", "b3")}
+      {dust(58, 54.4, "d1")}{dust(84, 46.4, "d2")}
       {/* 1. reading, sitting on the first book */}
       <g className="gsSit">
         <ellipse cx="37.5" cy="51" rx="11" ry="7.5" fill="url(#gsBookGlow)" className="gsReadGlow"/>
@@ -1186,10 +1195,13 @@ function GrowStory() {
       {/* 2. standing up and climbing the books, 3. graduating at the top */}
       <g className="gsStand">
         <ellipse cx="34" cy="62.4" rx="5.4" ry="1.1" className="gsFeetShadow"/>
-        <rect x="31.1" y="52" width="2.4" height="9.8" rx="1.2" fill="#2a2214"/><rect x="34.5" y="52" width="2.4" height="9.8" rx="1.2" fill="#2a2214"/>
-        <ellipse cx="32.1" cy="61.9" rx="2" ry=".95" fill="#1c150a"/><ellipse cx="35.9" cy="61.9" rx="2" ry=".95" fill="#1c150a"/>
-        <path d="M29.6 53L30.4 43.2Q34 40.8 37.6 43.2L38.4 53Z" fill="url(#gsShirt)"/>
-        <path d="M32.7 42.2L34 44.1L35.3 42.2" className="gsCollar"/>
+        <g className="gsLegL"><rect x="31.1" y="52" width="2.4" height="9.8" rx="1.2" fill="#2a2214"/><ellipse cx="32.1" cy="61.9" rx="2" ry=".95" fill="#1c150a"/></g>
+        <g className="gsLegR"><rect x="34.5" y="52" width="2.4" height="9.8" rx="1.2" fill="#2a2214"/><ellipse cx="35.9" cy="61.9" rx="2" ry=".95" fill="#1c150a"/></g>
+        <g className="gsTorso">
+          <path d="M29.6 53L30.4 43.2Q34 40.8 37.6 43.2L38.4 53Z" fill="url(#gsShirt)"/>
+          <path d="M32.7 42.2L34 44.1L35.3 42.2" className="gsCollar"/>
+          <g className="gsMedal"><path d="M32.9 44.4L34 47.2L35.1 44.4" className="gsRibbonV"/><circle cx="34" cy="48.2" r="1.7" fill="#ffd45a"/><circle cx="34" cy="48.2" r=".8" fill="#f0a800"/></g>
+        </g>
         <rect x="33" y="38.6" width="2" height="2.9" rx="1" fill="#d99764"/>
         <g className="gsArmsDown">
           <path d="M30.4 44.2Q28.6 48.2 29.6 51.6" className="gsSleeve"/><path d="M37.6 44.2Q39.4 48.2 38.4 51.6" className="gsSleeve"/>
@@ -1203,7 +1215,7 @@ function GrowStory() {
         </g>
         <circle cx="34" cy="34.6" r="5" fill="url(#gsSkin)"/>
         <path d="M29 34.2Q28.8 28.6 34 28.8Q39.4 28.6 39.1 34.3Q37.6 31.2 34.6 31.6Q31.2 31 29 34.2Z" fill="#1c150a"/>
-        <circle cx="32.3" cy="35.1" r=".55" fill="#1c150a"/><circle cx="35.7" cy="35.1" r=".55" fill="#1c150a"/>
+        <g className="gsEyes"><circle cx="32.3" cy="35.1" r=".55" fill="#1c150a"/><circle cx="35.7" cy="35.1" r=".55" fill="#1c150a"/></g>
         <path d="M32.6 37Q34 38.1 35.4 37" className="gsFace"/>
         <circle cx="31.5" cy="36.6" r=".9" className="gsCheek"/><circle cx="36.5" cy="36.6" r=".9" className="gsCheek"/>
         <g className="gsCapG">
@@ -1214,9 +1226,9 @@ function GrowStory() {
           <circle cx="34" cy="29.3" r=".7" fill="#ffd45a"/>
         </g>
       </g>
-      {[[66, 10, 2.4], [103, 7, 2], [107, 29, 1.8], [61, 31, 1.6]].map(([x, y, r], i) => <path key={i} d={starPath(x, y, r)} className={`gsT t${i + 1}`}/>)}
+      {[[66, 10, 2.4], [103, 7, 2], [107, 29, 1.8], [61, 31, 1.6], [84, 2, 2.2]].map(([x, y, r], i) => <path key={i} d={starPath(x, y, r)} className={`gsT t${i + 1}`}/>)}
     </svg>
-    {Array.from({ length: 7 }).map((_, i) => <i key={i} className={`gsConf q${i}`}/>)}
+    {Array.from({ length: 9 }).map((_, i) => <i key={i} className={`gsConf q${i}`}/>)}
     <div className="gsCaption"><span className="cap1">Studying hard</span><span className="cap2">Climbing, book by book</span><span className="cap3">Proud of you! You are becoming a leader</span></div>
   </div>;
 }
@@ -1765,9 +1777,17 @@ const EVENT_TEMPLATES_FALLBACK = [
   { key: "awareness", title: "Awareness camp", description: "Run an awareness camp with posters and short talks in the village. Training is given at the start.", durationHours: 4, capacity: 20, buffer: 6 },
 ];
 
+/* "Kumar | 12 Gandhi St, Avadi | https://maps..." one family per line; tabs from a pasted Excel sheet work too. */
+const parseHomes = text => String(text || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(l => {
+  const parts = (l.includes("|") ? l.split("|") : l.split("\t")).map(x => x.trim()).filter(Boolean);
+  const link = parts.find(x => /^https?:\/\//i.test(x)) || "";
+  const rest = parts.filter(x => x !== link);
+  return { family: rest[0] || "", address: rest.slice(1).join(", "), mapLink: link };
+});
+
 function OfficeEvents({ me }) {
   const zoneLead = me && me.role === "ZONE_INCHARGE";
-  const [templates, setTemplates] = useState(EVENT_TEMPLATES_FALLBACK); const [otherOpen, setOtherOpen] = useState(false);
+  const [templates, setTemplates] = useState(EVENT_TEMPLATES_FALLBACK); const [homesText, setHomesText] = useState(""); const [homesFor, setHomesFor] = useState(null); const [otherOpen, setOtherOpen] = useState(false);
   useEffect(() => { api("/api/office/event-templates").then(t => { if (Array.isArray(t) && t.length) setTemplates(t); }).catch(() => {}); }, []);
   const [events,setEvents]=useState([]); const [form,setForm]=useState(emptyEvent); const [editingId,setEditingId]=useState(null);
   const [notice,setNotice]=useState(""); const [zoneList,setZoneList]=useState([]); const [pickedZones,setPickedZones]=useState([]);
@@ -1801,15 +1821,19 @@ function OfficeEvents({ me }) {
   async function save(e) {
     e.preventDefault(); setNotice("");
     if(pickedZones.length===0) { setNotice("Choose at least one zone for this event."); return; }
-    if(!form.locationLink.trim()) { setNotice("Paste the venue's Google Maps link. It is required so students know where to go."); return; }
+    const homes = form.privateVisit ? parseHomes(homesText) : [];
+    if (homes.some(h => !h.family || !h.address)) { setNotice("Each home needs a family name and an address: Family | Address | map link"); return; }
+    const link0 = form.locationLink.trim() || (homes.find(h => h.mapLink) || {}).mapLink || "";
+    if(!link0) { setNotice("Paste the venue's Google Maps link. It is required so students know where to go."); return; }
     try {
-      const body=JSON.stringify({...form,zone:pickedZones.join(", "),locationLink:form.locationLink.trim()||null,
+      const body=JSON.stringify({...form,venue:form.venue.trim()||(homes.length?`Home visits (${homes.length} homes)`:""),zone:pickedZones.join(", "),locationLink:link0,
         startAt:new Date(form.startAt).toISOString(),endAt:new Date(form.endAt).toISOString(),
         applyDeadline:new Date(form.applyDeadline).toISOString(),
-        capacity:form.privateVisit?1:Number(form.capacity),buffer:Number(form.buffer),whatsappLink:form.whatsappLink||null,privateVisit:!!form.privateVisit,
+        capacity:form.privateVisit?Math.max(1,homes.length):Number(form.capacity),buffer:Number(form.buffer),whatsappLink:form.whatsappLink||null,privateVisit:!!form.privateVisit,
         venueLat:form.venueLat===""?null:Number(form.venueLat),venueLng:form.venueLng===""?null:Number(form.venueLng)});
-      await api(editingId?`/api/office/events/${editingId}`:"/api/office/events",{method:editingId?"PUT":"POST",body});
-      closeForm(); setNotice(editingId?"Event updated.":"Event created as a draft. Publish it when you are ready."); load();
+      const saved = await api(editingId?`/api/office/events/${editingId}`:"/api/office/events",{method:editingId?"PUT":"POST",body});
+      if (homes.length) await api(`/api/office/events/${saved.id || editingId}/homes`, { method: "PUT", body: JSON.stringify({ homes }) });
+      closeForm(); setHomesText(""); setNotice(homes.length ? `Saved with ${homes.length} homes, one seat each. Publish it when you are ready.` : editingId?"Event updated.":"Event created as a draft. Publish it when you are ready."); load();
     } catch(err){ setNotice(err.message); }
   }
   async function act(id,action) {
@@ -1913,8 +1937,12 @@ function OfficeEvents({ me }) {
         <div className="field full"><label>Title</label><input value={form.title} onChange={set("title")} placeholder="e.g. Palm seed plantation drive" required/></div>
         <div className="field full"><label>Description</label><textarea value={form.description} onChange={set("description")} placeholder="What will volunteers do?"/></div>
         <div className="field full"><label className={`visitToggle ${form.privateVisit ? "on" : ""}`}><input type="checkbox" checked={!!form.privateVisit} onChange={e => setForm(f => ({ ...f, privateVisit: e.target.checked, capacity: e.target.checked ? 1 : (f.capacity === 1 ? 10 : f.capacity), buffer: e.target.checked ? 2 : f.buffer }))}/>
-          <span><b>&#127968; Home visit (physical verification)</b><small>One student goes. Students see only the date and zone; the address and map show only to the student who gets the seat.</small></span></label></div>
-        <div className="field"><label>{form.privateVisit ? "Family's address (private)" : "Venue"}</label><input value={form.venue} onChange={set("venue")} placeholder={form.privateVisit ? "Door number, street, area" : ""} required/></div>
+          <span><b>&#127968; Home visit (physical verification)</b><small>One student per home. Add one home or a whole list. Students see only the date and zone; each address shows only to the student who gets that home.</small></span></label></div>
+        {form.privateVisit && <div className="field full homesField"><label>Homes to visit <small>(one family per line: Family name | Address | Google Maps link. You can paste rows from Excel.)</small></label>
+          <textarea rows={6} value={homesText} onChange={e => setHomesText(e.target.value)} placeholder={"Kumar | 12 Gandhi Street, Avadi | https://maps.google.com/...\nDevi | 4 Lake Road, Ambattur | https://maps.google.com/..."}/>
+          {(() => { const n = parseHomes(homesText).length; return n > 0 ? <small className="okNote">&#10003; {n} home{n === 1 ? "" : "s"} = {n} seat{n === 1 ? "" : "s"}. Each selected student gets the nearest free home and sees only that family's address.</small>
+            : <small className="muted">Leave empty for a single home and write its address below.</small>; })()}</div>}
+        <div className="field"><label>{form.privateVisit ? (parseHomes(homesText).length ? "Area name (optional)" : "Family's address (private)") : "Venue"}</label><input value={form.venue} onChange={set("venue")} placeholder={form.privateVisit ? "Door number, street, area" : ""} required={!(form.privateVisit && parseHomes(homesText).length)}/></div>
         <div className="field"><label>Venue Google Maps link <small>(required)</small></label><input type="url" required value={form.locationLink} onChange={e=>{ const v=e.target.value, c=coordsFromLink(v); setForm(f=>({...f,locationLink:v,venueLat:c?c[0]:"",venueLng:c?c[1]:""})); }} placeholder="https://maps.google.com/..."/>
           {form.locationLink.trim() && (form.venueLat!=="" ? <small className="okNote">&#10003; Location found. Students will see how far it is.</small>
             : <small className="muted">Open the place in Google Maps on a computer and copy the full link from the address bar (it has @12.9,80.2 in it), so students can see the distance.</small>)}</div>
@@ -1968,6 +1996,7 @@ function OfficeEvents({ me }) {
         <button className={`evBtn ${instr?.id===ev.id?"on":""}`} onClick={()=>showInstr(ev.id,true)}>Instructions</button>
         {["ALLOCATED","ONGOING","COMPLETED"].includes(ev.status) && <button className={`evBtn ${att===ev.id?"on":""}`} onClick={()=>{ const open=att===ev.id; closePanels(); if(!open) setAtt(ev.id); }}>Attendance</button>}
         {ev.status!=="DRAFT" && <button className={`evBtn ${announce?.id===ev.id?"on":""}`} onClick={()=>toggleAnnounce(ev.id)}>Announce</button>}
+        {ev.privateVisit && <button className={`evBtn ${homesFor?.id===ev.id?"on":""}`} onClick={async()=>{ if(homesFor?.id===ev.id){ setHomesFor(null); return; } try{ setHomesFor({id:ev.id,rows:await api(`/api/office/events/${ev.id}/homes`)}); }catch(err){ setNotice(err.message); } }}>Homes</button>}
         {["ALLOCATED","ONGOING","COMPLETED"].includes(ev.status) && <ExcelButton className="evBtn" path={`/api/office/events/${ev.id}/roster.xlsx`} name={`maatram-${ev.id}-seats.xlsx`} label="Seat list"/>}
         {ev.status==="COMPLETED" && <ExcelButton className="evBtn gold" path={`/api/office/events/${ev.id}/report.xlsx`} name={`maatram-${ev.id}-report.xlsx`} label="Event report"/>}
       </div>
@@ -1977,6 +2006,10 @@ function OfficeEvents({ me }) {
         {!["ONGOING","COMPLETED"].includes(ev.status) && <button className="evBtn ghost danger" onClick={()=>remove(ev)}>Delete</button>}
       </div>
       {att===ev.id && <AttendancePanel ev={ev} onChanged={load} onClose={()=>setAtt(null)} say={setNotice}/>}
+      {homesFor?.id===ev.id && <div className="evPanel"><div className="panelTop"><strong>Homes ({homesFor.rows.length})</strong><button type="button" className="panelClose" onClick={()=>setHomesFor(null)}>Close &#10005;</button></div>
+        {homesFor.rows.length===0 ? <small className="muted">No list of homes. This is a single home visit.</small> :
+        <ul>{homesFor.rows.map(h=><li key={h.id}><span><b>{h.family}</b><br/><small>{h.address}</small></span>
+          <span className="appRight">{h.studentName||h.studentEmail ? <span className="evPill selected">{h.studentName||h.studentEmail}</span> : <span className="evPill info">{["ALLOCATED","ONGOING","COMPLETED"].includes(ev.status)?"Not assigned yet":"Assigned after seats are given"}</span>}</span></li>)}</ul>}</div>}
       {announce?.id===ev.id && <div className="evPanel">
         <div className="panelTop"><strong>Send an announcement</strong><button type="button" className="panelClose" onClick={()=>setAnnounce(null)}>Close &#10005;</button></div>
         <div className="inlineForm">
