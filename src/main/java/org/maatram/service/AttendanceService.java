@@ -313,7 +313,7 @@ public class AttendanceService {
         if (e.getStatus() != EventStatus.ONGOING && e.getStatus() != EventStatus.COMPLETED)
             throw err(HttpStatus.CONFLICT, "Attendance is not open");
         if (status == null) throw err(HttpStatus.BAD_REQUEST, "Status is required");
-        String why = requireReason(reason);
+        String why = reason == null || reason.isBlank() ? (status == AttendanceStatus.PRESENT ? "Marked present" : "Marked absent") : reason.trim();   // no reason needed: just present or absent
         User student = users.findByEmail(email == null ? "" : email.trim().toLowerCase())
                 .orElseThrow(() -> err(HttpStatus.NOT_FOUND, "No user with that email"));
         if (student.getRole() != Role.STUDENT) throw err(HttpStatus.BAD_REQUEST, "Only students can be marked");
@@ -343,7 +343,7 @@ public class AttendanceService {
         Attendance a = attendance.findByEventAndStudent(e, student).orElseThrow(() -> err(HttpStatus.CONFLICT, "This student has not checked in"));
         if (a.getStatus() != AttendanceStatus.PRESENT) throw err(HttpStatus.CONFLICT, "This student has not checked in");
         if (a.getCheckOutAt() != null) throw err(HttpStatus.CONFLICT, "Exit is already recorded");
-        String why = e.getStatus() == EventStatus.COMPLETED ? requireReason(reason) : (reason == null || reason.isBlank() ? "Exit marked by staff" : reason.trim());
+        String why = reason == null || reason.isBlank() ? "Exit marked by staff" : reason.trim();
         a.setCheckOutAt(Instant.now()); a.setMarkedBy(actor.getId()); a.setEditReason(why); attendance.save(a);
         log(actor, "ATTENDANCE_EXIT_MANUAL", e, "IN", "OUT:" + student.getEmail(), why);
         syncContribution(e, a, actor.getId());

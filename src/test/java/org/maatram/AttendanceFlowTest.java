@@ -116,7 +116,7 @@ class AttendanceFlowTest {
         mvc.perform(as(post("/api/staff/events/" + e.getId() + "/attendance/manual").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"" + walkIn.getEmail() + "\",\"status\":\"PRESENT\",\"reason\":\"x\"}"), speaker)).andExpect(status().isForbidden());
         mvc.perform(as(post("/api/staff/events/" + e.getId() + "/attendance/manual").contentType(MediaType.APPLICATION_JSON)
-                .content(json("email", walkIn.getEmail(), "status", "PRESENT")), mod)).andExpect(status().isBadRequest());
+                .content(json("email", walkIn.getEmail(), "status", "PRESENT")), mod)).andExpect(status().isOk());   // no reason needed
         mvc.perform(as(post("/api/staff/events/" + e.getId() + "/attendance/manual").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"" + walkIn.getEmail() + "\",\"status\":\"PRESENT\",\"reason\":\"Arrived late, no phone\"}"), mod))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.walkIn").value(true));
@@ -133,9 +133,9 @@ class AttendanceFlowTest {
         mvc.perform(as(post("/api/staff/events/" + e.getId() + "/attendance/checkout").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"" + leftEarly.getEmail() + "\",\"reason\":\"x\"}"), spoc)).andExpect(status().isForbidden());
         mvc.perform(as(post("/api/staff/events/" + e.getId() + "/attendance/checkout").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"email\":\"" + leftEarly.getEmail() + "\"}"), mod)).andExpect(status().isBadRequest());
+                .content("{\"email\":\"" + leftEarly.getEmail() + "\"}"), mod)).andExpect(status().isOk());   // no reason needed
         mvc.perform(as(post("/api/staff/events/" + e.getId() + "/attendance/checkout").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"email\":\"" + leftEarly.getEmail() + "\",\"reason\":\"Signed the exit register\"}"), mod)).andExpect(status().isOk());
+                .content("{\"email\":\"" + leftEarly.getEmail() + "\",\"reason\":\"Signed the exit register\"}"), mod)).andExpect(status().isConflict());   // already out
         assertEquals(ContributionStatus.VERIFIED, contributions.findByStudent(leftEarly).get(0).getStatus());
         assertEquals(AttendanceStatus.ABSENT, attendance.findByEventAndStudent(e, absent).orElseThrow().getStatus());
         for (User u : new User[]{present, walkIn}) {

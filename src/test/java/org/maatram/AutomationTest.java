@@ -306,8 +306,8 @@ class AutomationTest {
     void eventTemplatesForOfficials() throws Exception {
         User zic = official(Role.ZONE_INCHARGE, "Zone 7");
         mvc.perform(as(get("/api/office/event-templates"), zic)).andExpect(status().isOk())
-                .andExpect(jsonPath("$", hasSize(5)))
-                .andExpect(jsonPath("$[*].key", contains("physical_verification", "tele_verification", "palm_seed_plantation", "awareness_camp", "other")))
+                .andExpect(jsonPath("$", hasSize(4)))
+                .andExpect(jsonPath("$[*].key", contains("physical_verification", "tele_verification", "palm_seed_plantation", "awareness_camp")))
                 .andExpect(jsonPath("$[0].durationHours").isNumber()).andExpect(jsonPath("$[0].capacity").isNumber())
                 .andExpect(jsonPath("$[0].buffer").isNumber()).andExpect(jsonPath("$[0].description", containsString("Bring")));
         mvc.perform(as(get("/api/office/event-templates"), student("T", "C"))).andExpect(status().isForbidden());

@@ -1906,3 +1906,11 @@ html { scroll-behavior:smooth; }
 .annCard h3 { margin:6px 0 4px; font-family:"Fraunces Variable", serif; font-size:24px; }
 .annMsg { margin:8px 0 10px; font-size:16px; line-height:1.5; white-space:pre-wrap; } .annMsg.big { font-size:17px; font-weight:600; }
 .annBtns { display:flex; gap:10px; justify-content:center; margin-top:18px; flex-wrap:wrap; } .annBtns > * { flex:1; min-width:140px; }
+/* attendance: just present or absent */
+.paToggle { display:inline-flex; gap:0; border-radius:999px; overflow:hidden; border:1px solid var(--line); }
+.paBtn { padding:8px 16px !important; border:0 !important; border-radius:0 !important; background:#fff !important; color:var(--muted) !important; font-weight:800; font-size:13px; cursor:pointer; transition:background-color .2s, color .2s !important; }
+.paBtn.p.on { background:#1d6b38 !important; color:#fff !important; animation:tickPop .4s cubic-bezier(.2,1.6,.4,1); }
+.paBtn.a.on { background:#b3361c !important; color:#fff !important; animation:tickPop .4s cubic-bezier(.2,1.6,.4,1); }
+.paBtn + .paBtn { border-left:1px solid var(--line) !important; }
+.otherName { display:flex; flex-direction:column; gap:8px; margin-top:12px; animation:riseIn .4s cubic-bezier(.16,1,.3,1) backwards; }
+.otherName input { padding:12px 14px; border-radius:14px; border:2px solid var(--gold); font-size:16px; font-weight:600; background:#fff; }

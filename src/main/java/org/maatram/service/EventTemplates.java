@@ -27,8 +27,5 @@ public final class EventTemplates {
                             + "Wear old clothes and slippers you can get muddy, bring a cap, water bottle and a small digging tool if you have one.", 4, 30),
             t("awareness_camp", "Awareness camp",
                     "Run a stall in a village or town to tell families about Maatram scholarships and help them fill the form. "
-                            + "Bring your college ID, pens, a charged phone and water; the banner and forms are given at the venue.", 5, 12),
-            t("other", "Other volunteering",
-                    "A Maatram activity that does not fit the other types. "
-                            + "Describe what volunteers will do, where to meet and what to bring.", 3, 10));
+                            + "Bring your college ID, pens, a charged phone and water; the banner and forms are given at the venue.", 5, 12));
 }

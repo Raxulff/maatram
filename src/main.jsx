@@ -1523,16 +1523,9 @@ function AttendancePanel({ ev, onChanged, onClose, say }) {
   }
   const who = r => r.name || shownEmail(r.email) || "Student";
   async function mark(r, status) {
-    let reason = "Marked by the office";
-    if (ev.status === "COMPLETED") { reason = await askText(`Why change ${who(r)} to ${status.toLowerCase()}?`, { title: "Correct attendance", placeholder: "Reason (required)", confirmText: "Save" }); if (!reason) return; }
-    if (await call("attendance/manual", { email: r.email, status, reason })) say(`${who(r)} marked ${status.toLowerCase()}.`);
+    if (await call("attendance/manual", { email: r.email, status })) showTick(`${who(r)}: ${status === "PRESENT" ? "present" : "absent"}`);
   }
   async function scanCode(c) { const r = c && c.trim() && await call("attendance/scan", { token: c.trim() }); if (r) { showTick(r.step === "OUT" ? `Exit: ${r.name || "recorded"}` : `Entry: ${r.name || "recorded"}`); say(r.step === "OUT" ? `Exit recorded: ${r.name || r.studentEmail}. This event now counts for them.` : `Entry recorded: ${r.name || r.studentEmail}. Scan their QR again when they leave.`); setCode(""); } }
-  async function markExit(r) {
-    let reason = "";
-    if (ev.status === "COMPLETED") { reason = await askText(`Why are you marking ${who(r)}'s exit now?`, { title: "Mark exit", placeholder: "Reason (required)", confirmText: "Mark exit" }); if (!reason) return; }
-    if (await call("attendance/checkout", { email: r.email, reason })) say(`Exit recorded for ${who(r)}.`);
-  }
   const hm = t => t ? new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
   async function camera() {
     if (!("BarcodeDetector" in window)) { say("Camera scanning is not supported in this browser. Paste the code instead."); return; }
@@ -1561,9 +1554,8 @@ function AttendancePanel({ ev, onChanged, onClose, say }) {
         <span><b>{who(r)}</b>{!r.selected ? <small> · walk-in</small> : null}{r.reason && r.reason !== "Marked by the office" ? <><br/><small>{r.reason}</small></> : null}</span>
         <span className="appRight">{r.checkInAt && <small className="inOut">In {hm(r.checkInAt)}{r.checkOutAt ? ` · Out ${hm(r.checkOutAt)}` : " · not out yet"}</small>}
           <span className={`evPill att-${(r.status || "none").toLowerCase()}`}>{r.status === "PRESENT" ? (r.checkOutAt ? "In & out" : "Inside") : r.status ? r.status.charAt(0) + r.status.slice(1).toLowerCase() : "Not marked"}</span>
-          {r.status === "PRESENT" && !r.checkOutAt && <button type="button" className="miniBtn ok" disabled={busy} onClick={() => markExit(r)}>Mark exit</button>}
-          {r.status !== "PRESENT" && <button type="button" className="miniBtn ok" disabled={busy} onClick={() => mark(r, "PRESENT")}>Present (in &amp; out)</button>}
-          {r.status !== "ABSENT" && <button type="button" className="miniBtn" disabled={busy} onClick={() => mark(r, "ABSENT")}>Absent</button>}</span></li>)}</ul>}
+          <span className="paToggle"><button type="button" className={`paBtn p ${r.status === "PRESENT" && r.checkOutAt ? "on" : ""}`} disabled={busy} onClick={() => mark(r, "PRESENT")}>Present</button>
+            <button type="button" className={`paBtn a ${r.status === "ABSENT" ? "on" : ""}`} disabled={busy} onClick={() => mark(r, "ABSENT")}>Absent</button></span></span></li>)}</ul>}
       {ev.status === "ONGOING" && <>
         <div className="inlineForm"><strong>Scan the student's QR at entry, and again when they leave</strong>
           <button type="button" className="evBtn" onClick={camera}>Scan with camera</button>
@@ -1571,8 +1563,7 @@ function AttendancePanel({ ev, onChanged, onClose, say }) {
           <button type="button" className="evBtn dark" disabled={busy} onClick={() => scanCode(code)}>Record</button></div>
         <div className="inlineForm"><strong>Walk-in (not selected but came)</strong>
           <input placeholder="student email" value={walkIn.email} onChange={e => setWalkIn({ ...walkIn, email: e.target.value })}/>
-          <input placeholder="reason (required)" value={walkIn.reason} onChange={e => setWalkIn({ ...walkIn, reason: e.target.value })}/>
-          <button type="button" className="evBtn dark" disabled={busy} onClick={async () => { if (!walkIn.email.trim() || !walkIn.reason.trim()) { say("Enter the email and a reason."); return; } if (await call("attendance/manual", { email: walkIn.email.trim(), status: "PRESENT", reason: walkIn.reason.trim() })) { say("Walk-in marked present."); setWalkIn({ email: "", reason: "" }); } }}>Mark present</button></div>
+          <button type="button" className="evBtn dark" disabled={busy} onClick={async () => { if (!walkIn.email.trim()) { say("Enter the student's email."); return; } if (await call("attendance/manual", { email: walkIn.email.trim(), status: "PRESENT" })) { say("Walk-in marked present."); setWalkIn({ email: "", reason: "" }); } }}>Mark present</button></div>
         <div><button type="button" className="evBtn gold" disabled={busy} onClick={complete}>Complete event</button> <small className="muted">or leave it: it completes by itself 3 hours after the end.</small></div>
       </>}
       {ev.status === "COMPLETED" && <div className="reportReady"><b>&#127881; The report is ready</b><p>Who came (entry and exit), who was absent and the college-wise count.</p>
@@ -1594,7 +1585,7 @@ const EVENT_TEMPLATES_FALLBACK = [
 
 function OfficeEvents({ me }) {
   const zoneLead = me && me.role === "ZONE_INCHARGE";
-  const [templates, setTemplates] = useState(EVENT_TEMPLATES_FALLBACK);
+  const [templates, setTemplates] = useState(EVENT_TEMPLATES_FALLBACK); const [otherOpen, setOtherOpen] = useState(false);
   useEffect(() => { api("/api/office/event-templates").then(t => { if (Array.isArray(t) && t.length) setTemplates(t); }).catch(() => {}); }, []);
   const [events,setEvents]=useState([]); const [form,setForm]=useState(emptyEvent); const [editingId,setEditingId]=useState(null);
   const [notice,setNotice]=useState(""); const [zoneList,setZoneList]=useState([]); const [pickedZones,setPickedZones]=useState([]);
@@ -1609,6 +1600,7 @@ function OfficeEvents({ me }) {
 
   function openNew() { setEditingId(null); setForm(emptyEvent); setPickedZones(zoneLead && me.zone ? [me.zone] : []); setShowForm(true); }
   function applyTemplate(t) {
+    setOtherOpen(false);
     const visit = /physical|^pv$/i.test(t.key || t.title);
     setForm(f => { const out = { ...f, title: t.title, description: t.description, capacity: visit ? 1 : t.capacity, buffer: visit ? 2 : t.buffer, privateVisit: visit };
       if (f.startAt) out.endAt = localInput(new Date(new Date(f.startAt).getTime() + (t.durationHours || 3) * 3600e3)); return out; });
@@ -1731,7 +1723,9 @@ function OfficeEvents({ me }) {
     {showForm && <form className="evForm" onSubmit={save}>
       <div className="formTop"><h3>{editingId?"Edit volunteering":"Create a volunteering"}</h3><button type="button" className="panelClose" onClick={closeForm}>Close &#10005;</button></div>
       {!editingId && <div className="tplRow"><span>Start from a template</span><div>{templates.map((t, i) => <button type="button" key={t.key} className={`tplChip ${form.title === t.title ? "on" : ""}`} style={{ animationDelay: `${i * 50}ms` }} onClick={() => applyTemplate(t)}>
-        <b>{t.title}</b><small>{t.capacity} seats · {t.durationHours} h</small></button>)}</div>
+        <b>{t.title}</b><small>{t.capacity} seats · {t.durationHours} h</small></button>)}
+        <button type="button" className={`tplChip ${otherOpen ? "on" : ""}`} onClick={() => { setOtherOpen(true); setForm(f => ({ ...f, title: "", description: "", privateVisit: false })); }}><b>Others</b><small>name it yourself</small></button></div>
+        {otherOpen && <div className="otherName"><b>What is the volunteering called?</b><input autoFocus value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} aria-label="Volunteering name"/></div>}
         <p className="muted">Then pick the best day below (it shows how many students are free), and the venue. Everything else is filled in for you.</p></div>}
       <div className="evFormGrid">
         <div className="field full"><label>Title</label><input value={form.title} onChange={set("title")} placeholder="e.g. Palm seed plantation drive" required/></div>
@@ -1742,14 +1736,13 @@ function OfficeEvents({ me }) {
         <div className="field"><label>Venue Google Maps link <small>(required)</small></label><input type="url" required value={form.locationLink} onChange={e=>{ const v=e.target.value, c=coordsFromLink(v); setForm(f=>({...f,locationLink:v,venueLat:c?c[0]:"",venueLng:c?c[1]:""})); }} placeholder="https://maps.google.com/..."/>
           {form.locationLink.trim() && (form.venueLat!=="" ? <small className="okNote">&#10003; Location found. Students will see how far it is.</small>
             : <small className="muted">Open the place in Google Maps on a computer and copy the full link from the address bar (it has @12.9,80.2 in it), so students can see the distance.</small>)}</div>
-        {zoneLead ? <div className="field full"><label>Zone</label><div className="zonePick"><span className="zoneChip on">{me.zone}</span></div></div> :
-        <div className="field full"><label>Zones</label>
+        <div className="field full"><label>Zones invited {zoneLead && <small>(your zone is always included; add any other zone too)</small>}</label>
           <div className="zonePick" role="group" aria-label="Zones">
-            <button type="button" className={`zoneChip ${zoneList.length>0&&pickedZones.length===zoneList.length?"on":""}`} onClick={()=>setPickedZones(pickedZones.length===zoneList.length?[]:[...zoneList])}>All zones</button>
+            <button type="button" className={`zoneChip ${zoneList.length>0&&pickedZones.length===zoneList.length?"on":""}`} onClick={()=>setPickedZones(pickedZones.length===zoneList.length?(zoneLead?[me.zone]:[]):[...zoneList])}>All zones</button>
             {zoneList.map(z=><button type="button" key={z} className={`zoneChip ${pickedZones.includes(z)?"on":""}`} aria-pressed={pickedZones.includes(z)}
-              onClick={()=>setPickedZones(pickedZones.includes(z)?pickedZones.filter(x=>x!==z):[...pickedZones,z])}>{z}</button>)}
+              onClick={()=>{ if(zoneLead && z===me.zone) return; setPickedZones(pickedZones.includes(z)?pickedZones.filter(x=>x!==z):[...pickedZones,z]); }}>{z}{zoneLead && z===me.zone ? " ★" : ""}</button>)}
             {zoneList.length===0 && <small className="muted">No zones yet. Add colleges with zones first.</small>}
-          </div></div>}
+          </div></div>
         <div className="field full"><PlannerPanel zones={pickedZones} startAt={form.startAt} endAt={form.endAt} capacity={form.capacity} lat={form.venueLat} lng={form.venueLng}
           onPick={(startAt, endAt) => setForm(f => { const dl = new Date(new Date(startAt).getTime() - 2 * 864e5); const keep = seatsLocked || (f.applyDeadline && f.applyDeadline < startAt);
             return { ...f, startAt, endAt, applyDeadline: keep ? f.applyDeadline : localInput(dl > new Date() ? dl : new Date(Date.now() + 3600e3)) }; })}/></div>
