@@ -134,4 +134,24 @@ class EventFlowTest {
                 + "\",\"applyDeadline\":\"" + start.minusSeconds(3600) + "\",\"capacity\":1}";
         mvc.perform(as(post("/api/office/events").contentType(MediaType.APPLICATION_JSON).content(bad), mod)).andExpect(status().isBadRequest());
     }
+
+    @Test
+    void homeVisitHidesTheAddressUntilAssigned() throws Exception {
+        User mod = user(Role.MODERATOR, null);
+        User st = user(Role.STUDENT, ProfileStatus.VERIFIED);
+        Instant start = Instant.now().plus(10, ChronoUnit.DAYS);
+        String body = "{\"title\":\"Physical verification\",\"venue\":\"12 Gandhi Street, Avadi\",\"locationLink\":\"https://maps.google.com/?q=13.1,80.1\",\"startAt\":\"" + start
+                + "\",\"capacity\":5,\"privateVisit\":true}";
+        String res = mvc.perform(as(post("/api/office/events").contentType(MediaType.APPLICATION_JSON).content(body), mod))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.capacity").value(1)).andExpect(jsonPath("$.privateVisit").value(true))
+                .andReturn().getResponse().getContentAsString();
+        long id = Long.parseLong(res.replaceAll(".*\"id\":(\\d+).*", "$1"));
+        mvc.perform(as(post("/api/office/events/" + id + "/publish"), mod)).andExpect(status().isOk());
+        // before a seat: no address, no map link, no distance
+        mvc.perform(as(get("/api/student/events"), st)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id==" + id + ")].venue").value("Address shared after you are assigned"))
+                .andExpect(jsonPath("$[?(@.id==" + id + ")].locationLink").value(org.hamcrest.Matchers.contains((Object) null)))
+                .andExpect(jsonPath("$[?(@.id==" + id + ")].privateVisit").value(true))
+                .andExpect(content().string(not(containsString("Gandhi Street"))));
+    }
 }

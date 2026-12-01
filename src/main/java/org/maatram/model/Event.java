@@ -22,11 +22,15 @@ public class Event {
     /** Venue position, used to keep events within each student's travel range. */
     private Double venueLat;
     private Double venueLng;
+    /** A home visit (physical verification): one student, and the address stays hidden until a student is assigned. */
+    private Boolean privateVisit;
     @Enumerated(EnumType.STRING) @Column(nullable = false)
     private EventStatus status = EventStatus.DRAFT;
     private Long createdBy;
 
     public Long getId() { return id; }
+    @com.fasterxml.jackson.annotation.JsonIgnore public boolean homeVisit() { return Boolean.TRUE.equals(privateVisit); } public void setPrivateVisit(Boolean v) { privateVisit = v; }
+    public Boolean getPrivateVisit() { return privateVisit; }
     public String getTitle() { return title; } public void setTitle(String v) { title = v; }
     public String getDescription() { return description; } public void setDescription(String v) { description = v; }
     public String getVenue() { return venue; } public void setVenue(String v) { venue = v; }

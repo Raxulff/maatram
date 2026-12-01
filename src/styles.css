@@ -1880,3 +1880,29 @@ html { scroll-behavior:smooth; }
 .repMark { font-style:normal; font-weight:900; font-size:14px; color:#2a1d00; display:inline-block; animation:spinIn .6s cubic-bezier(.2,1.4,.4,1); }
 @keyframes spinIn { from { transform:rotate(-180deg) scale(.4); opacity:0; } to { transform:none; opacity:1; } }
 .avQuick > .muted { align-self:center; font-size:13px; }
+
+/* =====================================================================
+   v24 - home visits (address locked until assigned) and the announcement pop-up
+   ===================================================================== */
+.lockLi { color:#7a5b00; font-weight:700; }
+.fact.lockFact { background:linear-gradient(135deg,#fff7d6,#ffeaa0) !important; border-color:#f0d26a !important; grid-column:span 2; }
+.fact.lockFact small { line-height:1.45; }
+.visitToggle { display:flex !important; flex-direction:row !important; align-items:flex-start; gap:12px !important; padding:14px 16px; border-radius:16px; border:1px solid var(--line); background:#fff; cursor:pointer; transition:background-color .3s, border-color .3s; }
+.visitToggle input { margin-top:4px; width:18px; height:18px; accent-color:#1c150a; }
+.visitToggle span { display:flex; flex-direction:column; gap:2px; } .visitToggle small { color:var(--muted); font-weight:500; }
+.visitToggle.on { background:#fff7d6; border-color:#f0c63a; }
+.annBack { position:fixed; inset:0; z-index:3500; display:grid; place-items:center; padding:20px; background:rgba(20,15,6,.62); animation:annFade .35s ease both; }
+@keyframes annFade { from { opacity:0; } to { opacity:1; } }
+.annCard { position:relative; width:min(460px,100%); padding:30px 28px 24px; border-radius:28px; background:#fffdf8; text-align:center; box-shadow:0 40px 80px -30px rgba(0,0,0,.6);
+  animation:annPop .7s cubic-bezier(.2,1.4,.4,1) both; }
+@keyframes annPop { 0% { opacity:0; transform:translate3d(0,60px,0) scale(.85); } 60% { opacity:1; transform:translate3d(0,-6px,0) scale(1.02); } 100% { transform:none; } }
+.annIcon { position:relative; width:86px; height:86px; margin:-70px auto 10px; display:grid; place-items:center; border-radius:50%; background:var(--gold); box-shadow:0 0 0 8px #fffdf8; font-size:40px; }
+.annIcon span { display:inline-block; animation:annShake 1.4s cubic-bezier(.36,.07,.19,.97) .5s 2; }
+@keyframes annShake { 0%,100% { transform:rotate(0); } 15% { transform:rotate(-14deg) scale(1.1); } 30% { transform:rotate(10deg); } 45% { transform:rotate(-8deg); } 60% { transform:rotate(5deg); } }
+.annIcon i { position:absolute; inset:0; border-radius:50%; border:3px solid var(--gold); opacity:0; animation:annRing 1.8s cubic-bezier(.2,.8,.2,1) .4s infinite; }
+.annIcon i:nth-child(3) { animation-delay:1s; } .annIcon i:nth-child(4) { animation-delay:1.6s; }
+@keyframes annRing { 0% { opacity:.8; transform:scale(1); } 100% { opacity:0; transform:scale(1.9); } }
+.annKicker { margin:0; font-size:12px; font-weight:800; letter-spacing:.1em; text-transform:uppercase; color:#9a7400; }
+.annCard h3 { margin:6px 0 4px; font-family:"Fraunces Variable", serif; font-size:24px; }
+.annMsg { margin:8px 0 10px; font-size:16px; line-height:1.5; white-space:pre-wrap; } .annMsg.big { font-size:17px; font-weight:600; }
+.annBtns { display:flex; gap:10px; justify-content:center; margin-top:18px; flex-wrap:wrap; } .annBtns > * { flex:1; min-width:140px; }

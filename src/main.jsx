@@ -1252,7 +1252,8 @@ function PlannerPanel({ zones, startAt, endAt, capacity, lat, lng, onPick }) {
 const dueText = d => new Date(d).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const eagerName = k => (EAGER.find(x => x[0] === k) || ["", "Medium"])[1];
 
-const isFar = ev => ev.distanceKm != null && ev.travelKm > 0 && ev.distanceKm > ev.travelKm;   // a range of 0 means no limit
+const isFar = ev => ev.withinRange === false || (ev.distanceKm != null && ev.travelKm > 0 && ev.distanceKm > ev.travelKm);
+const hiddenPlace = ev => ev.privateVisit && !ev.locationLink && ev.distanceKm == null && /after you are assigned/i.test(ev.venue || "");   // a range of 0 means no limit
 function evState(ev) {
   if (ev.status === "PUBLISHED" && isFar(ev) && ev.myResponse !== "ACCEPTED") return ["far", "Too far for you"];
   if (ev.status === "PUBLISHED") return ev.myResponse === "ACCEPTED" ? ["accepted", `You accepted · ${eagerName(ev.myEagerness)}`] : ev.myResponse === "DECLINED" ? ["declined", "You declined"] : ["open", "Open"];
@@ -1319,7 +1320,8 @@ function EventTicket({ ev, spoc, onOpen, i = 0 }) {
       <div className="tktTop"><h3>{ev.title}</h3><span className={`evPill ${cls}`}>{label}</span></div>
       <ul className="tktFacts">
         <li><i aria-hidden="true">&#128339;</i>{clock(ev.startAt)} - {clock(ev.endAt)}</li>
-        <li><i aria-hidden="true">&#128205;</i>{ev.venue}</li>
+        {hiddenPlace(ev) ? <li className="lockLi"><i aria-hidden="true">&#128274;</i>Home visit · address after you are assigned{ev.withinRange === true ? " · within your range" : ""}</li> : <li><i aria-hidden="true">&#128205;</i>{ev.venue}</li>}
+        {ev.privateVisit && !hiddenPlace(ev) && <li className="auto"><i aria-hidden="true">&#127968;</i>Your home visit</li>}
         {ev.distanceKm != null && <li className={isFar(ev) ? "far" : "near"}><i aria-hidden="true">&#128663;</i>{kmText(ev.distanceKm)} from {ev.distanceFrom === "where you are now" ? "you" : `your ${ev.distanceFrom || "home"}`}</li>}
         {ev.autoJoined && ev.myResponse === "ACCEPTED" && <li className="auto"><i aria-hidden="true">&#9889;</i>Joined automatically</li>}
         {spoc && <li className="auto"><i aria-hidden="true">&#9733;</i>You are the SPOC</li>}
@@ -1438,7 +1440,8 @@ function EventSheet({ ev, spoc, onClose, respond, confirmSeat, onSetAvailability
       <div className="sheetBody">
         {ev.myStatus === "SELECTED" && ev.status !== "COMPLETED" && <SeatConfirm ev={ev} confirmSeat={confirmSeat} giveUp={() => respond(ev.id, "DECLINED")}/>}
         <div className="factGrid">
-          <div className="fact"><span>Venue</span><b>{ev.venue}</b>{safeUrl(ev.locationLink) && <a href={ev.locationLink} target="_blank" rel="noopener noreferrer">Open in maps &rarr;</a>}</div>
+          {hiddenPlace(ev) ? <div className="fact lockFact"><span>&#128274; Address</span><b>Shared after you are assigned</b><small>This is a home visit for one student. To keep the family's privacy, the address shows only to the student who gets it.{ev.withinRange === true ? " It is within your travel range." : ev.withinRange === false ? " It is beyond your travel range." : ""}</small></div>
+          : <div className="fact"><span>{ev.privateVisit ? "Home address" : "Venue"}</span><b>{ev.venue}</b>{safeUrl(ev.locationLink) && <a href={ev.locationLink} target="_blank" rel="noopener noreferrer">Open in maps &rarr;</a>}</div>}
           {ev.distanceKm != null && <div className={`fact ${isFar(ev) ? "farFact" : ""}`}><span>Distance</span><b>About {kmText(ev.distanceKm)}</b><small>from {ev.distanceFrom === "where you are now" ? "where you are now" : `your ${ev.distanceFrom || "home"}`} · your range {ev.travelKm} km</small></div>}
           <div className="fact"><span>Time</span><b>{clock(ev.startAt)} - {clock(ev.endAt)}</b><small>{longDay(ev.startAt)}</small></div>
           {ev.zone && <div className="fact"><span>Zone</span><b>{ev.zone}</b></div>}
@@ -1487,7 +1490,7 @@ function EventSheet({ ev, spoc, onClose, respond, confirmSeat, onSetAvailability
   </section>;
 }
 
-const emptyEvent={title:"",description:"",venue:"",locationLink:"",startAt:"",endAt:"",applyDeadline:"",capacity:10,buffer:2,whatsappLink:"",venueLat:"",venueLng:"",venueArea:""};
+const emptyEvent={title:"",description:"",venue:"",locationLink:"",startAt:"",endAt:"",applyDeadline:"",capacity:10,buffer:2,whatsappLink:"",venueLat:"",venueLng:"",venueArea:"",privateVisit:false};
 
 function ZoneAttendance({ me }) {
   const [list, setList] = useState(null); const [openId, setOpenId] = useState(null); const [notice, setNotice] = useState("");
@@ -1607,7 +1610,8 @@ function OfficeEvents({ me }) {
 
   function openNew() { setEditingId(null); setForm(emptyEvent); setPickedZones(zoneLead && me.zone ? [me.zone] : []); setShowForm(true); }
   function applyTemplate(t) {
-    setForm(f => { const out = { ...f, title: t.title, description: t.description, capacity: t.capacity, buffer: t.buffer };
+    const visit = /physical|^pv$/i.test(t.key || t.title);
+    setForm(f => { const out = { ...f, title: t.title, description: t.description, capacity: visit ? 1 : t.capacity, buffer: visit ? 2 : t.buffer, privateVisit: visit };
       if (f.startAt) out.endAt = localInput(new Date(new Date(f.startAt).getTime() + (t.durationHours || 3) * 3600e3)); return out; });
     showTick(`${t.title} filled in`);
   }
@@ -1615,7 +1619,7 @@ function OfficeEvents({ me }) {
     setEditingId(ev.id);
     setForm({ title:ev.title, description:ev.description||"", venue:ev.venue, locationLink:ev.locationLink||"", startAt:toLocalInput(ev.startAt), endAt:toLocalInput(ev.endAt),
       applyDeadline:toLocalInput(ev.applyDeadline), capacity:ev.capacity, buffer:ev.buffer, whatsappLink:ev.whatsappLink||"",
-      venueLat:ev.venueLat??"", venueLng:ev.venueLng??"", venueArea:"" });
+      venueLat:ev.venueLat??"", venueLng:ev.venueLng??"", venueArea:"", privateVisit:!!ev.privateVisit });
     setPickedZones((ev.zone||"").split(",").map(z=>z.trim()).filter(Boolean));
     setShowForm(true); window.scrollTo({top:0,behavior:"smooth"});
   }
@@ -1628,7 +1632,7 @@ function OfficeEvents({ me }) {
       const body=JSON.stringify({...form,zone:pickedZones.join(", "),locationLink:form.locationLink.trim()||null,
         startAt:new Date(form.startAt).toISOString(),endAt:new Date(form.endAt).toISOString(),
         applyDeadline:new Date(form.applyDeadline).toISOString(),
-        capacity:Number(form.capacity),buffer:Number(form.buffer),whatsappLink:form.whatsappLink||null,
+        capacity:form.privateVisit?1:Number(form.capacity),buffer:Number(form.buffer),whatsappLink:form.whatsappLink||null,privateVisit:!!form.privateVisit,
         venueLat:form.venueLat===""?null:Number(form.venueLat),venueLng:form.venueLng===""?null:Number(form.venueLng)});
       await api(editingId?`/api/office/events/${editingId}`:"/api/office/events",{method:editingId?"PUT":"POST",body});
       closeForm(); setNotice(editingId?"Event updated.":"Event created as a draft. Publish it when you are ready."); load();
@@ -1732,7 +1736,9 @@ function OfficeEvents({ me }) {
       <div className="evFormGrid">
         <div className="field full"><label>Title</label><input value={form.title} onChange={set("title")} placeholder="e.g. Palm seed plantation drive" required/></div>
         <div className="field full"><label>Description</label><textarea value={form.description} onChange={set("description")} placeholder="What will volunteers do?"/></div>
-        <div className="field"><label>Venue</label><input value={form.venue} onChange={set("venue")} required/></div>
+        <div className="field full"><label className={`visitToggle ${form.privateVisit ? "on" : ""}`}><input type="checkbox" checked={!!form.privateVisit} onChange={e => setForm(f => ({ ...f, privateVisit: e.target.checked, capacity: e.target.checked ? 1 : (f.capacity === 1 ? 10 : f.capacity), buffer: e.target.checked ? 2 : f.buffer }))}/>
+          <span><b>&#127968; Home visit (physical verification)</b><small>One student goes. Students see only the date and zone; the address and map show only to the student who gets the seat.</small></span></label></div>
+        <div className="field"><label>{form.privateVisit ? "Family's address (private)" : "Venue"}</label><input value={form.venue} onChange={set("venue")} placeholder={form.privateVisit ? "Door number, street, area" : ""} required/></div>
         <div className="field"><label>Venue location link <small>(optional)</small></label><input type="url" value={form.locationLink} onChange={e=>{ const v=e.target.value, c=coordsFromLink(v); setForm(f=>({...f,locationLink:v,...(c?{venueLat:c[0],venueLng:c[1],venueArea:""}:{})})); }} placeholder="https://maps.google.com/..."/></div>
         <div className="field"><label>Venue area on the map <small>(for travel ranges)</small></label>
           <select value={form.venueArea} onChange={e=>{ const p=placeBy(e.target.value); setForm(f=>({...f,venueArea:e.target.value,venueLat:p?p[1]:"",venueLng:p?p[2]:""})); }}>
@@ -1754,7 +1760,7 @@ function OfficeEvents({ me }) {
         <div className="field"><label>Starts</label><input type="datetime-local" value={form.startAt} onChange={set("startAt")} required/></div>
         <div className="field"><label>Ends</label><input type="datetime-local" value={form.endAt} onChange={set("endAt")} required/></div>
         <div className="field"><label>Apply deadline</label><input type="datetime-local" value={form.applyDeadline} onChange={set("applyDeadline")} disabled={seatsLocked} required/></div>
-        <div className="field"><label>Capacity</label><input type="number" min="1" value={form.capacity} onChange={set("capacity")} disabled={seatsLocked} required/></div>
+        <div className="field"><label>Capacity</label><input type="number" min="1" value={form.privateVisit ? 1 : form.capacity} onChange={set("capacity")} disabled={seatsLocked || form.privateVisit} required/>{form.privateVisit && <small className="muted">A home visit is one student. The waitlist covers drop-outs.</small>}</div>
         <div className="field"><label>Waitlist buffer</label><input type="number" min="0" value={form.buffer} onChange={set("buffer")} disabled={seatsLocked}/></div>
         <div className="field"><label>Group link <small>(optional, the event page already works as the group)</small></label><input type="url" value={form.whatsappLink} onChange={set("whatsappLink")} placeholder="https://chat.whatsapp.com/..."/></div>
       </div>
@@ -2142,6 +2148,28 @@ function OutsideVolunteering({ list, onAdded }) {
   </section>;
 }
 
+/* Announcements and seat messages pop up as soon as the student opens the app, so nobody misses them. */
+const POPUP_TYPES = /ANNOUNCE|CONFIRM|DAY_BEFORE|SELECTED|WAITLIST|RELEASED|PROMOTED/;
+function AnnouncementPopup({ onOpenEvent }) {
+  const [items, setItems] = useState([]); const [i, setI] = useState(0);
+  useEffect(() => { api("/api/notifications").then(r => setItems((r.items || []).filter(n => !n.readAt && POPUP_TYPES.test(n.type || "")).slice(0, 5))).catch(() => {}); }, []);
+  if (!items.length || i >= items.length) return null;
+  const n = items[i];
+  const done = () => { api(`/api/notifications/${n.id}/read`, { method: "POST" }).catch(() => {}); setI(i + 1); };
+  const isAnn = /ANNOUNCE/.test(n.type);
+  const [head, ...rest] = String(n.message).split(": ");
+  return createPortal(<div className="annBack" role="dialog" aria-modal="true" aria-label="Announcement">
+    <div className="annCard" key={n.id}>
+      <div className="annIcon" aria-hidden="true"><span>{isAnn ? "\u{1F4E3}" : n.type === "DAY_BEFORE" ? "\u{1F4C5}" : "\u{1F39F}"}</span><i/><i/><i/></div>
+      <p className="annKicker">{isAnn ? "Announcement" : n.type === "DAY_BEFORE" ? "Reminder" : "About your seat"}{items.length > 1 ? ` · ${i + 1} of ${items.length}` : ""}</p>
+      {isAnn && rest.length ? <><h3>{head}</h3><p className="annMsg">{rest.join(": ")}</p></> : <p className="annMsg big">{n.message}</p>}
+      <small className="muted">{new Date(n.createdAt).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</small>
+      <div className="annBtns">{n.eventId && <button type="button" className="btn" onClick={() => { done(); onOpenEvent(n.eventId); }}>Open the event</button>}
+        <button type="button" className="joinBtn" onClick={done}>{i + 1 < items.length ? "Got it · next" : "Got it"}</button></div>
+    </div>
+  </div>, document.body);
+}
+
 function StudentDashboard({me}) {
   const [profile,setProfile]=useState(null); const [contributions,setContributions]=useState([]);
   const [stats,setStats]=useState({submittedCount:0,verifiedCount:0,currentContributionUnlocked:false});
@@ -2169,6 +2197,7 @@ function StudentDashboard({me}) {
   const NAV=[["profile","profile","Profile"],["contribution","contribution","Contribution"],["events","events","Events"],["availability","availability","Availability"],["settings","settings","Settings"]]
     .filter(([k])=>!(k==="contribution" && profile.status==="VERIFIED"));   // once verified, contributions come from events
   return <div className="plannerLayout">
+    {!celebrate && profile.status==="VERIFIED" && <AnnouncementPopup onOpenEvent={id => goTab("events", String(id))}/>}
     {celebrate && <Celebration name={(profile.name||"").split(" ")[0]} onDone={()=>{ localStorage.setItem(celebKey,"1"); setCelebrate(false); setTab("events"); window.scrollTo({top:0}); }}/>}
     <SideNav items={NAV} tab={tab} setTab={setTab} label="Student navigation"/>
     <div className="dashboardShell plannerContent">

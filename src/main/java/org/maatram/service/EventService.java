@@ -66,15 +66,18 @@ public class EventService {
             if (!deadline.isAfter(now)) deadline = r.startAt().minus(java.time.Duration.ofHours(6));
             if (!deadline.isAfter(now)) throw err(HttpStatus.BAD_REQUEST, "This event starts too soon to take applications. Choose a start at least 6 hours from now, or set the closing time yourself.");
         }
-        Integer buffer = r.buffer() != null ? r.buffer() : (int) Math.ceil(r.capacity() * 0.3);
-        return new EventRequest(r.title(), r.description(), r.venue(), zone, r.startAt(), end, deadline, r.capacity(), buffer,
-                r.whatsappLink(), r.locationLink(), r.venueLat(), r.venueLng());
+        boolean visit = Boolean.TRUE.equals(r.privateVisit());
+        Integer capacity = visit ? Integer.valueOf(1) : r.capacity();                 // a home visit is done by one student
+        Integer buffer = r.buffer() != null ? r.buffer() : visit ? 2 : (int) Math.ceil(r.capacity() * 0.3);
+        return new EventRequest(r.title(), r.description(), r.venue(), zone, r.startAt(), end, deadline, capacity, buffer,
+                r.whatsappLink(), r.locationLink(), r.venueLat(), r.venueLng(), r.privateVisit());
     }
     /** On edit, missing times keep the event's current ones. */
     private static EventRequest keepTimes(EventRequest r, Event e, String zone) {
         return new EventRequest(r.title(), r.description(), r.venue(), zone, r.startAt(),
                 r.endAt() != null ? r.endAt() : e.getEndAt(), r.applyDeadline() != null ? r.applyDeadline() : e.getApplyDeadline(),
-                r.capacity(), r.buffer(), r.whatsappLink(), r.locationLink(), r.venueLat(), r.venueLng());
+                Boolean.TRUE.equals(r.privateVisit()) ? Integer.valueOf(1) : r.capacity(), r.buffer(), r.whatsappLink(), r.locationLink(), r.venueLat(), r.venueLng(),
+                r.privateVisit() != null ? r.privateVisit() : e.getPrivateVisit());
     }
     /** A zone in-charge's events always include their own zone; blank means just their zone. */
     private static String zoneFor(User actor, String zone) {
@@ -87,6 +90,7 @@ public class EventService {
     private void apply(Event e, EventRequest r) {
         e.setTitle(r.title().trim()); e.setDescription(r.description()); e.setVenue(r.venue().trim());
         e.setZone(r.zone()); e.setStartAt(r.startAt()); e.setEndAt(r.endAt()); e.setApplyDeadline(r.applyDeadline());
+        e.setPrivateVisit(Boolean.TRUE.equals(r.privateVisit()) ? Boolean.TRUE : null);
         String link = r.whatsappLink() == null ? null : r.whatsappLink().trim();
         if (link != null && !link.isEmpty() && !link.matches("(?i)^https://\\S+$"))
             throw err(HttpStatus.BAD_REQUEST, "WhatsApp link must start with https://");
@@ -169,7 +173,7 @@ public class EventService {
         e.setTitle("Copy of " + src.getTitle()); e.setDescription(src.getDescription()); e.setVenue(src.getVenue());
         e.setLocationLink(src.getLocationLink()); e.setZone(src.getZone()); e.setVenueLat(src.getVenueLat()); e.setVenueLng(src.getVenueLng());
         e.setStartAt(src.getStartAt()); e.setEndAt(src.getEndAt()); e.setApplyDeadline(src.getApplyDeadline());
-        e.setCapacity(src.getCapacity()); e.setBuffer(src.getBuffer()); e.setWhatsappLink(src.getWhatsappLink());
+        e.setCapacity(src.getCapacity()); e.setBuffer(src.getBuffer()); e.setWhatsappLink(src.getWhatsappLink()); e.setPrivateVisit(src.getPrivateVisit());
         e.setStatus(EventStatus.DRAFT); e.setCreatedBy(actor.getId());
         e = events.save(e);
         for (EventInstruction i : instructions.findByEventOrderByIdAsc(src)) {
@@ -258,15 +262,20 @@ public class EventService {
     private StudentEventView view(Event e, EventApplication a, User student) {
         String fit = availability == null ? "UNKNOWN" : availability.fitFor(student, e.getStartAt(), e.getEndAt());
         var reach = availability == null ? null : availability.reach(student, e);
-        return new StudentEventView(e.getId(), e.getTitle(), e.getDescription(), e.getVenue(), e.getZone(), e.getLocationLink(), e.getStartAt(),
+        // a home visit shows no place until this student is assigned to it
+        boolean assigned = a != null && a.getStatus() == ApplicationStatus.SELECTED && e.getStatus() != EventStatus.PUBLISHED && e.getStatus() != EventStatus.DRAFT;
+        boolean hide = e.homeVisit() && !assigned;
+        Boolean within = reach == null ? null : !reach.tooFar();
+        return new StudentEventView(e.getId(), e.getTitle(), e.getDescription(), hide ? "Address shared after you are assigned" : e.getVenue(), e.getZone(), hide ? null : e.getLocationLink(), e.getStartAt(),
                 e.getEndAt(), e.getApplyDeadline(), e.getStatus().name(),
                 a == null ? null : a.getResponse().name(), a == null ? null : a.getStatus().name(),
                 a == null || a.getEagerness() == null ? null : a.getEagerness().name(),
                 a == null ? MAX_EDITS : Math.max(0, MAX_EDITS - a.getEditCount()), fit,
-                reach == null ? null : reach.distanceKm(), reach == null ? null : reach.travelKm(), reach == null ? null : reach.from(),
+                reach == null || hide ? null : reach.distanceKm(), reach == null ? null : reach.travelKm(), reach == null || hide ? null : reach.from(),
                 e.getCapacity(), applications.findByEvent(e).stream().filter(x -> x.getResponse() == ApplicationResponse.ACCEPTED).count(),
                 a != null && a.isAutoJoined(),
-                a == null || a.getConfirmedAt() != null ? null : a.getConfirmBy(), a != null && a.isConfirmed(), a != null && a.isLateDrop());
+                a == null || a.getConfirmedAt() != null ? null : a.getConfirmBy(), a != null && a.isConfirmed(), a != null && a.isLateDrop(),
+                e.homeVisit(), within);
     }
 
     /** Seat counts for the office event list: confirmed and still waiting for confirmation. */
@@ -326,6 +335,8 @@ public class EventService {
         }
         if (response == ApplicationResponse.ACCEPTED && availability != null) {
             var reach = availability.reach(student, e);
+            if (reach != null && reach.tooFar() && e.homeVisit())
+                throw err(HttpStatus.CONFLICT, "This home visit is beyond your travel range. Change your travel range in Availability if you can go further.");
             if (reach != null && reach.tooFar())
                 throw err(HttpStatus.CONFLICT, "This event is about " + Math.round(reach.distanceKm()) + " km from your " + reach.from().replace("where you are now", "current location") + ", beyond your travel range of "
                         + reach.travelKm() + " km. Change your travel range in Availability if you can go that far.");

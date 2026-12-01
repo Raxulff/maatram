@@ -9,7 +9,7 @@ public class EventDtos {
             @NotBlank @Size(max = 200) String title, @Size(max = 4000) String description, @NotBlank @Size(max = 250) String venue, @Size(max = 250) String zone,
             @NotNull Instant startAt, Instant endAt, Instant applyDeadline,
             @NotNull @Min(1) @Max(5000) Integer capacity, @Min(0) @Max(5000) Integer buffer, @Size(max = 250) String whatsappLink, @Size(max = 1000) String locationLink,
-            Double venueLat, Double venueLng) {}
+            Double venueLat, Double venueLng, Boolean privateVisit) {}
 
     public record InstructionRequest(@NotNull org.maatram.model.EventInstruction.Type type,
                                      @NotBlank @Size(max = 4000) String urlOrText) {}
@@ -27,5 +27,6 @@ public class EventDtos {
                                    String myResponse, String myStatus, String myEagerness, int editsLeft,
                                    String availability, Double distanceKm, Integer travelKm, String distanceFrom,
                                    Integer capacity, long joined, boolean autoJoined,
-                                   Instant confirmBy, boolean confirmed, boolean lateDrop) {}
+                                   Instant confirmBy, boolean confirmed, boolean lateDrop,
+                                   boolean privateVisit, Boolean withinRange) {}
 }
