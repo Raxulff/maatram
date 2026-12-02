@@ -62,4 +62,22 @@ class AccountDeleteTest {
         mvc.perform(as(put("/api/me/contact").contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Priya\",\"phone\":\"98765 43210\"}"), anchor, tok))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.phone").value("9876543210")).andExpect(jsonPath("$.name").value("Priya"));
     }
+
+    @org.springframework.beans.factory.annotation.Autowired EventRepository events;
+    @org.springframework.beans.factory.annotation.Autowired EventApplicationRepository apps;
+
+    @Test
+    void studentWithSeatsAndClosedApplicationsIsStillDeleted() throws Exception {
+        User st = user(Role.STUDENT);
+        StudentProfile p = new StudentProfile(); p.setUser(st); p.setName("Arun K"); p.setCollege("C"); p.setBranch("B"); p.setDegree("D"); p.setStatus(ProfileStatus.VERIFIED); profiles.save(p);
+        Event e = new Event(); e.setTitle("Palm drive"); e.setVenue("V"); e.setCapacity(5); e.setBuffer(1);
+        e.setStartAt(java.time.Instant.now().plus(3, java.time.temporal.ChronoUnit.DAYS)); e.setEndAt(e.getStartAt().plus(3, java.time.temporal.ChronoUnit.HOURS));
+        e.setApplyDeadline(java.time.Instant.now().minus(1, java.time.temporal.ChronoUnit.HOURS)); e.setStatus(EventStatus.APPLICATIONS_CLOSED); e = events.save(e);
+        EventApplication a = new EventApplication(); a.setEvent(e); a.setStudent(st); a.setResponse(ApplicationResponse.ACCEPTED); a.setStatus(ApplicationStatus.APPLIED);
+        a.setSource(ApplicationSource.ALGORITHM); a.setAppliedAt(java.time.Instant.now()); apps.save(a);
+        String tok = jwt.createToken(st.getId(), st.getEmail());
+        mvc.perform(as(post("/api/me/delete").contentType(MediaType.APPLICATION_JSON).content("{\"confirm\":\"DELETE\"}"), st, tok)).andExpect(status().isOk());
+        assertTrue(users.findById(st.getId()).orElseThrow().getEmail().endsWith("@deleted.maatram.invalid"), "account must really be deleted");
+        mvc.perform(as(get("/api/me"), st, tok)).andExpect(status().is4xxClientError());
+    }
 }

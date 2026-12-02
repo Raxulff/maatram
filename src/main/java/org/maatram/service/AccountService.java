@@ -21,24 +21,27 @@ public class AccountService {
     private final NotificationRepository notifications;
     private final EventRoleRepository roles;
     private final AuditLogRepository audit;
-    private final EventService events;
+    private final AllocationService allocation;
 
     public AccountService(UserRepository users, StudentProfileRepository profiles, EventApplicationRepository applications, AvailabilityRepository availability,
-                          NotificationRepository notifications, EventRoleRepository roles, AuditLogRepository audit, EventService events) {
+                          NotificationRepository notifications, EventRoleRepository roles, AuditLogRepository audit, AllocationService allocation) {
         this.users = users; this.profiles = profiles; this.applications = applications; this.availability = availability;
-        this.notifications = notifications; this.roles = roles; this.audit = audit; this.events = events;
+        this.notifications = notifications; this.roles = roles; this.audit = audit; this.allocation = allocation;
     }
 
     @Transactional
     public void delete(User u) {
         if (u.getRole() == Role.MODERATOR) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "The office account cannot be deleted");
-        // give up every seat and pending answer first, so the next student on the waitlist moves up
+        // give up every seat and pending answer first, so the next student on the waitlist moves up.
+        // Done directly (not through the student's "decline" rules, which can refuse and would undo the whole delete).
         for (EventApplication a : applications.findByStudent(u)) {
             EventStatus s = a.getEvent().getStatus();
             boolean active = EnumSet.of(ApplicationStatus.APPLIED, ApplicationStatus.SELECTED, ApplicationStatus.WAITLISTED).contains(a.getStatus());
-            if (active && s != EventStatus.COMPLETED && s != EventStatus.ONGOING && a.getResponse() == ApplicationResponse.ACCEPTED) {
-                try { events.respond(u, a.getEvent().getId(), ApplicationResponse.DECLINED, null); } catch (RuntimeException ignored) { /* already final */ }
-            }
+            if (!active || s == EventStatus.COMPLETED || s == EventStatus.ONGOING) continue;
+            boolean hadSeat = a.getStatus() == ApplicationStatus.SELECTED;
+            a.setStatus(ApplicationStatus.WITHDRAWN); a.setResponse(ApplicationResponse.DECLINED);
+            applications.save(a);
+            if (hadSeat) allocation.promoteNext(a.getEvent(), "Spot freed: account deleted");
         }
         availability.findByUser(u).ifPresent(availability::delete);
         notifications.deleteAll(notifications.findByUserIdOrderByIdDesc(u.getId()));
