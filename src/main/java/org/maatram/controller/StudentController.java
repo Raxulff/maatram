@@ -52,9 +52,9 @@ public class StudentController {
         out.put("zone",zone);
         out.put("memberSince",me.getCreatedAt());
         out.put("verifiedOn",profile.getVerifiedAt());
-        out.put("anchor",users.findAll().stream().filter(u->u.getRole()==org.maatram.model.Role.ANCHOR && u.getStaffStatus()==null && norm(u.getCollege()).equals(want))
+        out.put("anchor",users.findAll().stream().filter(u->u.getRole()==org.maatram.model.Role.ANCHOR && u.getStaffStatus()==null && !org.maatram.service.DemoService.isDemo(u.getEmail()) && norm(u.getCollege()).equals(want))
                 .map(this::label).findFirst().orElse(null));
-        out.put("zoneIncharge",zone==null?null:users.findAll().stream().filter(u->u.getRole()==org.maatram.model.Role.ZONE_INCHARGE && u.getStaffStatus()==null && norm(u.getZone()).equals(norm(zone)))
+        out.put("zoneIncharge",zone==null?null:users.findAll().stream().filter(u->u.getRole()==org.maatram.model.Role.ZONE_INCHARGE && u.getStaffStatus()==null && !org.maatram.service.DemoService.isDemo(u.getEmail()) && norm(u.getZone()).equals(norm(zone)))
                 .map(this::label).findFirst().orElse(null));
         return out;
     }
@@ -86,7 +86,7 @@ public class StudentController {
         java.util.List<java.util.Map<String,String>> out=new java.util.ArrayList<>();
         if (profile==null) return out;
         String want=org.maatram.service.Names.key(profile.getCollege());
-        for (User u: users.findAll()) if (u.getRole()==org.maatram.model.Role.ANCHOR && u.getStaffStatus()==null && u.getCollege()!=null
+        for (User u: users.findAll()) if (u.getRole()==org.maatram.model.Role.ANCHOR && u.getStaffStatus()==null && !org.maatram.service.DemoService.isDemo(u.getEmail()) && u.getCollege()!=null
                 && org.maatram.service.Names.key(u.getCollege()).equals(want))
             out.add(java.util.Map.of("email",u.getEmail(),"college",u.getCollege()));
         return out;

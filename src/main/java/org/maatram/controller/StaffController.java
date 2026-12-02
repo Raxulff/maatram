@@ -52,7 +52,7 @@ public class StaffController {
             m.put("id", u.getId()); m.put("email", u.getEmail()); m.put("role", u.getRole());
             m.put("college", u.getCollege()); m.put("zone", u.getZone()); m.put("active", u.getStaffStatus() == null);
             m.put("name", u.getOfficialName()); m.put("phone", u.getOfficialPhone());
-            if ("DELETED".equals(u.getStaffStatus())) continue;
+            if ("DELETED".equals(u.getStaffStatus()) || org.maatram.service.DemoService.isDemo(u.getEmail())) continue;   // demo tour accounts are not real officials
             out.add(m);
         }
         return out;
@@ -76,12 +76,12 @@ public class StaffController {
         User u = new User(email);
         if (role == Role.ANCHOR) {
             if (r.college() == null || r.college().isBlank()) throw err(HttpStatus.BAD_REQUEST, "Enter the college this anchor manages");
-            for (User x : users.findAll()) if (x.getRole() == Role.ANCHOR && !"DELETED".equals(x.getStaffStatus()) && slug(x.getCollege()).equals(slug(r.college())))
+            for (User x : users.findAll()) if (x.getRole() == Role.ANCHOR && !"DELETED".equals(x.getStaffStatus()) && !org.maatram.service.DemoService.isDemo(x.getEmail()) && slug(x.getCollege()).equals(slug(r.college())))
                 throw err(HttpStatus.CONFLICT, "This college already has an anchor");
             u.setCollege(r.college().trim());
         } else if (role == Role.ZONE_INCHARGE) {
             if (r.zone() == null || r.zone().isBlank()) throw err(HttpStatus.BAD_REQUEST, "Enter the zone (for example Zone 1)");
-            for (User x : users.findAll()) if (x.getRole() == Role.ZONE_INCHARGE && !"DELETED".equals(x.getStaffStatus()) && slug(x.getZone()).equals(slug(r.zone())))
+            for (User x : users.findAll()) if (x.getRole() == Role.ZONE_INCHARGE && !"DELETED".equals(x.getStaffStatus()) && !org.maatram.service.DemoService.isDemo(x.getEmail()) && slug(x.getZone()).equals(slug(r.zone())))
                 throw err(HttpStatus.CONFLICT, "This zone already has an in-charge");
             u.setZone(org.maatram.service.Names.zone(r.zone()));
         }
@@ -243,7 +243,7 @@ public class StaffController {
         out.put("zone", zone); out.put("college", me.getCollege());
         List<Map<String, Object>> contacts = new ArrayList<>();
         for (User u : users.findAll()) {
-            if (u.getStaffStatus() != null || u.getId().equals(me.getId())) continue;
+            if (u.getStaffStatus() != null || u.getId().equals(me.getId()) || org.maatram.service.DemoService.isDemo(u.getEmail())) continue;
             boolean show = (me.getRole() == Role.ANCHOR && u.getRole() == Role.ZONE_INCHARGE && norm(u.getZone()).equals(norm(zone)))
                     || (me.getRole() == Role.ZONE_INCHARGE && u.getRole() == Role.ANCHOR && norm(zoneOfCollege(u.getCollege())).equals(norm(zone)));
             if (!show) continue;

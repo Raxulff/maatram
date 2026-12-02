@@ -119,6 +119,22 @@ class OfficeFeaturesTest {
     }
 
     @Test
+    void aDemoTourAccountNeverTakesARealZone() throws Exception {
+        mvc.perform(post("/api/auth/demo").contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"ZONE_INCHARGE\"}")).andExpect(status().isOk());
+        User demo = users.findAll().stream().filter(u -> org.maatram.service.DemoService.isDemo(u.getEmail()) && u.getRole() == Role.ZONE_INCHARGE).findFirst().orElseThrow();
+        assertNotNull(demo.getZone());
+        User mod = user(Role.MODERATOR);
+        // a real in-charge for the demo's zone is created (unless a real one already has it from another test)
+        boolean realTaken = users.findAll().stream().anyMatch(u -> u.getRole() == Role.ZONE_INCHARGE && u.getStaffStatus() == null
+                && !org.maatram.service.DemoService.isDemo(u.getEmail()) && org.maatram.service.Names.key(u.getZone()).equals(org.maatram.service.Names.key(demo.getZone())));
+        mvc.perform(as(json(post("/api/office/staff"), "{\"email\":\"real." + UUID.randomUUID() + "@t.local\",\"password\":\"Strong#Pass1\",\"role\":\"ZONE_INCHARGE\",\"zone\":\"" + demo.getZone() + "\"}"), mod))
+                .andExpect(realTaken ? status().isConflict() : status().isOk());
+        // the team list never shows demo accounts
+        String list = mvc.perform(as(get("/api/office/staff"), mod)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertFalse(list.contains(org.maatram.service.DemoService.DOMAIN));
+    }
+
+    @Test
     void aDeletedZoneInChargeCanBeReplaced() throws Exception {
         User mod = user(Role.MODERATOR);
         String zone = "Zone R" + UUID.randomUUID().toString().substring(0, 6);

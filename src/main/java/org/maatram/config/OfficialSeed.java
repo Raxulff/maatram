@@ -45,13 +45,13 @@ public class OfficialSeed implements ApplicationRunner {
             if (auditRepo != null && auditRepo.existsByActionAndBeforeState("ACCOUNT_DELETED", email)) continue;   // deleted on purpose: never bring it back
             User u = new User(email);
             if (role.equals("ANCHOR")) {
-                boolean taken = all.stream().anyMatch(x -> x.getRole() == Role.ANCHOR && norm(x.getCollege()).equals(norm(college)));
+                boolean taken = all.stream().anyMatch(x -> x.getRole() == Role.ANCHOR && x.getStaffStatus() == null && !org.maatram.service.DemoService.isDemo(x.getEmail()) && norm(x.getCollege()).equals(norm(college)));
                 if (college.isEmpty() || taken) continue;                      // one anchor per college
                 u.setRole(Role.ANCHOR); u.setCollege(college);
             } else if (role.equals("MODERATOR")) {
                 u.setRole(Role.MODERATOR);
             } else if (role.equals("ZONE_INCHARGE")) {
-                boolean taken = all.stream().anyMatch(x -> x.getRole() == Role.ZONE_INCHARGE && norm(x.getZone()).equals(norm(zone)));
+                boolean taken = all.stream().anyMatch(x -> x.getRole() == Role.ZONE_INCHARGE && x.getStaffStatus() == null && !org.maatram.service.DemoService.isDemo(x.getEmail()) && norm(x.getZone()).equals(norm(zone)));
                 if (zone.isEmpty() || taken) continue;                         // one in-charge per zone
                 u.setRole(Role.ZONE_INCHARGE); u.setZone(org.maatram.service.Names.zone(zone));
             } else continue;
