@@ -2284,3 +2284,16 @@ html { scroll-behavior:smooth; }
 .detailsCard .joinBtn { align-self:flex-start; }
 .detTag { margin-left:8px; padding:2px 8px; border-radius:999px; background:#fbe6df; color:#8f2a14; font-weight:700; font-size:11.5px; }
 .detTag.ok { background:#e2f3e8; color:#1b7a46; }
+
+/* v31: event History after completion */
+.histPanel .search { margin: 4px 0 12px; }
+.histStats { display:flex; flex-wrap:wrap; gap:8px; margin:6px 0 12px; }
+.histStats span { padding:6px 12px; border-radius:999px; background:#fff6dc; border:1px solid #f3dc8f; font-size:13px; }
+.histStats b { font-size:15px; margin-right:3px; }
+.histList { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:10px; }
+.histList li { display:block; padding:12px 14px; border-radius:14px; background:#fff; border:1px solid #eee3c4; }
+.histTop { display:flex; width:100%; align-items:center; gap:8px; flex-wrap:wrap; }
+.histTop .evPill { margin-left:auto; }
+.histDetails { margin-top:8px; padding:10px 12px; border-radius:10px; background:#f3fbf5; border-left:3px solid #2e9d5b; }
+.histDetails p { margin:0 0 4px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.histMissing { margin:8px 0 0; color:#8f2a14; font-weight:600; font-size:13px; }

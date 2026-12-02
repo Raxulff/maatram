@@ -158,6 +158,15 @@ public class EventReportService {
                     r.getCheckInAt(), r.getCheckOutAt(), r.completed(), r.getEditReason());
         }
 
+        Excel.Table d = x.table("Volunteering details", e.getTitle() + " - what each student did",
+                "Name", "College", "Status", "Details filled", "What they did", "Count", "Photos link", "Filled at");
+        for (EventApplication a : seats) {
+            Attendance r = att.get(a.getStudent().getId()); Person pp = person(a.getStudent());
+            boolean filled = a.getReportAt() != null;
+            d.row(pp.name(), pp.college(), r == null ? "Not marked" : outcome(r), filled ? "Filled" : "Not filled",
+                    filled ? a.getReportText() : "", a.getReportCount(), a.getReportLink() == null ? "" : a.getReportLink(), a.getReportAt());
+        }
+
         Excel.Table c = x.table("By college", e.getTitle() + " - by college", "College", "Attended", "Absent");
         @SuppressWarnings("unchecked") List<Map<String, Object>> rows = (List<Map<String, Object>>) s.get("byCollege");
         for (Map<String, Object> r : rows) c.row(r.get("college"), r.get("attended"), r.get("absent"));

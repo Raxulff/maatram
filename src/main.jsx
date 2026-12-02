@@ -1848,14 +1848,14 @@ function OfficeEvents({ me }) {
   useEffect(() => { api("/api/office/event-templates").then(t => { if (Array.isArray(t) && t.length) setTemplates(t); }).catch(() => {}); }, []);
   const [events,setEvents]=useState([]); const [form,setForm]=useState(emptyEvent); const [editingId,setEditingId]=useState(null);
   const [notice,setNotice]=useState(""); const [zoneList,setZoneList]=useState([]); const [pickedZones,setPickedZones]=useState([]);
-  const [busy,setBusy]=useState(false); const [apps,setApps]=useState(null); const [instr,setInstr]=useState(null); const [announce,setAnnounce]=useState(null); const [att,setAtt]=useState(null);
+  const [busy,setBusy]=useState(false); const [apps,setApps]=useState(null); const [instr,setInstr]=useState(null); const [announce,setAnnounce]=useState(null); const [att,setAtt]=useState(null); const [hist, setHist] = useState(null);
   const [newInstr,setNewInstr]=useState({type:"NOTE",text:""}); const [manual,setManual]=useState({email:"",reason:""});
   const [showForm,setShowForm]=useState(false); const [query,setQuery]=useState(""); const [statusFilter,setStatusFilter]=useState("ALL");
   async function load() { try { setEvents(await api("/api/office/events")); } catch(err){ setNotice(err.message); } }
   useEffect(()=>{load();},[]);
   useEffect(()=>{ api("/api/colleges").then(c=>setZoneList([...new Set(c.map(x=>x.zone))].sort())).catch(()=>{}); },[]);
   const set=(k)=>(e)=>setForm({...form,[k]:e.target.value});
-  const closePanels=()=>{ setApps(null); setInstr(null); setAnnounce(null); setAtt(null); };
+  const closePanels=()=>{ setApps(null); setInstr(null); setAnnounce(null); setAtt(null); setHist(null); };
 
   function openNew() { setEditingId(null); setForm(emptyEvent); setPickedZones(zoneLead && me.zone ? [me.zone] : []); setShowForm(true); }
   function applyTemplate(t) {
@@ -2055,6 +2055,7 @@ function OfficeEvents({ me }) {
         {ev.status!=="DRAFT" && <button className={`evBtn ${announce?.id===ev.id?"on":""}`} onClick={()=>toggleAnnounce(ev.id)}>Announce</button>}
         {ev.privateVisit && <button className={`evBtn ${homesFor?.id===ev.id?"on":""}`} onClick={async()=>{ if(homesFor?.id===ev.id){ setHomesFor(null); return; } try{ setHomesFor({id:ev.id,rows:await api(`/api/office/events/${ev.id}/homes`)}); }catch(err){ setNotice(err.message); } }}>Homes</button>}
         {["ALLOCATED","ONGOING","COMPLETED"].includes(ev.status) && <ExcelButton className="evBtn" path={`/api/office/events/${ev.id}/roster.xlsx`} name={`maatram-${ev.id}-seats.xlsx`} label="Seat list"/>}
+        {ev.status==="COMPLETED" && <button className={`evBtn ${hist===ev.id?"on":""}`} onClick={()=>{ const open=hist===ev.id; closePanels(); if(!open) setHist(ev.id); }}>History</button>}
         {ev.status==="COMPLETED" && <ExcelButton className="evBtn gold" path={`/api/office/events/${ev.id}/report.xlsx`} name={`maatram-${ev.id}-report.xlsx`} label="Event report"/>}
       </div>
       <div className="evBtns minor">
@@ -2063,6 +2064,7 @@ function OfficeEvents({ me }) {
         {!["ONGOING","COMPLETED"].includes(ev.status) && <button className="evBtn ghost danger" onClick={()=>remove(ev)}>Delete</button>}
       </div>
       {att===ev.id && <AttendancePanel ev={ev} onChanged={load} onClose={()=>setAtt(null)} say={setNotice}/>}
+      {hist===ev.id && <EventHistory ev={ev} onClose={()=>setHist(null)}/>}
       {homesFor?.id===ev.id && <div className="evPanel"><div className="panelTop"><strong>Homes ({homesFor.rows.length})</strong><button type="button" className="panelClose" onClick={()=>setHomesFor(null)}>Close &#10005;</button></div>
         {homesFor.rows.length===0 ? <small className="muted">No list of homes. This is a single home visit.</small> :
         <ul>{homesFor.rows.map(h=><li key={h.id}><span><b>{h.family}</b><br/><small>{h.address}</small></span>
@@ -2979,6 +2981,33 @@ function VolunteeringDetails({ ev }) {
       <label>Photos link <small>(optional)</small><input type="url" value={f.link} onChange={e => setF({ ...f, link: e.target.value })} placeholder="https://drive.google.com/..."/></label></div>
     {err && <p className="formError">{err}</p>}
     <button type="button" className="joinBtn" disabled={busy} onClick={save}>{busy ? "Saving..." : "Save details"}</button></div>;
+}
+
+/* After a volunteering is completed: who had a seat, who came, and what each one wrote in their volunteering details. */
+function EventHistory({ ev, onClose }) {
+  const [rows, setRows] = useState(null); const [err, setErr] = useState(""); const [q, setQ] = useState("");
+  useEffect(() => { api(`/api/staff/events/${ev.id}/attendance`).then(setRows).catch(e => setErr(e.message)); }, [ev.id]);
+  const seated = (rows || []).filter(r => r.selected);
+  const filled = seated.filter(r => r.details && r.details.filled).length;
+  const present = (rows || []).filter(r => r.status === "PRESENT").length;
+  const word = q.trim().toLowerCase();
+  const shown = (rows || []).filter(r => !word || [r.name, r.email, r.details && r.details.text].join(" ").toLowerCase().includes(word));
+  const state = r => r.status === "PRESENT" ? ["att-present", "Present"] : r.status === "ABSENT" ? ["att-absent", "Absent"] : ["att-none", "Not marked"];
+  return <div className="evPanel histPanel">
+    <div className="panelTop"><strong>History</strong><button type="button" className="panelClose" onClick={onClose}>Close &#10005;</button></div>
+    {err ? <p className="formError">{err}</p> : rows === null ? <Skeleton/> : <>
+      <div className="histStats"><span><b>{seated.length}</b> had a seat</span><span><b>{present}</b> present</span><span><b>{filled}</b> filled details</span><span><b>{seated.length - filled}</b> not filled</span></div>
+      {rows.length > 4 && <input className="search" placeholder="Search name or what they did" value={q} onChange={e => setQ(e.target.value)}/>}
+      {shown.length === 0 ? <p className="muted">Nobody here.</p> : <ul className="histList">{shown.map(r => {
+        const [cls, label] = state(r); const d = r.details || {};
+        return <li key={r.email}>
+          <div className="histTop"><b>{r.name || r.email}</b>{!r.selected && <small className="muted"> · walk-in</small>}<span className={`evPill ${cls}`}>{label}</span></div>
+          {r.selected && (d.filled
+            ? <div className="histDetails"><p>{d.text}</p><small className="muted">{d.count != null ? `Count: ${d.count} · ` : ""}{d.at ? `Filled ${new Date(d.at).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : ""}{safeUrl(d.link) ? <> · <a href={d.link} target="_blank" rel="noopener noreferrer">Photos</a></> : null}</small></div>
+            : <p className="histMissing">Volunteering details: not filled</p>)}
+        </li>; })}</ul>}
+    </>}
+  </div>;
 }
 
 function OfficeDashboard({ me }) {
