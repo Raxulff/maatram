@@ -2252,3 +2252,6 @@ html { scroll-behavior:smooth; }
 /* more confetti */
 .gsConf.q7 { left:58px; background:#ffd45a; animation-delay:.9s; } .gsConf.q8 { left:114px; background:#22b26b; animation-delay:1.05s; width:3px; }
 .gsT.t5 { animation-delay:1.3s; }
+.staffList { list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:8px; }
+.staffList li { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 14px; border:1px solid var(--line); border-radius:14px; background:#fff; }
+.staffList li .qActions { display:flex; gap:8px; }

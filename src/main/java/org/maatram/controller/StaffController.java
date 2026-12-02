@@ -15,7 +15,11 @@ import java.util.*;
 @RequestMapping("/api/office")
 public class StaffController {
     public record WelfareRequest(String note) {}
-    public record StudentUpdate(String name, String college, String branch, String degree, VerificationMode verificationMode, String reason) {}
+    public record StudentUpdate(String name, String college, String branch, String degree, VerificationMode verificationMode, String reason,
+                                String phone, Integer batchStart, Integer batchEnd, String email) {}
+    public record OfficialUpdate(String email, String name, String phone, String college, String zone) {}
+    public record ConfirmDelete(String confirm) {}
+    @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.AccountService accounts;
 
     private final UserRepository users;
     private final StudentProfileRepository profiles;
@@ -46,7 +50,10 @@ public class StaffController {
         for (User u : users.findAll()) if (u.getRole() != Role.STUDENT) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", u.getId()); m.put("email", u.getEmail()); m.put("role", u.getRole());
-            m.put("college", u.getCollege()); m.put("zone", u.getZone()); m.put("active", u.getStaffStatus() == null); out.add(m);
+            m.put("college", u.getCollege()); m.put("zone", u.getZone()); m.put("active", u.getStaffStatus() == null);
+            m.put("name", u.getOfficialName()); m.put("phone", u.getOfficialPhone());
+            if ("DELETED".equals(u.getStaffStatus())) continue;
+            out.add(m);
         }
         return out;
     }
@@ -104,6 +111,51 @@ public class StaffController {
         u.setStaffStatus(value ? null : "REJECTED"); users.save(u);
         audit.save(new AuditLog(actor(auth).getId(), value ? "ENABLE_OFFICIAL" : "DISABLE_OFFICIAL", "USER", u.getId(), null, null, u.getEmail()));
         return Map.of("id", u.getId(), "active", value);
+    }
+
+    /** Office: correct an official's login email, name, phone, college or zone. */
+    @PutMapping("/staff/{id}")
+    @Transactional
+    @PreAuthorize("hasRole('MODERATOR')")
+    public Map<String, Object> editOfficial(Authentication auth, @PathVariable Long id, @RequestBody OfficialUpdate r) {
+        User u = official(id);
+        String before = u.getEmail() + " | " + u.getOfficialName() + " | " + u.getOfficialPhone() + " | " + u.getCollege() + " | " + u.getZone();
+        if (r.email() != null && !r.email().isBlank()) {
+            String em = r.email().trim().toLowerCase();
+            if (!em.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) throw err(HttpStatus.BAD_REQUEST, "Enter a valid login email");
+            if (!em.equals(u.getEmail()) && users.findByEmail(em).isPresent()) throw err(HttpStatus.CONFLICT, "That login email is already in use");
+            u.setEmail(em);
+        }
+        if (r.name() != null) u.setOfficialName(r.name().isBlank() ? null : r.name().trim());
+        if (r.phone() != null) { String ph = r.phone().replaceAll("[\\s-]", ""); if (!ph.isEmpty() && !ph.matches("\\+?[0-9]{10,13}")) throw err(HttpStatus.BAD_REQUEST, "Enter a valid 10-digit phone number"); u.setOfficialPhone(ph.isEmpty() ? null : ph); }
+        if (u.getRole() == Role.ANCHOR && r.college() != null && !r.college().isBlank()) u.setCollege(r.college().trim());
+        if (u.getRole() == Role.ZONE_INCHARGE && r.zone() != null && !r.zone().isBlank()) u.setZone(r.zone().trim());
+        users.save(u);
+        audit.save(new AuditLog(actor(auth).getId(), "EDIT_OFFICIAL", "USER", u.getId(), before, u.getEmail() + " | " + u.getOfficialName() + " | " + u.getOfficialPhone() + " | " + u.getCollege() + " | " + u.getZone(), null));
+        return Map.of("id", u.getId(), "updated", true);
+    }
+
+    /** Office: delete an official's account (never the signed-in office account itself). Type DELETE to confirm. */
+    @PostMapping("/staff/{id}/delete")
+    @Transactional
+    @PreAuthorize("hasRole('MODERATOR')")
+    public Map<String, Object> deleteOfficial(Authentication auth, @PathVariable Long id, @RequestBody ConfirmDelete r) {
+        if (r == null || !"DELETE".equals(r.confirm())) throw err(HttpStatus.BAD_REQUEST, "Type DELETE to confirm");
+        User u = official(id);
+        if (u.getId().equals(actor(auth).getId())) throw err(HttpStatus.BAD_REQUEST, "You cannot delete your own account here");
+        accounts.delete(u);
+        return Map.of("id", id, "deleted", true);
+    }
+
+    /** Office: delete a student's account. Their history stays only as anonymous numbers. */
+    @PostMapping("/students/{id}/delete")
+    @Transactional
+    @PreAuthorize("hasRole('MODERATOR')")
+    public Map<String, Object> deleteStudent(Authentication auth, @PathVariable Long id, @RequestBody ConfirmDelete r) {
+        if (r == null || !"DELETE".equals(r.confirm())) throw err(HttpStatus.BAD_REQUEST, "Type DELETE to confirm");
+        StudentProfile p = profiles.findById(id).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Student not found"));
+        accounts.delete(p.getUser());
+        return Map.of("id", id, "deleted", true);
     }
 
     private User official(Long id) {
@@ -498,8 +550,23 @@ public class StaffController {
     public Map<String, Object> update(Authentication auth, @PathVariable Long id, @RequestBody StudentUpdate r) {
         StudentProfile p = profiles.findById(id).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Student not found"));
         if (!visible(actor(auth), p)) throw err(HttpStatus.NOT_FOUND, "Student not found");
-        if (r.reason() == null || r.reason().isBlank()) throw err(HttpStatus.BAD_REQUEST, "A reason is required");
+        boolean office = actor(auth).getRole() == Role.MODERATOR;
+        if (!office && (r.reason() == null || r.reason().isBlank())) throw err(HttpStatus.BAD_REQUEST, "A reason is required");
         String before = p.getName() + " | " + p.getCollege() + " | " + p.getBranch() + " | " + p.getDegree() + " | " + p.getVerificationMode();
+        if (office) {                                                   // the office can correct everything
+            if (r.phone() != null) { String ph = r.phone().replaceAll("[\\s-]", ""); if (!ph.isEmpty() && !ph.matches("\\+?[0-9]{10,13}")) throw err(HttpStatus.BAD_REQUEST, "Enter a valid 10-digit phone number"); p.setPhone(ph.isEmpty() ? null : ph); }
+            if (r.batchStart() != null || r.batchEnd() != null) {
+                Integer bs = r.batchStart() != null ? r.batchStart() : p.getBatchStart(), be = r.batchEnd() != null ? r.batchEnd() : p.getBatchEnd();
+                if (bs == null || be == null || be <= bs || be - bs > 8) throw err(HttpStatus.BAD_REQUEST, "Enter the batch as two years, for example 2024 to 2028");
+                p.setBatchStart(bs); p.setBatchEnd(be);
+            }
+            if (r.email() != null && !r.email().isBlank()) {
+                String em = r.email().trim().toLowerCase();
+                if (!em.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) throw err(HttpStatus.BAD_REQUEST, "Enter a valid email");
+                User su = p.getUser();
+                if (!em.equals(su.getEmail())) { if (users.findByEmail(em).isPresent()) throw err(HttpStatus.CONFLICT, "That email is already used by another account"); su.setEmail(em); users.save(su); }
+            }
+        }
         if (r.name() != null && !r.name().isBlank()) p.setName(r.name().trim());
         if (r.college() != null && !r.college().isBlank()) p.setCollege(r.college().trim());
         if (r.branch() != null && !r.branch().isBlank()) p.setBranch(r.branch().trim());
@@ -507,7 +574,7 @@ public class StaffController {
         if (r.verificationMode() != null) p.setVerificationMode(r.verificationMode());
         profiles.save(p);
         String after = p.getName() + " | " + p.getCollege() + " | " + p.getBranch() + " | " + p.getDegree() + " | " + p.getVerificationMode();
-        audit.save(new AuditLog(actor(auth).getId(), "EDIT_STUDENT", "STUDENT_PROFILE", p.getId(), before, after, r.reason().trim()));
+        audit.save(new AuditLog(actor(auth).getId(), "EDIT_STUDENT", "STUDENT_PROFILE", p.getId(), before, after, r.reason() == null || r.reason().isBlank() ? "Edited by the office" : r.reason().trim()));
         return Map.of("id", p.getId(), "updated", true);
     }
 }

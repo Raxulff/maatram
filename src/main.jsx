@@ -828,14 +828,16 @@ function StudentProfileSheet({ id, me, onClose, onChanged, review = false, onDec
   const [d, setD] = useState(null); const [err, setErr] = useState(""); const [edit, setEdit] = useState(false);
   const [form, setForm] = useState({}); const [msg, setMsg] = useState("");
   const canEdit = me.role === "MODERATOR" || me.role === "ZONE_INCHARGE";
-  const load = () => api(`/api/office/students/${id}`).then(x => { setD(x); setForm({ name: x.name, college: x.college, branch: x.branch, degree: x.degree, reason: "", note: x.welfareNote || "" }); }).catch(e => setErr(e.message));
+  const load = () => api(`/api/office/students/${id}`).then(x => { setD(x); setForm({ name: x.name, college: x.college, branch: x.branch, degree: x.degree, reason: "", note: x.welfareNote || "", email: x.email || "", phone: x.phone || "", bs: (x.batch || "").split("-")[0] || "", be: (x.batch || "").split("-")[1] || "" }); }).catch(e => setErr(e.message));
   useEffect(() => {
     load(); const prev = document.body.style.overflow; document.body.style.overflow = "hidden";
     const onKey = e => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", onKey);
     return () => { document.body.style.overflow = prev; window.removeEventListener("keydown", onKey); };
   }, [id]);
   async function saveDetails() {
-    try { await api(`/api/office/students/${id}`, { method: "PUT", body: JSON.stringify({ name: form.name, college: form.college, branch: form.branch, degree: form.degree, reason: form.reason }) }); setMsg("Details saved."); load(); onChanged(); }
+    const office = me.role === "MODERATOR";
+    const extra = office ? { email: form.email, phone: form.phone, batchStart: form.bs ? Number(form.bs) : null, batchEnd: form.be ? Number(form.be) : null } : {};
+    try { await api(`/api/office/students/${id}`, { method: "PUT", body: JSON.stringify({ name: form.name, college: form.college, branch: form.branch, degree: form.degree, reason: form.reason, ...extra }) }); setMsg("Details saved."); showTick("Saved"); load(); onChanged(); }
     catch (e) { setMsg(e.message); }
   }
   async function saveNote() {
@@ -925,9 +927,21 @@ function StudentProfileSheet({ id, me, onClose, onChanged, review = false, onDec
               <label>College<input value={form.college} onChange={e => setForm({ ...form, college: e.target.value })}/></label>
               <label>Branch<input value={form.branch} onChange={e => setForm({ ...form, branch: e.target.value })}/></label>
               <label>Degree<input value={form.degree} onChange={e => setForm({ ...form, degree: e.target.value })}/></label>
-              <label>Reason for the change<input value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })} placeholder="Required"/></label>
+              {me.role === "MODERATOR" && <>
+                <label>Login email<input value={form.email} onChange={e => setForm({ ...form, email: e.target.value })}/></label>
+                <label>Phone<input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })}/></label>
+                <label>Batch from<input type="number" value={form.bs} onChange={e => setForm({ ...form, bs: e.target.value })}/></label>
+                <label>Batch to<input type="number" value={form.be} onChange={e => setForm({ ...form, be: e.target.value })}/></label></>}
+              <label>Reason for the change<input value={form.reason} onChange={e => setForm({ ...form, reason: e.target.value })} placeholder={me.role === "MODERATOR" ? "Optional" : "Required"}/></label>
             </div>
-            <button type="button" className="btn primary sm" onClick={saveDetails}>Save details</button>
+            <div className="reasonBtns" style={{ justifyContent: "flex-start" }}>
+              <button type="button" className="btn primary sm" onClick={saveDetails}>Save details</button>
+              {me.role === "MODERATOR" && <button type="button" className="btn sm danger" onClick={async () => {
+                const t = await askText(`Delete ${d.name}'s account? Their name, phone and sign-in are removed for good. Type DELETE to confirm.`, { title: "Delete account", placeholder: "DELETE", confirmText: "Delete", danger: true });
+                if (t !== "DELETE") { if (t) setMsg("Type DELETE in capitals to delete."); return; }
+                try { await api(`/api/office/students/${id}/delete`, { method: "POST", body: JSON.stringify({ confirm: "DELETE" }) }); showTick("Account deleted"); onChanged && onChanged(); onClose(); } catch (e) { setMsg(e.message); }
+              }}>Delete account</button>}
+            </div>
           </div>}
           {msg && <p className="joinMsg ok" role="status">{msg}</p>}
           {reviewing && <div className="reviewBox">
@@ -1934,7 +1948,7 @@ function OfficeEvents({ me }) {
         {otherOpen && <div className="otherName"><b>What is the volunteering called?</b><input autoFocus value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} aria-label="Volunteering name"/></div>}
         <p className="muted">Then pick the best day below (it shows how many students are free), and the venue. Everything else is filled in for you.</p></div>}
       <div className="evFormGrid">
-        <div className="field full"><label>Title</label><input value={form.title} onChange={set("title")} placeholder="e.g. Palm seed plantation drive" required/></div>
+        <div className="field full"><label>Title</label><input value={form.title} onChange={set("title")} placeholder="e.g. Palm seed plantation drive" required disabled={!!editingId && zoneLead} title={editingId && zoneLead ? "Only the Maatram office can rename a volunteering" : ""}/>{editingId && zoneLead && <small className="muted">Only the Maatram office can change the name.</small>}</div>
         <div className="field full"><label>Description</label><textarea value={form.description} onChange={set("description")} placeholder="What will volunteers do?"/></div>
         <div className="field full"><label className={`visitToggle ${form.privateVisit ? "on" : ""}`}><input type="checkbox" checked={!!form.privateVisit} onChange={e => setForm(f => ({ ...f, privateVisit: e.target.checked, capacity: e.target.checked ? 1 : (f.capacity === 1 ? 10 : f.capacity), buffer: e.target.checked ? 2 : f.buffer }))}/>
           <span><b>&#127968; Home visit (physical verification)</b><small>One student per home. Add one home or a whole list. Students see only the date and zone; each address shows only to the student who gets that home.</small></span></label></div>
@@ -2712,6 +2726,9 @@ function StaffAdmin() {
   const blank = { role: "ANCHOR", college: "", zone: "", email: "", password: "" };
   const [form, setForm] = useState(blank); const [emailTouched, setEmailTouched] = useState(false);
   const [notice, setNotice] = useState("");
+  const [list, setList] = useState(null); const [q, setQ] = useState(""); const [editId, setEditId] = useState(null); const [ef, setEf] = useState({});
+  const load = () => api("/api/office/staff").then(setList).catch(e => { setNotice(e.message); setList([]); });
+  useEffect(() => { load(); }, []);
   const slug = v => v.toLowerCase().replace(/[^a-z0-9]+/g, "");
   function set(k, v) {
     const f = { ...form, [k]: v };
@@ -2723,12 +2740,42 @@ function StaffAdmin() {
     try {
       await api("/api/office/staff", { method: "POST", body: JSON.stringify(form) });
       setNotice(`Created. Share these sign-in details: ${form.email} / the password you set.`);
-      setForm({ ...blank, role: form.role }); setEmailTouched(false);
+      setForm({ ...blank, role: form.role }); setEmailTouched(false); load();
     } catch (err) { setNotice(err.message); }
   }
+  async function save(o) {
+    try { await api(`/api/office/staff/${o.id}`, { method: "PUT", body: JSON.stringify(ef) }); showTick("Saved"); setEditId(null); load(); }
+    catch (err) { setNotice(err.message); }
+  }
+  async function remove(o) {
+    const t = await askText(`Delete ${o.name || o.email}? Their sign-in stops working and their name and phone are removed. Type DELETE to confirm.`, { title: "Delete account", placeholder: "DELETE", confirmText: "Delete", danger: true });
+    if (t !== "DELETE") { if (t) setNotice("Type DELETE in capitals to delete."); return; }
+    try { await api(`/api/office/staff/${o.id}/delete`, { method: "POST", body: JSON.stringify({ confirm: "DELETE" }) }); showTick("Account deleted"); load(); }
+    catch (err) { setNotice(err.message); }
+  }
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = (list || []).filter(o => words.every(w => [o.name, o.email, o.college, o.zone, ROLE_LABEL[o.role] || o.role].join(" ").toLowerCase().includes(w)));
   return <>
     <Notice text={notice} onClose={() => setNotice("")}/>
-    <PageHead kicker="Officials" title="Add a team member" sub="Anchors verify students of one college, zone in-charges accept contributions of one zone, moderators have full access."/>
+    <PageHead kicker="Officials" title="Your team" sub="Add, correct or remove anchors, zone in-charges and moderators."/>
+    <section className="panel"><h3 className="secTitle">All officials <span className="countPill">{(list || []).length}</span></h3>
+      <input className="search" placeholder="Search name, email, college or zone" value={q} onChange={e => setQ(e.target.value)} style={{ marginBottom: 12 }}/>
+      {list === null ? <Skeleton/> : <ul className="staffList">{shown.map(o => <li key={o.id}>
+        {editId === o.id ? <div className="manage" style={{ width: "100%" }}>
+          <div className="formGrid">
+            <label>Login email<input value={ef.email} onChange={e => setEf({ ...ef, email: e.target.value })}/></label>
+            <label>Name<input value={ef.name} onChange={e => setEf({ ...ef, name: e.target.value })}/></label>
+            <label>Phone<input value={ef.phone} onChange={e => setEf({ ...ef, phone: e.target.value })}/></label>
+            {o.role === "ANCHOR" && <label>College<input value={ef.college} onChange={e => setEf({ ...ef, college: e.target.value })}/></label>}
+            {o.role === "ZONE_INCHARGE" && <label>Zone<input value={ef.zone} onChange={e => setEf({ ...ef, zone: e.target.value })}/></label>}
+          </div>
+          <div className="reasonBtns" style={{ justifyContent: "flex-start" }}><button type="button" className="btn primary sm" onClick={() => save(o)}>Save</button><button type="button" className="btn sm" onClick={() => setEditId(null)}>Cancel</button></div>
+        </div> : <>
+          <span className="grow"><b>{o.name || o.email}</b><br/><small className="muted">{ROLE_LABEL[o.role] || o.role} · {o.college || o.zone || "All colleges"} · {o.email}{o.phone ? ` · ${o.phone}` : ""}{o.active ? "" : " · disabled"}</small></span>
+          <span className="qActions"><button type="button" className="btn sm" onClick={() => { setEditId(o.id); setEf({ email: o.email || "", name: o.name || "", phone: o.phone || "", college: o.college || "", zone: o.zone || "" }); }}>Edit</button>
+            {o.role !== "MODERATOR" && <button type="button" className="btn sm danger" onClick={() => remove(o)}>Delete</button>}</span></>}
+      </li>)}</ul>}
+    </section>
     <section className="panel"><h3 className="secTitle">New official</h3>
       <p className="muted">They sign in on the same officials page. Each college has one anchor and each zone has one in-charge.</p>
       <form onSubmit={create} className="formGrid">

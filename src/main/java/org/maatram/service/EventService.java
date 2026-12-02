@@ -126,6 +126,8 @@ public class EventService {
         Event e = get(id);
         EventStatus st = e.getStatus();
         if (st == EventStatus.ONGOING || st == EventStatus.COMPLETED) throw err(HttpStatus.CONFLICT, "A running or completed event can no longer be edited");
+        if (actor.getRole() != Role.MODERATOR && r.title() != null && !r.title().trim().equals(e.getTitle()))
+            throw err(HttpStatus.FORBIDDEN, "Only the Maatram office can rename a volunteering");
         r = keepTimes(r, e, zoneFor(actor, r.zone()));
         validate(r);
         String before = snap(e);
