@@ -23,6 +23,9 @@ services:
         fromDatabase: { name: maatram-db, property: user }
       - key: DB_PASSWORD
         fromDatabase: { name: maatram-db, property: password }
+      # Moving to Neon (free, does not expire): add DATABASE_URL = the Neon connection string. It wins over the five above.
+      - key: DATABASE_URL
+        sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: MAATRAM_SEED_DIR
