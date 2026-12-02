@@ -234,7 +234,7 @@ public class ReportController {
     public ResponseEntity<byte[]> eventsXlsx() {
         org.maatram.service.Excel x = new org.maatram.service.Excel();
         org.maatram.service.Excel.Table t = x.table("Events", "Maatram events", "Event", "Venue", "Status", "Start", "Capacity", "Buffer", "Accepted", "Selected",
-                "Waitlisted", "Not selected", "Present (entry+exit)", "Absent", "Late", "Excused", "Attendance %");
+                "Waitlisted", "Not selected", "Present", "Absent", "Late", "Excused", "Attendance %");
         for (Map<String, Object> r : eventRows())
             t.row(r.get("title"), r.get("venue"), String.valueOf(r.get("status")), r.get("startAt"), r.get("capacity"), r.get("buffer"), r.get("accepted"),
                     r.get("selected"), r.get("waitlisted"), r.get("notSelected"), r.get("present"), r.get("absent"), r.get("late"), r.get("excused"), r.get("attendanceRate"));

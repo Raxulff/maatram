@@ -30,6 +30,7 @@ public class StudentDtos {
     public record BatchRequest(@NotNull @Size(min=1, max=60) java.util.List<@jakarta.validation.Valid WorkEntry> entries) {}
     /** Volunteering with another organisation, claimed by a verified student; the zone in-charge checks it. */
     public record OutsideRequest(@Size(max=120) String organisation, @NotBlank @Size(max=200) String title,
-                                 @NotNull LocalDate date, @Size(max=2000) String description, @Size(max=1000) String proofUrl) {}
+                                 @NotNull LocalDate date, @Size(max=2000) String description, @Size(max=1000) String proofUrl,
+                                 org.maatram.model.ContributionCategory category) {}
     public record DecisionRequest(String reason, @Size(max=1000) String comment) {}
 }

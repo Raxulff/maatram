@@ -119,6 +119,29 @@ class OfficeFeaturesTest {
     }
 
     @Test
+    void pointsFollowTheTypeOfVolunteering() throws Exception {
+        java.util.function.BiFunction<ContributionKind, ContributionCategory, Integer> pts = (kind, cat) -> {
+            Contribution c = new Contribution(); c.setKind(kind); c.setCategory(cat); c.setStatus(ContributionStatus.VERIFIED);
+            return org.maatram.service.VolunteerPoints.of(c);
+        };
+        assertEquals(10, pts.apply(ContributionKind.PREVIOUS, ContributionCategory.PHYSICAL_VERIFICATION));
+        assertEquals(3, pts.apply(ContributionKind.PREVIOUS, ContributionCategory.TELE_VERIFICATION));
+        assertEquals(10, pts.apply(ContributionKind.PREVIOUS, ContributionCategory.PALM_SEED));
+        assertEquals(10, pts.apply(ContributionKind.PREVIOUS, ContributionCategory.SCHOOL_VISIT));
+        assertEquals(15, pts.apply(ContributionKind.PREVIOUS, ContributionCategory.OTHER));
+        assertEquals(3, pts.apply(ContributionKind.OUTSIDE, ContributionCategory.TELE_VERIFICATION));   // claimed: by its type
+        assertEquals(15, pts.apply(ContributionKind.OUTSIDE, ContributionCategory.OTHER));
+        assertEquals(0, pts.apply(ContributionKind.CURRENT, ContributionCategory.OTHER));               // Maatram volunteering attended
+
+        // a claim keeps the type the student chose
+        User s = student("C");
+        String res = mvc.perform(as(json(post("/api/student/contributions/outside"),
+                "{\"title\":\"Called 20 families\",\"date\":\"" + java.time.LocalDate.now().minusDays(3) + "\",\"category\":\"TELE_VERIFICATION\"}"), s))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertTrue(res.contains("\"category\":\"TELE_VERIFICATION\""), res);
+    }
+
+    @Test
     void aDemoTourAccountNeverTakesARealZone() throws Exception {
         mvc.perform(post("/api/auth/demo").contentType(MediaType.APPLICATION_JSON).content("{\"role\":\"ZONE_INCHARGE\"}")).andExpect(status().isOk());
         User demo = users.findAll().stream().filter(u -> org.maatram.service.DemoService.isDemo(u.getEmail()) && u.getRole() == Role.ZONE_INCHARGE).findFirst().orElseThrow();

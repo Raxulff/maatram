@@ -247,7 +247,8 @@ public class StudentService {
         if (r.date().isBefore(today.minusYears(8))) throw bad("That date is too long ago");
         checkLink(r.proofUrl());
         Contribution c = new Contribution();
-        c.setStudent(user); c.setKind(ContributionKind.OUTSIDE); c.setCategory(ContributionCategory.OTHER);
+        ContributionCategory type = r.category() == null || r.category() == ContributionCategory.SPOC ? ContributionCategory.OTHER : r.category();
+        c.setStudent(user); c.setKind(ContributionKind.OUTSIDE); c.setCategory(type);   // points follow the type of volunteering
         c.setPlace(r.organisation() == null || r.organisation().isBlank() ? null : r.organisation().trim()); c.setTitle(r.title().trim()); c.setDescription(clean(r.description()));
         c.setDate(r.date()); c.setYear(r.date().getYear()); c.setProofUrl(clean(r.proofUrl()));
         Contribution saved = contributions.save(c);

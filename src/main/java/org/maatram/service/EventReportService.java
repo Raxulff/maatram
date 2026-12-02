@@ -81,7 +81,7 @@ public class EventReportService {
     /** After completion: tell the zone in-charges and the office the report is ready (in the app, and by email when set up). */
     public void announceReport(Event e) {
         Map<String, Object> s = summary(e);
-        String msg = "Report ready for " + e.getTitle() + ": " + s.get("attended") + " attended (entry and exit), " + s.get("absent")
+        String msg = "Report ready for " + e.getTitle() + ": " + s.get("attended") + " attended, " + s.get("absent")
                 + " absent, " + s.get("noExit") + " without exit. Download it from Attendance.";
         for (User u : notifier.eventOfficials(e)) {
             notifications.save(new Notification(u.getId(), "EVENT_REPORT", e.getId(), msg));
@@ -134,7 +134,7 @@ public class EventReportService {
                 .add("Starts", e.getStartAt()).add("Ends", e.getEndAt()).add("Status", e.getStatus().name())
                 .add("Seats", e.getCapacity()).add("Waitlist buffer", e.getBuffer()).gap()
                 .add("Selected", s.get("selected")).add("Confirmed", s.get("confirmed")).add("Late drops", s.get("lateDrops"))
-                .add("Attended (entry and exit)", s.get("attended")).add("Absent", s.get("absent")).add("Without exit", s.get("noExit"))
+                .add("Attended", s.get("attended")).add("Absent", s.get("absent")).add("Without exit", s.get("noExit"))
                 .add("Walk-ins", s.get("walkIns"));
 
         Map<Long, Attendance> att = attendanceByStudent(e);

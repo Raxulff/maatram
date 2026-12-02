@@ -606,7 +606,7 @@ const ROLE_FLOW = {
     ["auto", "Files come to you", "Download your college's students and their events as Excel whenever you want."]],
   ZONE_INCHARGE: [["you", "Create an event", "Pick a template and the best day. Publish."],
     ["auto", "Students join and confirm", "Students in range get it, seats go fairly, unconfirmed seats pass to the next student."],
-    ["you", "Scan at the venue", "Attendance opens by itself an hour before. Scan each QR at entry and exit."],
+    ["you", "Scan at the venue", "Attendance opens by itself an hour before. Scan each student's QR once: they are present."],
     ["auto", "Report arrives", "The event closes by itself and the Excel report is ready for you."]],
 };
 function RoleFlow({ role }) {
@@ -1789,7 +1789,7 @@ function AttendancePanel({ ev, onChanged, onClose, say }) {
   }
   const hm = t => t ? new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
   async function complete() {
-    if (!(await askConfirm("Complete this event? Selected students with no attendance become absent. Only students with both entry and exit get this event counted.", { title: "Complete event", confirmText: "Complete" }))) return;
+    if (!(await askConfirm("Complete this event? Selected students with no attendance become absent. Only students marked present get this event counted.", { title: "Complete event", confirmText: "Complete" }))) return;
     const r = await call("complete"); if (r) say(`Event completed: ${r.contributionsCreated} counted, ${r.markedAbsent} absent${r.noExit ? `, ${r.noExit} without an exit (mark their exit to count it)` : ""}.`);
   }
   const count = st => (rows || []).filter(r => r.status === st).length;
@@ -1817,7 +1817,7 @@ function AttendancePanel({ ev, onChanged, onClose, say }) {
           <button type="button" className="evBtn dark" disabled={busy} onClick={async () => { if (!walkIn.email.trim()) { say("Enter the student's email."); return; } if (await call("attendance/manual", { email: walkIn.email.trim(), status: "PRESENT" })) { say("Walk-in marked present."); setWalkIn({ email: "", reason: "" }); } }}>Mark present</button></div>
         <div><button type="button" className="evBtn gold" disabled={busy} onClick={complete}>Complete event</button> <small className="muted">or leave it: it completes by itself 3 hours after the end.</small></div>
       </>}
-      {ev.status === "COMPLETED" && <div className="reportReady"><b>&#127881; The report is ready</b><p>Who came (entry and exit), who was absent and the college-wise count.</p>
+      {ev.status === "COMPLETED" && <div className="reportReady"><b>&#127881; The report is ready</b><p>Who came, who was absent and the college-wise count.</p>
         <div className="shareRow"><ExcelButton className="evBtn gold" path={`/api/office/events/${ev.id}/report.xlsx`} name={`maatram-${ev.id}-report.xlsx`} label="Download report"/>
           <ExcelButton className="evBtn" path={`/api/office/events/${ev.id}/roster.xlsx`} name={`maatram-${ev.id}-seats.xlsx`} label="Seat list"/></div></div>}
     </>}
@@ -2399,10 +2399,14 @@ function TeamPerson({ role, p }) {
     {tel ? <a className="telLink" href={`tel:${tel}`}>&#128222; {p.phone}</a> : p.email ? <a className="mailLink" href={`mailto:${p.email}`}>&#9993; {p.email}</a> : <small className="muted">Contact not added yet</small>}</div>;
 }
 
+/* Claimed volunteering earns the points of its type (same as the table the anchor uses). */
+const CLAIM_TYPES = [["PHYSICAL_VERIFICATION", "Physical verification", 10], ["TELE_VERIFICATION", "Tele-verification", 3],
+  ["PALM_SEED", "Palm seed plantation", 10], ["SCHOOL_VISIT", "School visit", 10], ["OTHER", "Other volunteering", 15]];
 function OutsideVolunteering({ list, onAdded, locked }) {
-  const blank = { organisation: "", title: "", date: "", description: "", proofUrl: "" };
+  const blank = { category: "", organisation: "", title: "", date: "", description: "", proofUrl: "" };
   const [open, setOpen] = useState(false); const [f, setF] = useState(blank); const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);
   async function submit() {
+    if (!f.category) { setMsg({ ok: false, text: "Choose the type of volunteering." }); return; }
     if (!f.title.trim() || !f.date) { setMsg({ ok: false, text: "Write what you did and the date." }); return; }
     if (f.proofUrl.trim() && !/^https?:\/\//i.test(f.proofUrl.trim())) { setMsg({ ok: false, text: "The proof link must start with https://" }); return; }
     setBusy(true); setMsg(null);
@@ -2427,6 +2431,8 @@ function OutsideVolunteering({ list, onAdded, locked }) {
     {list.length > 0 && <ul className="profList">{list.map(c => <li key={c.id}><div className="grow"><b>{c.title}</b><span className="muted">{[c.place, c.date].filter(Boolean).join(" · ")}</span>
       {c.rejectReason && <span className="formError">Reason: {c.rejectReason}</span>}</div><span className={`ctStatus ${cls[c.status]}`}>{text[c.status]}</span></li>)}</ul>}
     {!open ? <button type="button" className="addPlace" onClick={() => { setOpen(true); setMsg(null); }}>+ Claim volunteering</button> : <div className="placeCard">
+      <label>Type of volunteering<select value={f.category} onChange={e => setF({ ...f, category: e.target.value })}>
+        <option value="">Choose...</option>{CLAIM_TYPES.map(([k, label, pts]) => <option key={k} value={k}>{label} ({pts} points)</option>)}</select></label>
       <label>What did you do?<input value={f.title} onChange={e => setF({ ...f, title: e.target.value })} maxLength={200}/></label>
       <label>Date<input type="date" max={localDate()} value={f.date} onChange={e => setF({ ...f, date: e.target.value })}/></label>
       <label>Who organised it <small>(optional)</small><input value={f.organisation} onChange={e => setF({ ...f, organisation: e.target.value })} maxLength={120}/></label>

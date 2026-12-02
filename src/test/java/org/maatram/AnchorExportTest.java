@@ -64,7 +64,7 @@ class AnchorExportTest {
             Sheet sum = wb.getSheet("Volunteering"); assertNotNull(sum);
             assertTrue(text(sum).contains("Lake palm seed drive"));
             Sheet who = wb.getSheet("Who went"); assertNotNull(who);
-            assertTrue(text(who).contains("Kavya Export")); assertTrue(text(who).contains("Attended (entry and exit)"));
+            assertTrue(text(who).contains("Kavya Export")); assertTrue(text(who).contains("Attended"));
         }
         // one student's record
         try (Workbook wb = fetch(anchor, "/api/office/students/" + p.getId() + "/volunteering.xlsx", 200)) {

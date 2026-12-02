@@ -345,7 +345,7 @@ class AutomationTest {
         assertEquals(AttendanceStatus.ABSENT, attendance.findByEventAndStudent(e, absent).orElseThrow().getStatus());
 
         // the zone in-charge and the office are told the report is ready
-        String report = "Report ready for Awareness camp: 1 attended (entry and exit), 1 absent, 1 without exit. Download it from Attendance.";
+        String report = "Report ready for Awareness camp: 1 attended, 1 absent, 1 without exit. Download it from Attendance.";
         assertEquals(report, notes(zic, "EVENT_REPORT").get(0).getMessage());
         assertEquals(report, notes(mod, "EVENT_REPORT").get(0).getMessage());
         assertTrue(notes(stranger, "EVENT_REPORT").isEmpty());

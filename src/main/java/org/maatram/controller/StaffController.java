@@ -425,7 +425,7 @@ public class StaffController {
         };
         org.maatram.service.Excel x = new org.maatram.service.Excel();
         org.maatram.service.Excel.Table t = x.table("Students", "Maatram students - " + scope,
-                "Name", "Email", "Phone", "College", "Degree", "Branch", "Batch", "Status", "Points", "Events attended (entry+exit)",
+                "Name", "Email", "Phone", "College", "Degree", "Branch", "Batch", "Status", "Points", "Events attended",
                 "No-shows", "Late drops", "Free days next 30", "Repeat days", "Travel range km (0 = any distance)");
         List<StudentProfile> mine = new ArrayList<>();
         for (StudentProfile p : profiles.findAll()) if (visible(me, p)) mine.add(p);
@@ -452,11 +452,11 @@ public class StaffController {
             ContributionCategory.SPOC, "SPOC", ContributionCategory.OTHER, "Other volunteering");
     private static String catName(Contribution c) {
         if (c.getSource() == ContributionSource.APP_ATTENDANCE) return "Maatram volunteering (attended)";
-        if (c.getKind() == ContributionKind.OUTSIDE) return "Outside volunteering";
+        if (c.getKind() == ContributionKind.OUTSIDE) return "Claimed: " + (c.getCategory() == null ? "Other volunteering" : CAT_NAMES.getOrDefault(c.getCategory(), "Other volunteering"));
         return c.getCategory() == null ? "Other volunteering" : CAT_NAMES.getOrDefault(c.getCategory(), c.getCategory().name());
     }
     private static String outcome(EventApplication a, Attendance at) {
-        if (at != null && at.completed()) return "Attended (entry and exit)";
+        if (at != null && at.completed()) return "Attended";
         if (at != null && at.getStatus() == AttendanceStatus.ABSENT) return "Absent";
         if (at != null && at.getStatus() == AttendanceStatus.PRESENT) return "Entry only";
         if (a == null) return "";
@@ -481,7 +481,7 @@ public class StaffController {
         String scope = me.getRole() == Role.ANCHOR ? me.getCollege() : me.getRole() == Role.ZONE_INCHARGE ? me.getZone() : "All colleges";
         org.maatram.service.Excel x = new org.maatram.service.Excel();
         org.maatram.service.Excel.Table sum = x.table("Volunteering", "Volunteering of " + scope,
-                "Volunteering", "Date", "Time", "Venue", "Status", "Said yes", "Got a seat", "Attended (entry+exit)", "Absent", "Waitlist");
+                "Volunteering", "Date", "Time", "Venue", "Status", "Said yes", "Got a seat", "Attended", "Absent", "Waitlist");
         org.maatram.service.Excel.Table rows = x.table("Who went", "Every student of " + scope + " in each volunteering",
                 "Volunteering", "Date", "Student", "College", "Phone", "Outcome", "Seat confirmed");
         List<Event> evs = new ArrayList<>();
@@ -540,7 +540,7 @@ public class StaffController {
         s.add("Name", p.getName()).add("College", p.getCollege()).add("Degree", p.getDegree() + " " + p.getBranch())
                 .add("Batch", p.getBatchStart() == null ? "" : p.getBatchStart() + "-" + p.getBatchEnd()).add("Phone", p.getPhone()).add("Email", email)
                 .add("Status", p.getStatus().name()).gap()
-                .add("Volunteering points", points).add("Maatram volunteering attended (entry+exit)", attended).add("Absent", absent)
+                .add("Volunteering points", points).add("Maatram volunteering attended", attended).add("Absent", absent)
                 .add("Said yes to", apps.stream().filter(a -> a.getResponse() == ApplicationResponse.ACCEPTED).count()).gap();
         for (var k : byKind.entrySet()) s.add(k.getKey(), k.getValue()[1] + " done · " + k.getValue()[2] + " of " + k.getValue()[0] + " entries accepted");
 

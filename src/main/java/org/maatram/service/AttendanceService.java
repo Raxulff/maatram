@@ -250,7 +250,7 @@ public class AttendanceService {
         if (app == null || app.getStatus() != ApplicationStatus.SELECTED) throw err(HttpStatus.FORBIDDEN, "Only selected students can check in");
         if (e.getStatus() != EventStatus.ONGOING) throw err(HttpStatus.CONFLICT, "Attendance is not open yet");
         if (attendance.findByEventAndStudent(e, student).map(Attendance::completed).orElse(false))
-            throw err(HttpStatus.CONFLICT, "Your entry and exit are both recorded");
+            throw err(HttpStatus.CONFLICT, "You are already marked present");
         long now = System.currentTimeMillis();
         String payload = student.getId() + "." + e.getId() + "." + now + "." + UUID.randomUUID().toString().replace("-", "");
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(payload.getBytes(StandardCharsets.UTF_8)) + "." + hmac(payload);
