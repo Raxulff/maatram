@@ -2255,3 +2255,32 @@ html { scroll-behavior:smooth; }
 .staffList { list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:8px; }
 .staffList li { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 14px; border:1px solid var(--line); border-radius:14px; background:#fff; }
 .staffList li .qActions { display:flex; gap:8px; }
+/* QR scanner for the zone in-charge */
+.scanBack { position:fixed; inset:0; z-index:4500; display:flex; flex-direction:column; background:#0e0b06; color:#fff; }
+.scanTop { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:14px 18px; padding-top:calc(14px + env(safe-area-inset-top, 0px)); }
+.scanView { position:relative; flex:1; overflow:hidden; display:grid; place-items:center; }
+.scanView video { width:100%; height:100%; object-fit:cover; }
+.scanFrame { position:absolute; width:min(68vw, 300px); aspect-ratio:1; }
+.scanFrame i { position:absolute; width:42px; height:42px; border:5px solid #ffd45a; }
+.scanFrame i:nth-child(1) { left:0; top:0; border-right:0; border-bottom:0; border-radius:14px 0 0 0; } .scanFrame i:nth-child(2) { right:0; top:0; border-left:0; border-bottom:0; border-radius:0 14px 0 0; }
+.scanFrame i:nth-child(3) { left:0; bottom:0; border-right:0; border-top:0; border-radius:0 0 0 14px; } .scanFrame i:nth-child(4) { right:0; bottom:0; border-left:0; border-top:0; border-radius:0 0 14px 0; }
+.scanLine { position:absolute; left:8%; right:8%; top:10%; height:3px; border-radius:3px; background:#ffd45a; box-shadow:0 0 14px #ffd45a; animation:scanLineK 2s ease-in-out infinite; }
+@keyframes scanLineK { 0%,100% { transform:translate3d(0,0,0); } 50% { transform:translate3d(0,min(52vw, 230px),0); } }
+.scanMsg { position:absolute; left:20px; right:20px; bottom:30px; text-align:center; font-size:15px; }
+.scanResult { margin:12px 16px calc(16px + env(safe-area-inset-bottom, 0px)); padding:14px 16px; border-radius:16px; font-weight:800; font-size:17px; text-align:center; animation:popIn .4s cubic-bezier(.2,1.5,.4,1); }
+.scanResult.ok { background:#1d6b38; } .scanResult.bad { background:#b3361c; }
+/* messages, volunteering details */
+.msgCompose textarea { width:100%; padding:14px 16px; border-radius:16px; border:1.5px solid var(--line); font-size:15.5px; font-family:inherit; resize:vertical; }
+.msgCompose textarea:focus { outline:none; border-color:#f0a800; }
+.msgBar { display:flex; align-items:center; justify-content:space-between; margin-top:10px; }
+.msgList { list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:10px; }
+.msgList li { padding:12px 16px; border-radius:14px; background:#fffaf0; border:1px solid var(--line); animation:riseIn .45s cubic-bezier(.16,1,.3,1) backwards; }
+.msgList p { margin:0 0 4px; white-space:pre-wrap; }
+.detailsCard { display:flex; flex-direction:column; gap:10px; margin:16px 0; padding:16px 18px; border-radius:18px; border:1.5px solid #f0c63a; background:#fffbea; animation:riseIn .5s cubic-bezier(.16,1,.3,1) backwards; }
+.detailsCard.done { border-color:#bfe5cb; background:#eef8f1; } .detailsCard.missing { border-color:#f3cfc4; background:#fff5f2; }
+.detailsCard p { margin:0; } .detailsCard label { display:flex; flex-direction:column; gap:6px; font-weight:600; font-size:14px; }
+.detailsCard textarea, .detailsCard input { padding:10px 12px; border-radius:12px; border:1px solid var(--line); font-size:15px; font-family:inherit; }
+.detailsRow { display:grid; grid-template-columns:1fr 2fr; gap:10px; } @media (max-width:560px) { .detailsRow { grid-template-columns:1fr; } }
+.detailsCard .joinBtn { align-self:flex-start; }
+.detTag { margin-left:8px; padding:2px 8px; border-radius:999px; background:#fbe6df; color:#8f2a14; font-weight:700; font-size:11.5px; }
+.detTag.ok { background:#e2f3e8; color:#1b7a46; }

@@ -238,6 +238,13 @@ public class EventController {
     public List<StudentEventView> studentEvents(Authentication auth) { return service.listForStudent(current(auth)); }
 
     /** "I'm coming": confirms a selected seat. 409 when the student has no seat. */
+    @GetMapping("/api/student/events/{id}/report")
+    @PreAuthorize("hasRole('STUDENT')")
+    public Map<String, Object> myReport(Authentication auth, @PathVariable Long id) { return service.myReport(current(auth), id); }
+    @PostMapping("/api/student/events/{id}/report")
+    @PreAuthorize("hasRole('STUDENT')")
+    public Map<String, Object> saveReport(Authentication auth, @PathVariable Long id, @RequestBody EventService.ReportRequest r) { return service.saveReport(current(auth), id, r); }
+
     @PostMapping("/api/student/events/{id}/confirm")
     @PreAuthorize("hasRole('STUDENT')")
     public StudentEventView confirm(Authentication auth, @PathVariable Long id) { return service.confirm(current(auth), id); }

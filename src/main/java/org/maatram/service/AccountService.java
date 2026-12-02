@@ -53,6 +53,7 @@ public class AccountService {
         String old = u.getEmail();
         u.setEmail("deleted-" + u.getId() + "@deleted.maatram.invalid");
         u.setPasswordHash(null); u.setOfficialName(null); u.setOfficialPhone(null);
+        if (u.getRole() != Role.STUDENT) { u.setCollege(null); u.setZone(null); }   // frees the college or zone for a new official
         u.setStaffStatus("DELETED");                               // the sign-in filter refuses any account with a staff status
         users.save(u);
         audit.save(new AuditLog(u.getId(), "ACCOUNT_DELETED", "user", u.getId(), old, null, "Deleted by the account owner"));

@@ -1,0 +1,119 @@
+package org.maatram;
+
+import org.junit.jupiter.api.Test;
+import org.maatram.model.*;
+import org.maatram.repository.*;
+import org.maatram.security.JwtService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+/** Messages to students, the volunteering details form, and replacing a deleted official. */
+@SpringBootTest
+@AutoConfigureMockMvc
+class OfficeFeaturesTest {
+    @Autowired MockMvc mvc;
+    @Autowired UserRepository users;
+    @Autowired StudentProfileRepository profiles;
+    @Autowired NotificationRepository notifications;
+    @Autowired EventRepository events;
+    @Autowired AuditLogRepository audit;
+    @Autowired JwtService jwt;
+
+    private User user(Role r) { User u = new User(UUID.randomUUID() + "@t.local"); u.setRole(r); return users.save(u); }
+    private User student(String college) {
+        User u = user(Role.STUDENT);
+        StudentProfile p = new StudentProfile(); p.setUser(u); p.setName("S"); p.setCollege(college); p.setBranch("B"); p.setDegree("D"); p.setStatus(ProfileStatus.VERIFIED); profiles.save(p);
+        return u;
+    }
+    private MockHttpServletRequestBuilder as(MockHttpServletRequestBuilder b, User u) { return b.header("Authorization", "Bearer " + jwt.createToken(u.getId(), u.getEmail())); }
+    private MockHttpServletRequestBuilder json(MockHttpServletRequestBuilder b, String body) { return b.contentType(MediaType.APPLICATION_JSON).content(body); }
+    private long office(User u) { return notifications.findByUserIdOrderByIdDesc(u.getId()).stream().filter(n -> n.getType().equals("OFFICE_ANNOUNCEMENT")).count(); }
+
+    @Test
+    void anchorMessagesReachOnlyTheirStudents() throws Exception {
+        String college = "Msg College " + UUID.randomUUID();
+        User anchor = user(Role.ANCHOR); anchor.setCollege(college); users.save(anchor);
+        User mine = student(college), other = student("Some Other College " + UUID.randomUUID());
+
+        mvc.perform(as(json(post("/api/office/messages"), "{\"text\":\"  \"}"), anchor)).andExpect(status().isBadRequest());
+        mvc.perform(as(json(post("/api/office/messages"), "{\"text\":\"Drive starts 8 AM at the lake gate\"}"), mine)).andExpect(status().isForbidden());
+        mvc.perform(as(json(post("/api/office/messages"), "{\"text\":\"Drive starts 8 AM at the lake gate\"}"), anchor)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.sent").value(1));
+        assertEquals(1, office(mine));
+        assertEquals(0, office(other));
+        assertTrue(notifications.findByUserIdOrderByIdDesc(mine.getId()).get(0).getMessage().contains("lake gate"));
+        mvc.perform(as(get("/api/office/messages"), anchor)).andExpect(status().isOk()).andExpect(jsonPath("$[0].recipients").value(1));
+    }
+
+    @Test
+    void seatedStudentsFillDetailsWhileTheVolunteeringIsOn() throws Exception {
+        User mod = user(Role.MODERATOR);
+        Instant start = Instant.now().plus(10, ChronoUnit.DAYS);
+        String res = mvc.perform(as(json(post("/api/office/events"),
+                "{\"title\":\"Palm seed drive\",\"venue\":\"Adyar\",\"locationLink\":\"https://maps.app.goo.gl/x\",\"startAt\":\"" + start + "\",\"capacity\":1}"), mod))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        long id = Long.parseLong(res.replaceAll(".*\"id\":(\\d+).*", "$1"));
+        mvc.perform(as(post("/api/office/events/" + id + "/publish"), mod)).andExpect(status().isOk());
+        User a = student("C"), b = student("C");
+        mvc.perform(as(json(post("/api/student/events/" + id + "/respond"), "{\"response\":\"ACCEPTED\",\"eagerness\":\"HIGH\"}"), a)).andExpect(status().isOk());
+        mvc.perform(as(json(post("/api/student/events/" + id + "/respond"), "{\"response\":\"ACCEPTED\",\"eagerness\":\"HIGH\"}"), b)).andExpect(status().isOk());
+
+        // before seats are given, nobody can fill it
+        mvc.perform(as(json(post("/api/student/events/" + id + "/report"), "{\"text\":\"x\"}"), a)).andExpect(status().isForbidden());
+        mvc.perform(as(post("/api/office/events/" + id + "/close-applications"), mod)).andExpect(status().isOk());
+        mvc.perform(as(post("/api/office/events/" + id + "/run-allocation"), mod)).andExpect(status().isOk());
+
+        Event e = events.findById(id).orElseThrow();
+        User seated = null, waiting = null;
+        for (User s : new User[]{a, b}) {
+            String r = mvc.perform(as(get("/api/student/events/" + id + "/report"), s)).andReturn().getResponse().getContentAsString();
+            int code = mvc.perform(as(json(post("/api/student/events/" + id + "/report"), "{\"text\":\"Planted 40 seeds\",\"count\":40,\"link\":\"https://drive.google.com/x\"}"), s))
+                    .andReturn().getResponse().getStatus();
+            if (code == 200) seated = s; else { assertEquals(403, code); waiting = s; }
+        }
+        assertNotNull(seated); assertNotNull(waiting);
+        // a non-https link is refused; the saved details come back
+        mvc.perform(as(json(post("/api/student/events/" + id + "/report"), "{\"text\":\"x\",\"link\":\"http://x\"}"), seated)).andExpect(status().isBadRequest());
+        mvc.perform(as(get("/api/student/events/" + id + "/report"), seated)).andExpect(jsonPath("$.filled").value(true)).andExpect(jsonPath("$.count").value(40));
+
+        // once the volunteering is over, the form is closed
+        e.setStatus(EventStatus.COMPLETED); events.save(e);
+        mvc.perform(as(json(post("/api/student/events/" + id + "/report"), "{\"text\":\"late\"}"), seated)).andExpect(status().isConflict());
+        mvc.perform(as(get("/api/student/events/" + id + "/report"), seated)).andExpect(jsonPath("$.text").value("Planted 40 seeds"));
+    }
+
+    @Test
+    void aDeletedZoneInChargeCanBeReplaced() throws Exception {
+        User mod = user(Role.MODERATOR);
+        String zone = "Zone R" + UUID.randomUUID().toString().substring(0, 6);
+        String first = "first." + UUID.randomUUID() + "@t.local";
+        String res = mvc.perform(as(json(post("/api/office/staff"), "{\"email\":\"" + first + "\",\"password\":\"Strong#Pass1\",\"role\":\"ZONE_INCHARGE\",\"zone\":\"" + zone + "\"}"), mod))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        long oldId = Long.parseLong(res.replaceAll(".*\"id\":(\\d+).*", "$1"));
+        // the zone is taken while the first one exists
+        mvc.perform(as(json(post("/api/office/staff"), "{\"email\":\"x." + UUID.randomUUID() + "@t.local\",\"password\":\"Strong#Pass1\",\"role\":\"ZONE_INCHARGE\",\"zone\":\"" + zone + "\"}"), mod))
+                .andExpect(status().isConflict());
+        mvc.perform(as(json(post("/api/office/staff/" + oldId + "/delete"), "{\"confirm\":\"DELETE\"}"), mod)).andExpect(status().isOk());
+        // the deleted account remembers its email so the seed never brings it back
+        assertTrue(audit.existsByActionAndBeforeState("ACCOUNT_DELETED", first));
+
+        // a new in-charge for the same zone, even reusing the same email
+        mvc.perform(as(json(post("/api/office/staff"), "{\"email\":\"" + first + "\",\"password\":\"Strong#Pass2\",\"role\":\"ZONE_INCHARGE\",\"zone\":\"" + zone + "\"}"), mod))
+                .andExpect(status().isOk());
+        User fresh = users.findByEmail(first).orElseThrow();
+        assertNotEquals(oldId, fresh.getId());
+        assertNull(fresh.getStaffStatus());
+        mvc.perform(as(get("/api/office/messages"), fresh)).andExpect(status().isOk());   // the new account works
+    }
+}

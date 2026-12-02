@@ -24,6 +24,7 @@ import java.util.Set;
 public class StudentSeed implements ApplicationRunner {
     public static final String INTERNAL_DOMAIN = "@students.maatram.invalid";
     private final UserRepository users;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) private org.maatram.repository.AuditLogRepository auditRepo;
     private final StudentProfileRepository profiles;
     private final boolean enabled;
 
@@ -46,6 +47,7 @@ public class StudentSeed implements ApplicationRunner {
                 if (name.isEmpty() || college.isEmpty()) continue;
                 String email = slug(name) + "." + slug(college).replaceAll("(.{0,28}).*", "$1") + INTERNAL_DOMAIN;
                 if (!seen.add(email) || users.findByEmail(email).isPresent()) continue;
+                if (auditRepo != null && auditRepo.existsByActionAndBeforeState("ACCOUNT_DELETED", email)) continue;   // deleted on purpose
                 User u = new User(email);                                    // role STUDENT, no password: it cannot be used to sign in
                 u = users.save(u);
                 StudentProfile p = new StudentProfile();

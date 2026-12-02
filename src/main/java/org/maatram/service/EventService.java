@@ -305,6 +305,35 @@ public class EventService {
         return view(a.getEvent(), a, student);
     }
 
+    public record ReportRequest(String text, Integer count, String link) {}
+    /** A seated student fills what they did, while the volunteering is on (the form closes once it is completed). */
+    @Transactional
+    public Map<String, Object> saveReport(User student, Long eventId, ReportRequest r) {
+        requireVerified(student);
+        Event e = get(eventId);
+        EventApplication a = applications.findByEventAndStudent(e, student).orElseThrow(() -> err(HttpStatus.FORBIDDEN, "You do not have a seat at this volunteering"));
+        if (a.getStatus() != ApplicationStatus.SELECTED) throw err(HttpStatus.FORBIDDEN, "Only students with a seat fill the details");
+        if (e.getStatus() != EventStatus.ALLOCATED && e.getStatus() != EventStatus.ONGOING) throw err(HttpStatus.CONFLICT, "The details form is closed for this volunteering");
+        String text = r == null || r.text() == null ? "" : r.text().trim();
+        if (text.isEmpty()) throw err(HttpStatus.BAD_REQUEST, "Write what you did");
+        if (text.length() > 2000) throw err(HttpStatus.BAD_REQUEST, "Please keep it under 2000 characters");
+        if (r.count() != null && (r.count() < 0 || r.count() > 100000)) throw err(HttpStatus.BAD_REQUEST, "The count looks wrong");
+        String link = r.link() == null ? "" : r.link().trim();
+        if (!link.isEmpty() && (!link.matches("(?i)^https://\\S+$") || link.length() > 1000)) throw err(HttpStatus.BAD_REQUEST, "The photos link must start with https://");
+        a.setReportText(text); a.setReportCount(r.count()); a.setReportLink(link.isEmpty() ? null : link); a.setReportAt(Instant.now());
+        applications.save(a);
+        return reportOf(a);
+    }
+    public static Map<String, Object> reportOf(EventApplication a) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("filled", a.getReportAt() != null); m.put("text", a.getReportText()); m.put("count", a.getReportCount()); m.put("link", a.getReportLink()); m.put("at", a.getReportAt());
+        return m;
+    }
+    public Map<String, Object> myReport(User student, Long eventId) {
+        Event e = get(eventId);
+        return applications.findByEventAndStudent(e, student).map(EventService::reportOf).orElse(Map.of("filled", false));
+    }
+
     /** After the first answer a student may change it this many times; after that they can only decline. */
     public static final int MAX_EDITS = 2;
 

@@ -288,20 +288,14 @@ public class AttendanceService {
         var existing = attendance.findByEventAndStudent(e, student);
         Instant now = Instant.now();
         String name = profileRepo.findByUser(student).map(StudentProfile::getName).orElse(student.getEmail());
-        if (existing.isPresent() && existing.get().getStatus() == AttendanceStatus.PRESENT) {   // second scan: leaving
-            Attendance a = existing.get();
-            if (a.getCheckOutAt() != null) throw err(HttpStatus.CONFLICT, name + ": entry and exit are already recorded");
-            if (a.getCheckInAt() != null && java.time.Duration.between(a.getCheckInAt(), now).toSeconds() < 60)
-                throw err(HttpStatus.CONFLICT, name + " checked in a moment ago. Scan again when they leave.");
-            a.setCheckOutAt(now); a.setMarkedBy(spoc.getId()); attendance.save(a);
-            log(spoc, "ATTENDANCE_EXIT", e, "IN", "OUT:" + student.getEmail(), null);
-            syncContribution(e, a, spoc.getId());
-            return Map.of("studentEmail", student.getEmail(), "name", name, "status", AttendanceStatus.PRESENT, "step", "OUT");
-        }
+        if (existing.isPresent() && existing.get().getStatus() == AttendanceStatus.PRESENT)
+            throw err(HttpStatus.CONFLICT, name + " is already marked present");
+        // one scan is enough: the student is present and the volunteering counts for them
         Attendance a = existing.orElseGet(Attendance::new);
         a.setEvent(e); a.setStudent(student); a.setStatus(AttendanceStatus.PRESENT); a.setMethod(AttendanceMethod.QR);
-        a.setMarkedBy(spoc.getId()); a.setMarkedAt(now); a.setCheckInAt(now); a.setCheckOutAt(null); attendance.save(a);
+        a.setMarkedBy(spoc.getId()); a.setMarkedAt(now); a.setCheckInAt(now); a.setCheckOutAt(now); attendance.save(a);
         log(spoc, "ATTENDANCE_QR", e, existing.map(x -> x.getStatus().name()).orElse(null), "PRESENT:" + student.getEmail(), null);
+        syncContribution(e, a, spoc.getId());
         return Map.of("studentEmail", student.getEmail(), "name", name, "status", AttendanceStatus.PRESENT, "step", "IN");
     }
 
@@ -358,6 +352,7 @@ public class AttendanceService {
         for (var app : applications.findByEvent(e)) if (app.getStatus() == ApplicationStatus.SELECTED) {
             Map<String, Object> r = new LinkedHashMap<>();
             r.put("email", app.getStudent().getEmail()); r.put("name", profileRepo.findByUser(app.getStudent()).map(StudentProfile::getName).orElse(null)); r.put("selected", true); r.put("status", null); r.put("method", null);
+            r.put("details", EventService.reportOf(app));
             rows.put(app.getStudent().getId(), r);
         }
         for (var a : attendance.findByEvent(e)) {

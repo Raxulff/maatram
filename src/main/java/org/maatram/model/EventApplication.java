@@ -36,6 +36,11 @@ public class EventApplication {
     private Boolean lateDrop;
     /** When the seat was given away automatically because it was not confirmed in time. */
     private Instant releasedAt;
+    /** What the student did at this volunteering, filled by the student near the end of it. */
+    @Column(length = 2000) private String reportText;
+    private Integer reportCount;
+    @Column(length = 1000) private String reportLink;
+    private Instant reportAt;
 
     public Long getId() { return id; }
     public Event getEvent() { return event; } public void setEvent(Event v) { event = v; }
@@ -53,6 +58,10 @@ public class EventApplication {
     public Instant getDayBeforeAt() { return dayBeforeAt; } public void setDayBeforeAt(Instant v) { dayBeforeAt = v; }
     public boolean isLateDrop() { return Boolean.TRUE.equals(lateDrop); } public void setLateDrop(boolean v) { lateDrop = v; }
     public Instant getReleasedAt() { return releasedAt; } public void setReleasedAt(Instant v) { releasedAt = v; }
+    public String getReportText() { return reportText; } public void setReportText(String v) { reportText = v; }
+    public Integer getReportCount() { return reportCount; } public void setReportCount(Integer v) { reportCount = v; }
+    public String getReportLink() { return reportLink; } public void setReportLink(String v) { reportLink = v; }
+    public Instant getReportAt() { return reportAt; } public void setReportAt(Instant v) { reportAt = v; }
     /** A selected seat that is confirmed, or that never needed confirming (no deadline set). */
     public boolean isConfirmed() { return status == ApplicationStatus.SELECTED && (confirmedAt != null || confirmBy == null); }
     /** Selected, with a confirmation deadline, not confirmed yet. */

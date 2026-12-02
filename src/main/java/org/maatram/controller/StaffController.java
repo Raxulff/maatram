@@ -76,12 +76,12 @@ public class StaffController {
         User u = new User(email);
         if (role == Role.ANCHOR) {
             if (r.college() == null || r.college().isBlank()) throw err(HttpStatus.BAD_REQUEST, "Enter the college this anchor manages");
-            for (User x : users.findAll()) if (x.getRole() == Role.ANCHOR && slug(x.getCollege()).equals(slug(r.college())))
+            for (User x : users.findAll()) if (x.getRole() == Role.ANCHOR && !"DELETED".equals(x.getStaffStatus()) && slug(x.getCollege()).equals(slug(r.college())))
                 throw err(HttpStatus.CONFLICT, "This college already has an anchor");
             u.setCollege(r.college().trim());
         } else if (role == Role.ZONE_INCHARGE) {
             if (r.zone() == null || r.zone().isBlank()) throw err(HttpStatus.BAD_REQUEST, "Enter the zone (for example Zone 1)");
-            for (User x : users.findAll()) if (x.getRole() == Role.ZONE_INCHARGE && slug(x.getZone()).equals(slug(r.zone())))
+            for (User x : users.findAll()) if (x.getRole() == Role.ZONE_INCHARGE && !"DELETED".equals(x.getStaffStatus()) && slug(x.getZone()).equals(slug(r.zone())))
                 throw err(HttpStatus.CONFLICT, "This zone already has an in-charge");
             u.setZone(r.zone().trim());
         }
@@ -157,6 +157,40 @@ public class StaffController {
         accounts.delete(p.getUser());
         return Map.of("id", id, "deleted", true);
     }
+
+    public record MessageRequest(String text) {}
+    @org.springframework.beans.factory.annotation.Autowired private OfficeMessageRepository messageRepo;
+    /** Send a message to my students: an anchor reaches their college, a zone in-charge their zone, the office everyone.
+     *  Each student gets a notification, which pops up in the app and reaches their phone if alerts are on. */
+    @PostMapping("/messages")
+    @Transactional
+    @PreAuthorize("hasAnyRole('MODERATOR','ZONE_INCHARGE','ANCHOR')")
+    public Map<String, Object> sendMessage(Authentication auth, @RequestBody MessageRequest r) {
+        User me = actor(auth);
+        String text = r == null || r.text() == null ? "" : r.text().trim();
+        if (text.isEmpty()) throw err(HttpStatus.BAD_REQUEST, "Write a message");
+        if (text.length() > 800) throw err(HttpStatus.BAD_REQUEST, "Please keep the message under 800 characters");
+        String from = switch (me.getRole()) {
+            case ANCHOR -> "your anchor" + (me.getOfficialName() != null ? " " + me.getOfficialName() : "");
+            case ZONE_INCHARGE -> "your zone in-charge" + (me.getOfficialName() != null ? " " + me.getOfficialName() : "");
+            default -> "the Maatram office";
+        };
+        int n = 0;
+        for (StudentProfile p : profiles.findAll()) {
+            if (!visible(me, p) || p.getUser().getEmail() == null || p.getUser().getEmail().endsWith("@deleted.maatram.invalid")) continue;
+            notificationRepo.save(new Notification(p.getUser().getId(), "OFFICE_ANNOUNCEMENT", null, "Message from " + from + ": " + text));
+            n++;
+        }
+        OfficeMessage m = new OfficeMessage();
+        m.setSenderId(me.getId()); m.setText(text); m.setRecipients(n);
+        m.setAudience(me.getRole() == Role.ANCHOR ? me.getCollege() : me.getRole() == Role.ZONE_INCHARGE ? me.getZone() : "All students");
+        messageRepo.save(m);
+        audit.save(new AuditLog(me.getId(), "OFFICE_MESSAGE", "USER", me.getId(), null, n + " students", text));
+        return Map.of("sent", n, "audience", m.getAudience());
+    }
+    @GetMapping("/messages")
+    @PreAuthorize("hasAnyRole('MODERATOR','ZONE_INCHARGE','ANCHOR')")
+    public List<OfficeMessage> myMessages(Authentication auth) { return messageRepo.findTop30BySenderIdOrderByIdDesc(actor(auth).getId()); }
 
     private User official(Long id) {
         User u = users.findById(id).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Official not found"));

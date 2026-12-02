@@ -89,19 +89,14 @@ class AttendanceFlowTest {
         String token = qr(e, present);
         scan(e, speaker, token, 403);
         scan(e, spoc, token + "x", 400);
-        scan(e, spoc, token, 200);                                   // entry
+        scan(e, spoc, token, 200);                                   // one scan: present
         scan(e, spoc, token, 409);                                   // the same QR cannot be used twice
         assertEquals(AttendanceStatus.PRESENT, attendance.findByEventAndStudent(e, present).orElseThrow().getStatus());
         assertEquals(AttendanceMethod.QR, attendance.findByEventAndStudent(e, present).orElseThrow().getMethod());
         assertNotNull(attendance.findByEventAndStudent(e, present).orElseThrow().getCheckInAt());
-        scan(e, spoc, qr(e, present), 409);                          // a new QR right after entry is not an exit
-        var rec = attendance.findByEventAndStudent(e, present).orElseThrow();
-        rec.setCheckInAt(java.time.Instant.now().minusSeconds(3 * 3600)); attendance.save(rec);   // three hours later they leave
-        scan(e, spoc, qr(e, present), 200);                          // exit
-        assertNotNull(attendance.findByEventAndStudent(e, present).orElseThrow().getCheckOutAt());
-        mvc.perform(as(get("/api/student/events/" + e.getId() + "/qr"), present)).andExpect(status().isConflict());   // both recorded
+        assertNotNull(attendance.findByEventAndStudent(e, present).orElseThrow().getCheckOutAt());   // one scan is the whole visit
+        mvc.perform(as(get("/api/student/events/" + e.getId() + "/qr"), present)).andExpect(status().isConflict());   // nothing left to scan
 
-        // someone who checks in but never checks out
         scan(e, spoc, qr(e, leftEarly), 200);
         // a helper who is no longer selected loses their powers at once
         var sa = apps.findByEventAndStudent(e, spoc).orElseThrow(); sa.setStatus(ApplicationStatus.NOT_SELECTED); apps.save(sa);
@@ -127,15 +122,10 @@ class AttendanceFlowTest {
         mvc.perform(as(post("/api/staff/events/" + e.getId() + "/complete"), speaker)).andExpect(status().isForbidden());
         mvc.perform(as(post("/api/staff/events/" + e.getId() + "/complete"), spoc)).andExpect(status().isForbidden());
         mvc.perform(as(post("/api/staff/events/" + e.getId() + "/complete"), mod)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.markedAbsent").value(3)).andExpect(jsonPath("$.contributionsCreated").value(2)).andExpect(jsonPath("$.noExit").value(1));
-        assertTrue(contributions.findByStudent(leftEarly).isEmpty(), "no exit, not counted");
-        // the zone in-charge marks the missing exit afterwards (a reason is needed once the event is over), then it counts
+                .andExpect(jsonPath("$.markedAbsent").value(3)).andExpect(jsonPath("$.noExit").value(0));
+        // one scan already counted them: nothing is waiting for an exit
         mvc.perform(as(post("/api/staff/events/" + e.getId() + "/attendance/checkout").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"email\":\"" + leftEarly.getEmail() + "\",\"reason\":\"x\"}"), spoc)).andExpect(status().isForbidden());
-        mvc.perform(as(post("/api/staff/events/" + e.getId() + "/attendance/checkout").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"email\":\"" + leftEarly.getEmail() + "\"}"), mod)).andExpect(status().isOk());   // no reason needed
-        mvc.perform(as(post("/api/staff/events/" + e.getId() + "/attendance/checkout").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"email\":\"" + leftEarly.getEmail() + "\",\"reason\":\"Signed the exit register\"}"), mod)).andExpect(status().isConflict());   // already out
+                .content("{\"email\":\"" + leftEarly.getEmail() + "\"}"), mod)).andExpect(status().isConflict());   // already out
         assertEquals(ContributionStatus.VERIFIED, contributions.findByStudent(leftEarly).get(0).getStatus());
         assertEquals(AttendanceStatus.ABSENT, attendance.findByEventAndStudent(e, absent).orElseThrow().getStatus());
         for (User u : new User[]{present, walkIn}) {

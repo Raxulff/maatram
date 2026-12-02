@@ -21,6 +21,7 @@ import java.util.List;
 @Component
 public class OfficialSeed implements ApplicationRunner {
     private final UserRepository users;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) private org.maatram.repository.AuditLogRepository auditRepo;
     private final AuthService auth;
     private final String dir;
 
@@ -41,6 +42,7 @@ public class OfficialSeed implements ApplicationRunner {
             if (c.length < 5) continue;
             String role = c[0].trim(), email = c[1].trim().toLowerCase(), password = c[2].trim(), college = c[3].trim(), zone = c[4].trim();
             if (email.isEmpty() || password.length() < 8 || users.findByEmail(email).isPresent()) continue;
+            if (auditRepo != null && auditRepo.existsByActionAndBeforeState("ACCOUNT_DELETED", email)) continue;   // deleted on purpose: never bring it back
             User u = new User(email);
             if (role.equals("ANCHOR")) {
                 boolean taken = all.stream().anyMatch(x -> x.getRole() == Role.ANCHOR && norm(x.getCollege()).equals(norm(college)));

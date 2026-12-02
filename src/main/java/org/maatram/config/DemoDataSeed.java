@@ -24,6 +24,7 @@ public class DemoDataSeed {
     private static final Logger log = LoggerFactory.getLogger(DemoDataSeed.class);
     static final String DOMAIN = "@demo.maatram.invalid";
     private final boolean enabled;
+    @org.springframework.beans.factory.annotation.Autowired(required = false) private org.maatram.repository.AuditLogRepository auditRepo;
     private final UserRepository users; private final StudentProfileRepository profiles; private final CollegeRepository colleges;
     private final ContributionRepository contributions; private final EventRepository events; private final EventApplicationRepository applications;
     private final AllocationService allocation; private final AttendanceService attendance; private final SpocService spocs;
@@ -57,6 +58,9 @@ public class DemoDataSeed {
     @org.springframework.core.annotation.Order(10)
     public void seed() {
         if (!enabled || users.findByEmail("demo.0001" + DOMAIN).isPresent()) return;
+        // demo data was made before; some of it was deleted on purpose. Never make it again.
+        if (users.findAll().stream().anyMatch(u -> u.getEmail() != null && u.getEmail().endsWith(DOMAIN))
+                || (auditRepo != null && auditRepo.existsByActionAndBeforeState("ACCOUNT_DELETED", "demo.0001" + DOMAIN))) return;
         List<College> cols = colleges.findAll();
         User mod = users.findAll().stream().filter(u -> u.getRole() == Role.MODERATOR && u.getStaffStatus() == null).findFirst().orElse(null);
         if (cols.isEmpty() || mod == null) return;

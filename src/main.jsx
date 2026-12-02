@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
 import { BrowserRouter, Routes, Route, Navigate, useNavigate } from "react-router-dom";
 import QRCode from "qrcode";
+import jsQR from "jsqr";
 import "@fontsource-variable/plus-jakarta-sans";
 import "@fontsource-variable/fraunces";
 import logo from "./assets/maatram-logo.png";
@@ -462,7 +463,7 @@ function QrCheckIn({ id }) {
     return () => { stop = true; clearTimeout(timer); };
   }, [id]);
   return <div className="qrBox"><strong>Attendance check-in</strong>
-    {img ? <><img src={img} alt="Attendance QR code" width="220" height="220"/><small>Show this at the entrance, and again when you leave. Both are needed for this event to count. It refreshes every 20 seconds.</small></> : <small>{msg || "Loading..."}</small>}
+    {img ? <><img src={img} alt="Attendance QR code" width="220" height="220"/><small>Show this to your zone in-charge. One scan marks you present. It refreshes every 20 seconds.</small></> : <small>{msg || "Loading..."}</small>}
   </div>;
 }
 
@@ -1661,7 +1662,7 @@ function EventSheet({ ev, spoc, onClose, respond, confirmSeat, onSetAvailability
         <h3 className="sheetH">Who is going <span className="countPill">{ev.joined || 0}</span></h3>
         <WhoIsGoing ev={ev}/>
         {spoc && <p className="spocLine">&#9733; You are the SPOC for your college at this event.</p>}
-        {ev.myStatus === "SELECTED" && !open && <><SelectedDetails id={ev.id}/><EventShare ev={ev}/></>}
+        {ev.myStatus === "SELECTED" && !open && <><SelectedDetails id={ev.id}/><VolunteeringDetails ev={ev}/><EventShare ev={ev}/></>}
         {ev.myStatus === "SELECTED" && ev.status === "ONGOING" && <QrCheckIn id={ev.id}/>}
         {open && !(isFar(ev) && !accepted) && <FitNote ev={ev}/>}
         {open && isFar(ev) && !accepted && <div className="farBox">
@@ -1720,6 +1721,53 @@ function ZoneAttendance({ me }) {
   </>;
 }
 
+/* Full-screen camera scanner for the zone in-charge: point at a student's QR, they are marked present, scan the next one. */
+function QrScanner({ onCode, onClose }) {
+  const videoRef = useRef(null); const canvasRef = useRef(null);
+  const [state, setState] = useState("starting"); const [last, setLast] = useState(null); const busyRef = useRef(false);
+  useEffect(() => {
+    let stream, raf, stopped = false;
+    (async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+        const v = videoRef.current; v.srcObject = stream; v.setAttribute("playsinline", "true"); v.muted = true; await v.play();
+        setState("ready");
+        const tick = async () => {
+          if (stopped) return;
+          const c = canvasRef.current;
+          if (v.readyState >= 2 && c && !busyRef.current) {
+            const w = Math.min(640, v.videoWidth), h = Math.round(w * v.videoHeight / v.videoWidth);
+            c.width = w; c.height = h; const ctx = c.getContext("2d", { willReadFrequently: true });
+            ctx.drawImage(v, 0, 0, w, h);
+            const found = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: "dontInvert" });
+            if (found && found.data) {
+              busyRef.current = true;
+              const r = await onCode(found.data);
+              setLast(r); if (r && r.ok && navigator.vibrate) navigator.vibrate(120);
+              setTimeout(() => { busyRef.current = false; }, 1800);         // a short pause before the next student
+            }
+          }
+          raf = requestAnimationFrame(tick);
+        };
+        raf = requestAnimationFrame(tick);
+      } catch (e) { setState(e && e.name === "NotAllowedError" ? "denied" : "error"); }
+    })();
+    return () => { stopped = true; cancelAnimationFrame(raf); if (stream) stream.getTracks().forEach(t => t.stop()); };
+  }, []);
+  return createPortal(<div className="scanBack" role="dialog" aria-modal="true" aria-label="Scan QR codes">
+    <div className="scanTop"><b>Scan each student's QR</b><button type="button" className="joinBtn" onClick={onClose}>Done</button></div>
+    <div className="scanView">
+      <video ref={videoRef} playsInline muted/>
+      <canvas ref={canvasRef} hidden/>
+      <div className="scanFrame" aria-hidden="true"><i/><i/><i/><i/><span className="scanLine"/></div>
+      {state === "starting" && <p className="scanMsg">Opening the camera...</p>}
+      {state === "denied" && <p className="scanMsg">Camera permission was refused. Allow the camera for this site in the browser settings, then try again.</p>}
+      {state === "error" && <p className="scanMsg">The camera could not start on this device. Use Present / Absent in the list instead.</p>}
+    </div>
+    {last && <div className={`scanResult ${last.ok ? "ok" : "bad"}`} key={last.at}>{last.ok ? "✓ " : ""}{last.text}</div>}
+  </div>, document.body);
+}
+
 function AttendancePanel({ ev, onChanged, onClose, say }) {
   const [rows, setRows] = useState(null); const [code, setCode] = useState(""); const [walkIn, setWalkIn] = useState({ email: "", reason: "" }); const [busy, setBusy] = useState(false);
   const load = () => api(`/api/staff/events/${ev.id}/attendance`).then(setRows).catch(e => say(e.message));
@@ -1733,18 +1781,13 @@ function AttendancePanel({ ev, onChanged, onClose, say }) {
   async function mark(r, status) {
     if (await call("attendance/manual", { email: r.email, status })) showTick(`${who(r)}: ${status === "PRESENT" ? "present" : "absent"}`);
   }
-  async function scanCode(c) { const r = c && c.trim() && await call("attendance/scan", { token: c.trim() }); if (r) { showTick(r.step === "OUT" ? `Exit: ${r.name || "recorded"}` : `Entry: ${r.name || "recorded"}`); say(r.step === "OUT" ? `Exit recorded: ${r.name || r.studentEmail}. This event now counts for them.` : `Entry recorded: ${r.name || r.studentEmail}. Scan their QR again when they leave.`); setCode(""); } }
-  const hm = t => t ? new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
-  async function camera() {
-    if (!("BarcodeDetector" in window)) { say("Camera scanning is not supported in this browser. Paste the code instead."); return; }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-      const video = document.createElement("video"); video.srcObject = stream; await video.play();
-      const det = new window.BarcodeDetector({ formats: ["qr_code"] }); say("Point the camera at the student's QR code...");
-      for (let i = 0; i < 100; i++) { const found = await det.detect(video); if (found.length) { stream.getTracks().forEach(t => t.stop()); return scanCode(found[0].rawValue); } await new Promise(r => setTimeout(r, 300)); }
-      stream.getTracks().forEach(t => t.stop()); say("No QR code found.");
-    } catch (e) { say("Camera unavailable: " + e.message); }
+  async function scanCode(c) { const r = c && c.trim() && await call("attendance/scan", { token: c.trim() }); if (r) { showTick(`${r.name || "Student"}: present`); say(`${r.name || r.studentEmail} is marked present.`); setCode(""); } return r; }
+  const [scanning, setScanning] = useState(false);
+  async function scanFromCamera(token) {
+    try { const r = await api(`/api/staff/events/${ev.id}/attendance/scan`, { method: "POST", body: JSON.stringify({ token }) }); load(); onChanged(); return { ok: true, text: `${r.name || r.studentEmail}: present`, at: Date.now() }; }
+    catch (e) { return { ok: false, text: e.message, at: Date.now() }; }
   }
+  const hm = t => t ? new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
   async function complete() {
     if (!(await askConfirm("Complete this event? Selected students with no attendance become absent. Only students with both entry and exit get this event counted.", { title: "Complete event", confirmText: "Complete" }))) return;
     const r = await call("complete"); if (r) say(`Event completed: ${r.contributionsCreated} counted, ${r.markedAbsent} absent${r.noExit ? `, ${r.noExit} without an exit (mark their exit to count it)` : ""}.`);
@@ -1759,14 +1802,14 @@ function AttendancePanel({ ev, onChanged, onClose, say }) {
       <div className="attSum"><span><b>{(rows || []).filter(r => r.status === "PRESENT" && r.checkOutAt).length}</b> in &amp; out</span><span><b>{(rows || []).filter(r => r.status === "PRESENT" && !r.checkOutAt).length}</b> inside now</span><span><b>{count("ABSENT")}</b> absent</span><span><b>{(rows || []).filter(r => !r.status).length}</b> not marked</span></div>
       {rows && rows.length === 0 && <small>No selected students yet.</small>}
       {rows && rows.length > 0 && <ul>{rows.map(r => <li key={r.email}>
-        <span><b>{who(r)}</b>{!r.selected ? <small> · walk-in</small> : null}{r.reason && r.reason !== "Marked by the office" ? <><br/><small>{r.reason}</small></> : null}</span>
+        <span><b>{who(r)}</b>{!r.selected ? <small> · walk-in</small> : null}{r.details && <small className={`detTag ${r.details.filled ? "ok" : ""}`} title={r.details.text || ""}>{r.details.filled ? "\u2713 details filled" : "details not filled"}</small>}{r.reason && r.reason !== "Marked by the office" ? <><br/><small>{r.reason}</small></> : null}</span>
         <span className="appRight">{r.checkInAt && <small className="inOut">In {hm(r.checkInAt)}{r.checkOutAt ? ` · Out ${hm(r.checkOutAt)}` : " · not out yet"}</small>}
           <span className={`evPill att-${(r.status || "none").toLowerCase()}`}>{r.status === "PRESENT" ? (r.checkOutAt ? "In & out" : "Inside") : r.status ? r.status.charAt(0) + r.status.slice(1).toLowerCase() : "Not marked"}</span>
           <span className="paToggle"><button type="button" className={`paBtn p ${r.status === "PRESENT" && r.checkOutAt ? "on" : ""}`} disabled={busy} onClick={() => mark(r, "PRESENT")}>Present</button>
             <button type="button" className={`paBtn a ${r.status === "ABSENT" ? "on" : ""}`} disabled={busy} onClick={() => mark(r, "ABSENT")}>Absent</button></span></span></li>)}</ul>}
       {ev.status === "ONGOING" && <>
         <div className="inlineForm"><strong>Scan the student's QR at entry, and again when they leave</strong>
-          <button type="button" className="evBtn" onClick={camera}>Scan with camera</button>
+          <button type="button" className="evBtn gold" onClick={() => setScanning(true)}>&#128247; Scan QR with camera</button>{scanning && <QrScanner onCode={scanFromCamera} onClose={() => setScanning(false)}/>}
           <input placeholder="or paste the code" value={code} onChange={e => setCode(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); scanCode(code); } }}/>
           <button type="button" className="evBtn dark" disabled={busy} onClick={() => scanCode(code)}>Record</button></div>
         <div className="inlineForm"><strong>Walk-in (not selected but came)</strong>
@@ -2887,14 +2930,65 @@ function EditOfficialProfile() {
   </form>;
 }
 
+/* Anchors, zone in-charges and the office send a message; every student they look after gets a pop-up and a phone alert. */
+function OfficeMessages({ me }) {
+  const [text, setText] = useState(""); const [busy, setBusy] = useState(false); const [notice, setNotice] = useState(""); const [sent, setSent] = useState(null);
+  const load = () => api("/api/office/messages").then(setSent).catch(() => setSent([]));
+  useEffect(() => { load(); }, []);
+  const who = me.role === "ANCHOR" ? `students of ${me.college}` : me.role === "ZONE_INCHARGE" ? `students of ${me.zone}` : "all students";
+  async function send() {
+    if (!text.trim()) { setNotice("Write a message first."); return; }
+    if (!(await askConfirm(`Send this to all ${who}? They get a pop-up in the app and a phone alert if alerts are on.`, { title: "Send message", confirmText: "Send" }))) return;
+    setBusy(true); setNotice("");
+    try { const r = await api("/api/office/messages", { method: "POST", body: JSON.stringify({ text: text.trim() }) }); showTick(`Sent to ${r.sent} students`); setText(""); load(); }
+    catch (e) { setNotice(e.message); } finally { setBusy(false); }
+  }
+  return <>
+    <PageHead art="people" kicker="Messages" title="Message your students" sub={`Goes to ${who}: a pop-up when they open the app, and a phone notification.`}/>
+    <Notice text={notice} onClose={() => setNotice("")}/>
+    <section className="panel msgCompose">
+      <textarea rows={4} maxLength={800} value={text} onChange={e => setText(e.target.value)} placeholder="Example: Tomorrow's palm seed drive starts at 8 AM at the lake gate. Bring water and a cap." aria-label="Message"/>
+      <div className="msgBar"><small className="muted">{text.length}/800</small><button type="button" className="joinBtn" disabled={busy || !text.trim()} onClick={send}>{busy ? "Sending..." : "Send to students"}</button></div>
+    </section>
+    <section className="panel"><h3 className="secTitle">Sent <span className="countPill">{(sent || []).length}</span></h3>
+      {sent === null ? <Skeleton/> : sent.length === 0 ? <p className="muted">No messages yet.</p> :
+        <ul className="msgList">{sent.map(m => <li key={m.id}><p>{m.text}</p><small className="muted">{new Date(m.sentAt).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} · {m.audience} · {m.recipients} students</small></li>)}</ul>}
+    </section>
+  </>;
+}
+
+/* Students with a seat fill what they did, near the end of the volunteering. The form closes once it is completed. */
+function VolunteeringDetails({ ev }) {
+  const [r, setR] = useState(null); const [f, setF] = useState({ text: "", count: "", link: "" }); const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [editing, setEditing] = useState(false);
+  useEffect(() => { api(`/api/student/events/${ev.id}/report`).then(x => { setR(x); if (x.filled) setF({ text: x.text || "", count: x.count ?? "", link: x.link || "" }); }).catch(() => setR({ filled: false })); }, [ev.id]);
+  if (!r) return null;
+  const open = ev.status === "ALLOCATED" || ev.status === "ONGOING";
+  if (!open) return <div className={`detailsCard ${r.filled ? "done" : "missing"}`}><b>{r.filled ? "✓ Volunteering details filled" : "Volunteering details: not filled"}</b>{r.filled && <p>{r.text}</p>}</div>;
+  async function save() {
+    if (!f.text.trim()) { setErr("Write what you did."); return; }
+    if (f.link.trim() && !/^https:\/\//i.test(f.link.trim())) { setErr("The photos link must start with https://"); return; }
+    setBusy(true); setErr("");
+    try { const x = await api(`/api/student/events/${ev.id}/report`, { method: "POST", body: JSON.stringify({ text: f.text.trim(), count: f.count === "" ? null : Number(f.count), link: f.link.trim() || null }) }); setR(x); setEditing(false); showTick("Details saved"); }
+    catch (e) { setErr(e.message); } finally { setBusy(false); }
+  }
+  if (r.filled && !editing) return <div className="detailsCard done"><b>&#10003; Volunteering details filled</b><p>{r.text}</p>{r.count != null && <small>Count: {r.count}</small>}
+    <button type="button" className="linkBtn" onClick={() => setEditing(true)}>Change</button></div>;
+  return <div className="detailsCard"><b>Volunteering details</b><p className="muted">Fill this at the end of the volunteering. You can change it until it is closed.</p>
+    <label>What did you do?<textarea rows={3} value={f.text} onChange={e => setF({ ...f, text: e.target.value })} maxLength={2000}/></label>
+    <div className="detailsRow"><label>How many? <small>(homes, calls, seeds...)</small><input type="number" min="0" value={f.count} onChange={e => setF({ ...f, count: e.target.value })}/></label>
+      <label>Photos link <small>(optional)</small><input type="url" value={f.link} onChange={e => setF({ ...f, link: e.target.value })} placeholder="https://drive.google.com/..."/></label></div>
+    {err && <p className="formError">{err}</p>}
+    <button type="button" className="joinBtn" disabled={busy} onClick={save}>{busy ? "Saving..." : "Save details"}</button></div>;
+}
+
 function OfficeDashboard({ me }) {
   const NAVS = {
-    MODERATOR: [["profile", "profile", "Profile"], ["students", "students", "Students"], ["staff", "staff", "Officials"], ["events", "events", "Volunteering"], ["reports", "reports", "Reports"], ["settings", "settings", "Settings"]],
-    ANCHOR: [["profile", "profile", "Home"], ["verification", "verify", "Verification"], ["students", "students", "Students"], ["settings", "settings", "Settings"]],
-    ZONE_INCHARGE: [["profile", "profile", "Home"], ["events", "events", "Volunteering"], ["attendance", "verify", "Attendance"], ["verification", "verify", "Verification"], ["students", "students", "Students"], ["settings", "settings", "Settings"]],
+    MODERATOR: [["profile", "profile", "Profile"], ["students", "students", "Students"], ["staff", "staff", "Officials"], ["events", "events", "Volunteering"], ["reports", "reports", "Reports"], ["messages", "events", "Messages"], ["settings", "settings", "Settings"]],
+    ANCHOR: [["profile", "profile", "Home"], ["verification", "verify", "Verification"], ["students", "students", "Students"], ["messages", "events", "Messages"], ["settings", "settings", "Settings"]],
+    ZONE_INCHARGE: [["profile", "profile", "Home"], ["events", "events", "Volunteering"], ["attendance", "verify", "Attendance"], ["verification", "verify", "Verification"], ["students", "students", "Students"], ["messages", "events", "Messages"], ["settings", "settings", "Settings"]],
   };
   const items = NAVS[me.role] || [["profile", "profile", "Profile"], ["settings", "settings", "Settings"]];
-  const [tab, , goTab] = useHashTab("profile", ["profile", "students", "staff", "events", "reports", "settings", "verification", "attendance"]);
+  const [tab, , goTab] = useHashTab("profile", ["profile", "students", "staff", "events", "reports", "settings", "verification", "attendance", "messages"]);
   const setTab = t => goTab(t);
   return <div className="plannerLayout">
     <SideNav items={items} tab={tab} setTab={setTab} label="Official navigation"/>
@@ -2903,6 +2997,7 @@ function OfficeDashboard({ me }) {
       {tab === "verification" && (me.role === "ANCHOR" || me.role === "ZONE_INCHARGE") && <ReviewQueue me={me}/>}
       {tab === "students" && <StudentDirectory me={me}/>}
       {tab === "attendance" && <ZoneAttendance me={me}/>}
+      {tab === "messages" && <OfficeMessages me={me}/>}
       {tab === "staff" && me.role === "MODERATOR" && <StaffAdmin/>}
       {tab === "reports" && me.role === "MODERATOR" && <Reports/>}
       {tab === "events" && (me.role === "MODERATOR" || me.role === "ZONE_INCHARGE") && <OfficeEvents me={me}/>}
