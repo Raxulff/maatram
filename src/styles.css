@@ -2297,3 +2297,9 @@ html { scroll-behavior:smooth; }
 .histDetails { margin-top:8px; padding:10px 12px; border-radius:10px; background:#f3fbf5; border-left:3px solid #2e9d5b; }
 .histDetails p { margin:0 0 4px; white-space:pre-wrap; overflow-wrap:anywhere; }
 .histMissing { margin:8px 0 0; color:#8f2a14; font-weight:600; font-size:13px; }
+
+/* v32: Upcoming / Event history switch on the office volunteering page */
+.evViewTabs { display:inline-flex; gap:4px; padding:4px; margin:4px 0 12px; border-radius:999px; background:#fff6dc; border:1px solid #f0dc9a; }
+.evViewTabs button { border:0; background:transparent; padding:8px 16px; border-radius:999px; font:inherit; font-weight:700; color:#6b5a2a; cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
+.evViewTabs button.on { background:#1f1a12; color:#fff; box-shadow:0 4px 12px rgba(0,0,0,.15); }
+.evViewTabs button.on .countPill { background:#f5c518; color:#1f1a12; }

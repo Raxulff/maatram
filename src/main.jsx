@@ -1850,7 +1850,7 @@ function OfficeEvents({ me }) {
   const [notice,setNotice]=useState(""); const [zoneList,setZoneList]=useState([]); const [pickedZones,setPickedZones]=useState([]);
   const [busy,setBusy]=useState(false); const [apps,setApps]=useState(null); const [instr,setInstr]=useState(null); const [announce,setAnnounce]=useState(null); const [att,setAtt]=useState(null); const [hist, setHist] = useState(null);
   const [newInstr,setNewInstr]=useState({type:"NOTE",text:""}); const [manual,setManual]=useState({email:"",reason:""});
-  const [showForm,setShowForm]=useState(false); const [query,setQuery]=useState(""); const [statusFilter,setStatusFilter]=useState("ALL");
+  const [showForm,setShowForm]=useState(false); const [query,setQuery]=useState(""); const [statusFilter,setStatusFilter]=useState("ALL"); const [evView,setEvView]=useState("upcoming");
   async function load() { try { setEvents(await api("/api/office/events")); } catch(err){ setNotice(err.message); } }
   useEffect(()=>{load();},[]);
   useEffect(()=>{ api("/api/colleges").then(c=>setZoneList([...new Set(c.map(x=>x.zone))].sort())).catch(()=>{}); },[]);
@@ -1973,7 +1973,12 @@ function OfficeEvents({ me }) {
   }
 
   const q=query.trim().toLowerCase();
-  const shown=events.filter(ev=>(statusFilter==="ALL"||ev.status===statusFilter)&&(!q||`${ev.title} ${ev.venue} ${ev.zone||""}`.toLowerCase().includes(q)));
+  // first the volunteering that is still to come (or happening now); finished ones only under "Event history"
+  const upcomingCount=events.filter(ev=>ev.status!=="COMPLETED").length, historyCount=events.length-upcomingCount;
+  const inView=ev=>evView==="history" ? ev.status==="COMPLETED" : ev.status!=="COMPLETED";
+  const when=ev=>new Date(ev.startAt).getTime()||0;
+  const shown=events.filter(ev=>inView(ev)&&(evView==="history"||statusFilter==="ALL"||ev.status===statusFilter)&&(!q||`${ev.title} ${ev.venue} ${ev.zone||""}`.toLowerCase().includes(q)))
+    .sort((a,b)=>evView==="history" ? when(b)-when(a) : when(a)-when(b));
   const seatsLocked=editingId && SEATS_LOCKED.includes(events.find(e=>e.id===editingId)?.status);
 
   return <section className="evPage">
@@ -2024,15 +2029,19 @@ function OfficeEvents({ me }) {
       <div className="evFormActions"><button type="button" className="btn" onClick={closeForm}>Cancel</button><button className="primaryButton">{editingId?"Save changes":"Create draft"}</button></div>
     </form>}
 
+    {events.length>0 && <div className="evViewTabs" role="tablist">
+      <button type="button" role="tab" aria-selected={evView==="upcoming"} className={evView==="upcoming"?"on":""} onClick={()=>{setEvView("upcoming"); closePanels();}}>Upcoming <span className="countPill">{upcomingCount}</span></button>
+      <button type="button" role="tab" aria-selected={evView==="history"} className={evView==="history"?"on":""} onClick={()=>{setEvView("history"); setStatusFilter("ALL"); closePanels();}}>&#128340; Event history <span className="countPill">{historyCount}</span></button>
+    </div>}
     {events.length>0 && <div className="evFilter">
-      <input className="search" placeholder="Search events by title, venue or zone" value={query} onChange={e=>setQuery(e.target.value)}/>
-      <select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)} aria-label="Filter by status">
-        <option value="ALL">All events</option>{Object.entries(STATUS_TEXT).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>
+      <input className="search" placeholder={evView==="history"?"Search past events by title, venue or zone":"Search events by title, venue or zone"} value={query} onChange={e=>setQuery(e.target.value)}/>
+      {evView==="upcoming" && <select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)} aria-label="Filter by status">
+        <option value="ALL">All upcoming</option>{Object.entries(STATUS_TEXT).filter(([k])=>k!=="COMPLETED").map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>}
       {(query||statusFilter!=="ALL") && <button type="button" className="panelClose" onClick={()=>{setQuery("");setStatusFilter("ALL");}}>Clear &#10005;</button>}
     </div>}
 
     {events.length === 0 && !showForm ? <div className="evEmpty"><div className="evEmptyArt" aria-hidden="true">&#128197;</div><strong>No events yet</strong><p>Press "+ New event" to create your first one.</p></div> :
-    shown.length===0 && events.length>0 ? <div className="evEmpty"><strong>No events match</strong><p>Try a different search or status.</p></div> :
+    shown.length===0 && events.length>0 ? <div className="evEmpty"><strong>{query||statusFilter!=="ALL" ? "No events match" : evView==="history" ? "No finished events yet" : "Nothing upcoming"}</strong><p>{query||statusFilter!=="ALL" ? "Try a different search or status." : evView==="history" ? "Completed volunteering shows up here." : "Press \"+ New volunteering\" to plan the next one. Finished events are under Event history."}</p></div> :
     <div className="evGrid office">{shown.map(ev => <article className={`evCard office s-${ev.status.toLowerCase()}`} key={ev.id}>
       <div className="evTop">
         <div className="evDate"><b>{dayOf(ev.startAt)}</b><span>{monOf(ev.startAt)}</span></div>
