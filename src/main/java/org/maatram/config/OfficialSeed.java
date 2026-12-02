@@ -53,7 +53,7 @@ public class OfficialSeed implements ApplicationRunner {
             } else if (role.equals("ZONE_INCHARGE")) {
                 boolean taken = all.stream().anyMatch(x -> x.getRole() == Role.ZONE_INCHARGE && norm(x.getZone()).equals(norm(zone)));
                 if (zone.isEmpty() || taken) continue;                         // one in-charge per zone
-                u.setRole(Role.ZONE_INCHARGE); u.setZone(zone);
+                u.setRole(Role.ZONE_INCHARGE); u.setZone(org.maatram.service.Names.zone(zone));
             } else continue;
             // a bcrypt hash ($2a$/$2b$/$2y$) is stored as it is, so the hosted copy carries no plain passwords
             u.setPasswordHash(password.matches("^\\$2[aby]\\$\\d\\d\\$.{53}$") ? password : auth.hash(password));

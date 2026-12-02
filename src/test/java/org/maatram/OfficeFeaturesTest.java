@@ -94,6 +94,31 @@ class OfficeFeaturesTest {
     }
 
     @Test
+    void zoneTypedAsZone2MatchesZone2() throws Exception {
+        assertEquals("Zone 2", org.maatram.service.Names.zone("zone2"));
+        assertEquals("Zone 2", org.maatram.service.Names.zone(" Zone - 02 "));
+        User mod = user(Role.MODERATOR);
+        String n = String.valueOf(500 + new java.util.Random().nextInt(400));
+        String email = "zone" + n + "." + UUID.randomUUID() + "@t.local";
+        mvc.perform(as(json(post("/api/office/staff"), "{\"email\":\"" + email + "\",\"password\":\"Strong#Pass1\",\"role\":\"ZONE_INCHARGE\",\"zone\":\"zone" + n + "\"}"), mod))
+                .andExpect(status().isOk());
+        User zi = users.findByEmail(email).orElseThrow();
+        assertEquals("Zone " + n, zi.getZone());
+        // the same zone typed differently is still taken
+        mvc.perform(as(json(post("/api/office/staff"), "{\"email\":\"y." + UUID.randomUUID() + "@t.local\",\"password\":\"Strong#Pass1\",\"role\":\"ZONE_INCHARGE\",\"zone\":\"Zone-" + n + "\"}"), mod))
+                .andExpect(status().isConflict());
+        // an account saved the old way ("zone2") can still make events for "Zone 2"
+        zi.setZone("zone" + n); users.save(zi);
+        Instant start = Instant.now().plus(10, ChronoUnit.DAYS);
+        mvc.perform(as(json(post("/api/office/events"),
+                "{\"title\":\"Drive\",\"venue\":\"Adyar\",\"locationLink\":\"https://maps.app.goo.gl/x\",\"zone\":\"Zone " + n + "\",\"startAt\":\"" + start + "\",\"capacity\":5}"), zi))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.zone").value("Zone " + n));
+        mvc.perform(as(json(post("/api/office/events"),
+                "{\"title\":\"Drive\",\"venue\":\"Adyar\",\"locationLink\":\"https://maps.app.goo.gl/x\",\"zone\":\"Zone 1\",\"startAt\":\"" + start + "\",\"capacity\":5}"), zi))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
     void aDeletedZoneInChargeCanBeReplaced() throws Exception {
         User mod = user(Role.MODERATOR);
         String zone = "Zone R" + UUID.randomUUID().toString().substring(0, 6);

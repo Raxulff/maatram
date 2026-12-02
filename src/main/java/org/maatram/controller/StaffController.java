@@ -83,7 +83,7 @@ public class StaffController {
             if (r.zone() == null || r.zone().isBlank()) throw err(HttpStatus.BAD_REQUEST, "Enter the zone (for example Zone 1)");
             for (User x : users.findAll()) if (x.getRole() == Role.ZONE_INCHARGE && !"DELETED".equals(x.getStaffStatus()) && slug(x.getZone()).equals(slug(r.zone())))
                 throw err(HttpStatus.CONFLICT, "This zone already has an in-charge");
-            u.setZone(r.zone().trim());
+            u.setZone(org.maatram.service.Names.zone(r.zone()));
         }
         u.setRole(role); u.setPasswordHash(authService.hash(r.password()));
         users.save(u);
@@ -129,7 +129,7 @@ public class StaffController {
         if (r.name() != null) u.setOfficialName(r.name().isBlank() ? null : r.name().trim());
         if (r.phone() != null) { String ph = r.phone().replaceAll("[\\s-]", ""); if (!ph.isEmpty() && !ph.matches("\\+?[0-9]{10,13}")) throw err(HttpStatus.BAD_REQUEST, "Enter a valid 10-digit phone number"); u.setOfficialPhone(ph.isEmpty() ? null : ph); }
         if (u.getRole() == Role.ANCHOR && r.college() != null && !r.college().isBlank()) u.setCollege(r.college().trim());
-        if (u.getRole() == Role.ZONE_INCHARGE && r.zone() != null && !r.zone().isBlank()) u.setZone(r.zone().trim());
+        if (u.getRole() == Role.ZONE_INCHARGE && r.zone() != null && !r.zone().isBlank()) u.setZone(org.maatram.service.Names.zone(r.zone()));
         users.save(u);
         audit.save(new AuditLog(actor(auth).getId(), "EDIT_OFFICIAL", "USER", u.getId(), before, u.getEmail() + " | " + u.getOfficialName() + " | " + u.getOfficialPhone() + " | " + u.getCollege() + " | " + u.getZone(), null));
         return Map.of("id", u.getId(), "updated", true);

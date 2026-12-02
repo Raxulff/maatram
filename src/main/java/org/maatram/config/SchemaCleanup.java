@@ -33,5 +33,12 @@ public class SchemaCleanup implements ApplicationRunner {
         // older contributions only had a date: give them their year so everything is year-wise
         try { jdbc.update("UPDATE contributions SET work_year = EXTRACT(YEAR FROM date) WHERE work_year IS NULL AND date IS NOT NULL"); }
         catch (Exception e) { log.warn("Could not fill contribution years: {}", e.getMessage()); }
+        // zones typed as "zone2" or "Zone-2" are saved the one way: "Zone 2"
+        try {
+            for (var row : jdbc.queryForList("SELECT id, zone FROM users WHERE zone IS NOT NULL")) {
+                String z = (String) row.get("zone"), fixed = org.maatram.service.Names.zone(z);
+                if (!z.equals(fixed)) jdbc.update("UPDATE users SET zone = ? WHERE id = ?", fixed, row.get("id"));
+            }
+        } catch (Exception e) { log.warn("Could not tidy zone names: {}", e.getMessage()); }
     }
 }

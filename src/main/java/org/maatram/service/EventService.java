@@ -89,7 +89,9 @@ public class EventService {
 
     private void apply(Event e, EventRequest r) {
         e.setTitle(r.title().trim()); e.setDescription(r.description()); e.setVenue(r.venue().trim());
-        e.setZone(r.zone()); e.setStartAt(r.startAt()); e.setEndAt(r.endAt()); e.setApplyDeadline(r.applyDeadline());
+        e.setZone(r.zone() == null || r.zone().isBlank() ? null
+                : String.join(", ", java.util.Arrays.stream(r.zone().split(",")).map(String::trim).filter(z -> !z.isEmpty()).map(org.maatram.service.Names::zone).distinct().toList()));
+        e.setStartAt(r.startAt()); e.setEndAt(r.endAt()); e.setApplyDeadline(r.applyDeadline());
         e.setPrivateVisit(Boolean.TRUE.equals(r.privateVisit()) ? Boolean.TRUE : null);
         String link = r.whatsappLink() == null ? null : r.whatsappLink().trim();
         if (link != null && !link.isEmpty() && !link.matches("(?i)^https://\\S+$"))
