@@ -39,6 +39,46 @@ class AllocatorTest {
         assertEquals(List.of(1L, 2L), ids(run(cs, 2, 2), Outcome.SELECTED));
     }
 
+    // ---------------- fair draw ----------------
+    static TurnCandidate t(long id, int missed, boolean noShow) { return new TurnCandidate(id, id, missed, noShow); }
+
+    @Test void fairDrawGivesEveryoneTheSameChance() {
+        // 4 students, nobody missed out yet, 1 seat: over many events each wins about a quarter of the time
+        int[] wins = new int[5];
+        for (long ev = 1; ev <= 4000; ev++) {
+            var r = Allocator.fairDraw(List.of(t(1, 0, false), t(2, 0, false), t(3, 0, false), t(4, 0, false)), 1, 0, ev);
+            wins[(int) (long) ids(r, Outcome.SELECTED).get(0)]++;
+        }
+        for (int i = 1; i <= 4; i++) assertTrue(wins[i] > 850 && wins[i] < 1150, "student " + i + " won " + wins[i]);
+    }
+
+    @Test void missingOutGivesMoreTicketsAndThreeMissesGuaranteeASeat() {
+        assertEquals(1.0, Allocator.tickets(0, false)); assertEquals(3.0, Allocator.tickets(2, false)); assertEquals(1.5, Allocator.tickets(2, true));
+        // two misses: 3 tickets against 1, so about 3 times as many wins
+        int a = 0, b = 0;
+        for (long ev = 1; ev <= 4000; ev++) {
+            long w = ids(Allocator.fairDraw(List.of(t(1, 2, false), t(2, 0, false)), 1, 0, ev), Outcome.SELECTED).get(0);
+            if (w == 1) a++; else b++;
+        }
+        assertTrue(a > 2 * b && a < 4 * b, a + " vs " + b);
+        // three misses in a row: the seat is theirs, whatever the draw; most misses first
+        for (long ev = 1; ev <= 50; ev++) {
+            var r = Allocator.fairDraw(List.of(t(1, 0, false), t(2, 3, false), t(3, 5, false), t(4, 1, false)), 2, 1, ev);
+            assertEquals(List.of(3L, 2L), ids(r, Outcome.SELECTED));
+        }
+        // a seat taken and not used: no guarantee
+        var r = Allocator.fairDraw(List.of(t(1, 4, true), t(2, 3, false)), 1, 0, 7);
+        assertEquals(List.of(2L), ids(r, Outcome.SELECTED));
+    }
+
+    @Test void theDrawDoesNotChangeWhenSomeoneElseJoins() {
+        var before = Allocator.fairDraw(List.of(t(1, 0, false), t(2, 0, false), t(3, 0, false)), 3, 0, 99);
+        var after = Allocator.fairDraw(List.of(t(1, 0, false), t(2, 0, false), t(3, 0, false), t(4, 0, false)), 4, 0, 99);
+        List<Long> b = before.stream().map(Result::id).toList();
+        List<Long> a = after.stream().map(Result::id).filter(id -> id != 4L).toList();
+        assertEquals(b, a);
+    }
+
     @Test void capacityBufferAndRestSplit() {
         List<Candidate> cs = new ArrayList<>();
         for (int i = 1; i <= 6; i++) cs.add(c(i, i, 0, daysAgo(5), applied(0))); // contributions 1..6

@@ -228,10 +228,13 @@ class AvailabilityTest {
         mvc.perform(as(post("/api/office/events/" + id + "/publish"), mod)).andExpect(status().isOk());
         String mine = mvc.perform(as(get("/api/student/events"), newbie)).andReturn().getResponse().getContentAsString();
         assertTrue(mine.matches("(?s).*\"title\":\"Auto drive\".*?\"myResponse\":\"ACCEPTED\".*?\"autoJoined\":true.*"), mine);
-        // the board: the newbie gets the seat although less eager, the busy volunteer waits; only name and college are shown
+        // the board: a fair draw, points do not matter; one seat, one out; a student sees only their own points and tickets
         mvc.perform(as(get("/api/student/events/" + id + "/board"), newbie)).andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].me").value(true)).andExpect(jsonPath("$[0].outcome").value("SEAT")).andExpect(jsonPath("$[0].points").value(0))
-                .andExpect(jsonPath("$[1].points").doesNotExist()).andExpect(jsonPath("$[1].outcome").value("OUT")).andExpect(jsonPath("$[1].email").doesNotExist());
+                .andExpect(jsonPath("$.length()").value(2)).andExpect(jsonPath("$[0].outcome").value("SEAT")).andExpect(jsonPath("$[1].outcome").value("OUT"))
+                .andExpect(jsonPath("$[?(@.me == true)].points").value(org.hamcrest.Matchers.contains(0)))
+                .andExpect(jsonPath("$[?(@.me == true)].tickets").value(org.hamcrest.Matchers.contains(1.0)))
+                .andExpect(jsonPath("$[?(@.me == false)].points").isEmpty()).andExpect(jsonPath("$[?(@.me == false)].tickets").isEmpty())
+                .andExpect(jsonPath("$[0].email").doesNotExist()).andExpect(jsonPath("$[1].email").doesNotExist());
         Event e = events.findById(id).orElseThrow(); e.setStatus(EventStatus.DRAFT); events.save(e);
     }
 

@@ -71,7 +71,7 @@ class AllocationFlowTest {
     void allocationWaitlistPromotionAndManualOverrides() throws Exception {
         User mod = user(Role.MODERATOR, null, 0);
         Event e = publishedEvent(mod, 2, 1);
-        // three newcomers (0 contributions) outrank two experienced students
+        // five students in a fair draw: 2 seats, 1 waitlist, 2 not this time
         User n1 = user(Role.STUDENT, ProfileStatus.VERIFIED, 0), n2 = user(Role.STUDENT, ProfileStatus.VERIFIED, 0),
              n3 = user(Role.STUDENT, ProfileStatus.VERIFIED, 0);
         User x1 = user(Role.STUDENT, ProfileStatus.VERIFIED, 3), x2 = user(Role.STUDENT, ProfileStatus.VERIFIED, 4);
@@ -86,12 +86,12 @@ class AllocationFlowTest {
         mvc.perform(as(post("/api/office/events/" + e.getId() + "/run-allocation"), mod)).andExpect(status().isOk());
         assertEquals(EventStatus.ALLOCATED, events.findById(e.getId()).orElseThrow().getStatus());
 
-        List<User> newcomers = List.of(n1, n2, n3);
+        List<User> newcomers = accepting;
         long selected = newcomers.stream().filter(u -> st(e, u) == ApplicationStatus.SELECTED).count();
         long waitlisted = newcomers.stream().filter(u -> st(e, u) == ApplicationStatus.WAITLISTED).count();
-        assertEquals(2, selected); assertEquals(1, waitlisted);
-        assertEquals(ApplicationStatus.NOT_SELECTED, st(e, x1));
-        assertEquals(ApplicationStatus.NOT_SELECTED, st(e, x2));
+        long notThisTime = newcomers.stream().filter(u -> st(e, u) == ApplicationStatus.NOT_SELECTED).count();
+        assertEquals(2, selected); assertEquals(1, waitlisted); assertEquals(2, notThisTime);
+        x1 = accepting.stream().filter(u -> st(e, u) == ApplicationStatus.NOT_SELECTED).findFirst().orElseThrow();   // the office adds one who missed out
         assertEquals(ApplicationStatus.WITHDRAWN, st(e, decliner));
         // every accepting student was notified of their result
         for (User s : accepting) assertTrue(notifications.findByUserIdOrderByIdDesc(s.getId()).stream()
@@ -112,7 +112,7 @@ class AllocationFlowTest {
         mvc.perform(as(post("/api/office/events/" + e.getId() + "/manual-add").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"" + x1.getEmail() + "\",\"reason\":\"Coordinator request\"}"), mod)).andExpect(status().isOk());
         EventApplication manual = apps.findByEventAndStudent(e, x1).orElseThrow();
-        assertEquals(ApplicationStatus.SELECTED, manual.getStatus());
+        assertEquals(ApplicationStatus.SELECTED, manual.getStatus());   // whatever the draw gave x1, the office's choice wins
         assertEquals(ApplicationSource.MANUAL, manual.getSource());
 
         // re-running allocation must not overwrite the manual entry
@@ -150,6 +150,7 @@ class AllocationFlowTest {
         User a = user(Role.STUDENT, ProfileStatus.VERIFIED, 0), b = user(Role.STUDENT, ProfileStatus.VERIFIED, 5);
         respond(e, a, "ACCEPTED"); respond(e, b, "ACCEPTED");
         mvc.perform(as(post("/api/office/events/" + e.getId() + "/run-allocation"), mod)).andExpect(status().isOk());
+        if (st(e, a) != ApplicationStatus.SELECTED) { User t = a; a = b; b = t; }   // the draw picks one of the two
         assertEquals(ApplicationStatus.SELECTED, st(e, a));
         assertEquals(ApplicationStatus.WAITLISTED, st(e, b));
 

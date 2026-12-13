@@ -27,6 +27,7 @@ class OfficeFeaturesTest {
     @Autowired StudentProfileRepository profiles;
     @Autowired NotificationRepository notifications;
     @Autowired EventRepository events;
+    @Autowired EventApplicationRepository apps;
     @Autowired AuditLogRepository audit;
     @Autowired JwtService jwt;
 
@@ -146,11 +147,43 @@ class OfficeFeaturesTest {
         mvc.perform(as(get("/api/student/events/" + id + "/report"), experienced)).andExpect(status().isOk());
         assertEquals("SELECTED", mvc.perform(as(get("/api/student/events"), experienced)).andReturn().getResponse().getContentAsString()
                 .replaceAll("(?s).*\\{\"id\":" + id + ",.*?\"myStatus\":\"([A-Z_]+)\".*", "$1"));
-        // back to Equal chance and run again: the student with fewer points gets it
+        // back to Equal chance and run again: a fair draw, points play no part, both hold one ticket
         mvc.perform(as(json(post("/api/office/events/" + id + "/priority"), "{\"mode\":\"EQUAL\"}"), mod)).andExpect(status().isOk());
         mvc.perform(as(post("/api/office/events/" + id + "/run-allocation"), mod)).andExpect(status().isOk());
-        assertEquals("SELECTED", mvc.perform(as(get("/api/student/events"), fresh)).andReturn().getResponse().getContentAsString()
-                .replaceAll("(?s).*\\{\"id\":" + id + ",.*?\"myStatus\":\"([A-Z_]+)\".*", "$1"));
+        Event ev = events.findById(id).orElseThrow();
+        assertEquals(1, apps.findByEvent(ev).stream().filter(a -> a.getStatus() == ApplicationStatus.SELECTED).count());
+        mvc.perform(as(get("/api/office/events/" + id + "/board"), mod)).andExpect(jsonPath("$[*].tickets").value(org.hamcrest.Matchers.contains(1.0, 1.0)));
+    }
+
+    @Test
+    void aStudentWhoMissedOutThreeTimesGetsTheNextSeat() throws Exception {
+        User mod = user(Role.MODERATOR);
+        User unlucky = student("C");
+        // three earlier volunteerings where unlucky said yes and was not picked
+        for (int i = 1; i <= 3; i++) {
+            Event old = new Event(); old.setTitle("Old " + i); old.setVenue("V"); old.setCapacity(1); old.setBuffer(0); old.setCreatedBy(mod.getId());
+            old.setStartAt(Instant.now().minus(40 - i, ChronoUnit.DAYS)); old.setEndAt(old.getStartAt().plus(3, ChronoUnit.HOURS)); old.setApplyDeadline(old.getStartAt().minus(2, ChronoUnit.DAYS)); old.setStatus(EventStatus.COMPLETED);
+            old = events.save(old);
+            EventApplication a = new EventApplication(); a.setEvent(old); a.setStudent(unlucky); a.setResponse(ApplicationResponse.ACCEPTED);
+            a.setStatus(ApplicationStatus.NOT_SELECTED); a.setSource(ApplicationSource.ALGORITHM); a.setPriorityRank(2); a.setAppliedAt(old.getStartAt().minus(5, ChronoUnit.DAYS));
+            apps.save(a);
+        }
+        Instant start = Instant.now().plus(10, ChronoUnit.DAYS);
+        String res = mvc.perform(as(json(post("/api/office/events"),
+                "{\"title\":\"Tele drive\",\"venue\":\"Office\",\"locationLink\":\"https://maps.app.goo.gl/x\",\"startAt\":\"" + start + "\",\"capacity\":1,\"buffer\":0}"), mod))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        long id = Long.parseLong(res.replaceAll(".*\"id\":(\\d+).*", "$1"));
+        mvc.perform(as(post("/api/office/events/" + id + "/publish"), mod)).andExpect(status().isOk());
+        java.util.List<User> others = new java.util.ArrayList<>();
+        for (int i = 0; i < 6; i++) others.add(student("C"));
+        others.add(unlucky);
+        for (User s : others) mvc.perform(as(json(post("/api/student/events/" + id + "/respond"), "{\"response\":\"ACCEPTED\"}"), s)).andExpect(status().isOk());
+        // unlucky sees their tickets and that the seat is guaranteed
+        mvc.perform(as(get("/api/student/events/" + id + "/board"), unlucky))
+                .andExpect(jsonPath("$[0].me").value(true)).andExpect(jsonPath("$[0].missed").value(3)).andExpect(jsonPath("$[0].tickets").value(4.0)).andExpect(jsonPath("$[0].guaranteed").value(true));
+        mvc.perform(as(post("/api/office/events/" + id + "/close-applications"), mod)).andExpect(status().isOk());
+        mvc.perform(as(post("/api/office/events/" + id + "/run-allocation"), mod)).andExpect(status().isOk());
+        assertEquals(ApplicationStatus.SELECTED, apps.findByEventAndStudent(events.findById(id).orElseThrow(), unlucky).orElseThrow().getStatus());
     }
 
     @Test

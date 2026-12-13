@@ -77,6 +77,54 @@ public final class Allocator {
         return out;
     }
 
+    // ---------------- fair draw (Equal chance) ----------------
+    /*
+     * Everyone gets the same chance, and nobody waits forever.
+     *  - Tickets: 1, plus 1 for every time the student said yes and missed out since they last had a seat
+     *    (the "bonus point" draw used for limited permits). Having a seat resets it to 1.
+     *  - Guarantee: after GUARANTEE_AFTER misses in a row the next seat is theirs (most misses first).
+     *  - Use it or lose it: a seat taken and not used in the last 6 months halves the tickets and removes the guarantee.
+     *  - The draw is a weighted lottery without replacement (Efraimidis-Spirakis: key = ln(u) / tickets, highest first).
+     *    u comes from the event and the student only, so a re-run, or another student joining, never changes anyone's draw.
+     * Volunteering points play no part here.
+     */
+    public static final int GUARANTEE_AFTER = 3;
+
+    public record TurnCandidate(long id, long studentId, int missed, boolean recentNoShow) {}
+
+    public static double tickets(int missed, boolean recentNoShow) {
+        double t = 1 + Math.max(0, missed);
+        return recentNoShow ? t / 2 : t;
+    }
+    public static boolean guaranteed(int missed, boolean recentNoShow) { return !recentNoShow && missed >= GUARANTEE_AFTER; }
+
+    /** The student's own random number for this event, in (0, 1). */
+    public static double draw(long eventId, long studentId) {
+        double u = new SplittableRandom(eventId * 0x9E3779B97F4A7C15L ^ (studentId + 1) * 0xC2B2AE3D27D4EB4FL).nextDouble();
+        return u <= 0 ? Double.MIN_VALUE : u;
+    }
+
+    public static List<Result> fairDraw(List<TurnCandidate> candidates, int slots, int buffer, long eventId) {
+        slots = Math.max(0, slots);
+        buffer = Math.max(0, buffer);
+        Map<Long, Double> key = new HashMap<>();
+        for (TurnCandidate c : candidates) key.put(c.id(), Math.log(draw(eventId, c.studentId())) / tickets(c.missed(), c.recentNoShow()));
+        Comparator<TurnCandidate> order = Comparator
+                .comparing((TurnCandidate c) -> !guaranteed(c.missed(), c.recentNoShow()))           // guaranteed seats first
+                .thenComparing(c -> guaranteed(c.missed(), c.recentNoShow()) ? -c.missed() : 0)      // among them, most misses first
+                .thenComparing(Comparator.comparingDouble((TurnCandidate c) -> key.get(c.id())).reversed())
+                .thenComparingLong(TurnCandidate::studentId);
+        List<TurnCandidate> sorted = new ArrayList<>(candidates);
+        sorted.sort(order);
+        List<Result> out = new ArrayList<>(sorted.size());
+        int rank = 1;
+        for (TurnCandidate c : sorted) {
+            Outcome o = rank <= slots ? Outcome.SELECTED : rank <= slots + buffer ? Outcome.WAITLISTED : Outcome.NOT_SELECTED;
+            out.add(new Result(c.id(), o, rank++));
+        }
+        return out;
+    }
+
     static long gapDays(Candidate c, Instant now) {
         if (c.lastAttendedAt() == null) return Long.MAX_VALUE;
         return Math.max(0, Duration.between(c.lastAttendedAt(), now).toDays());

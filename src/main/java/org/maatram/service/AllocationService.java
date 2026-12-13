@@ -16,7 +16,7 @@ import java.util.*;
 
 @Service
 public class AllocationService {
-    private static final int NO_SHOW_WINDOW_DAYS = 183; // ~6 months
+    public static final int NO_SHOW_WINDOW_DAYS = 183; // ~6 months
 
     private final EventRepository events;
     private final EventApplicationRepository applications;
@@ -129,30 +129,30 @@ public class AllocationService {
         for (EventApplication a : all) profiles.findByUser(a.getStudent()).ifPresent(p -> profileOf.put(a.getStudent().getId(), p));
         List<Map<String, Object>> rows = new ArrayList<>();
         boolean allocated = EnumSet.of(EventStatus.ALLOCATED, EventStatus.ONGOING, EventStatus.COMPLETED).contains(e.getStatus());
+        Map<Long, Turn> turns = new HashMap<>();
+        if (!e.morePointsFirst()) {
+            Instant ws = Instant.now().minus(NO_SHOW_WINDOW_DAYS, ChronoUnit.DAYS);
+            for (EventApplication a : all) if (a.getResponse() == ApplicationResponse.ACCEPTED) turns.put(a.getStudent().getId(), turnOf(a.getStudent(), e, ws));
+        }
         if (allocated) {
             for (EventApplication a : all) {
                 if (a.getResponse() != ApplicationResponse.ACCEPTED) continue;
                 String outcome = switch (a.getStatus()) { case SELECTED -> "SEAT"; case WAITLISTED -> "WAITING"; default -> "OUT"; };
-                rows.add(row(a, profileOf, points, outcome, viewer));
+                rows.add(row(a, profileOf, points, turns, outcome, viewer));
             }
             Map<String, Integer> order = Map.of("SEAT", 0, "WAITING", 1, "OUT", 2);
             rows.sort(Comparator.comparing((Map<String, Object> r) -> order.get((String) r.get("outcome")))
                     .thenComparing(r -> r.get("rank") == null ? Integer.MAX_VALUE : (Integer) r.get("rank")));
         } else {
-            Map<Long, EventApplication> byId = new HashMap<>();
-            List<Candidate> cs = new ArrayList<>();
-            Instant now = Instant.now(), windowStart = now.minus(NO_SHOW_WINDOW_DAYS, ChronoUnit.DAYS);
+            Map<Long, EventApplication> byId = new LinkedHashMap<>();
             for (EventApplication a : all) {
                 if (a.getResponse() != ApplicationResponse.ACCEPTED) continue;
                 StudentProfile p = profileOf.get(a.getStudent().getId());
                 if (p == null || p.getStatus() != ProfileStatus.VERIFIED) continue;
-                int penalty = penalty(a.getStudent(), windowStart);
-                Instant last = attendance.findFirstByStudentAndStatusInOrderByMarkedAtDesc(a.getStudent(), List.of(AttendanceStatus.PRESENT, AttendanceStatus.LATE)).map(Attendance::getMarkedAt).orElse(null);
                 byId.put(a.getId(), a);
-                cs.add(new Candidate(a.getId(), points.getOrDefault(a.getStudent().getId(), 0), penalty, last, a.getAppliedAt(), a.getEagerness() == null ? 1 : a.getEagerness().ordinal()));
             }
-            for (var r : Allocator.allocate(cs, e.getCapacity(), e.getBuffer(), config, now, new Random(e.getId()), e.morePointsFirst())) {
-                Map<String, Object> m = row(byId.get(r.id()), profileOf, points,
+            for (var r : rank(e, byId, points, turns, e.getCapacity(), Instant.now())) {
+                Map<String, Object> m = row(byId.get(r.id()), profileOf, points, turns,
                         switch (r.outcome()) { case SELECTED -> "SEAT"; case WAITLISTED -> "WAITING"; default -> "OUT"; }, viewer);
                 rows.add(m);
             }
@@ -160,7 +160,7 @@ public class AllocationService {
         for (int i = 0; i < rows.size(); i++) rows.get(i).put("position", i + 1);
         return rows;
     }
-    private Map<String, Object> row(EventApplication a, Map<Long, StudentProfile> profileOf, Map<Long, Integer> points, String outcome, User viewer) {
+    private Map<String, Object> row(EventApplication a, Map<Long, StudentProfile> profileOf, Map<Long, Integer> points, Map<Long, Turn> turns, String outcome, User viewer) {
         StudentProfile p = profileOf.get(a.getStudent().getId());
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("name", p == null ? "Student" : p.getName()); m.put("college", p == null ? null : p.getCollege());
@@ -168,6 +168,11 @@ public class AllocationService {
         if (viewer == null || mine) {                       // officials see everything; a student sees only their own points
             m.put("points", points.getOrDefault(a.getStudent().getId(), 0));
             m.put("eagerness", VolunteerPoints.eagerness(a.getEagerness()));
+            Turn t = turns.get(a.getStudent().getId());
+            if (t != null) {
+                m.put("tickets", Allocator.tickets(t.missed(), t.noShow())); m.put("missed", t.missed());
+                m.put("guaranteed", Allocator.guaranteed(t.missed(), t.noShow())); m.put("noShow", t.noShow());
+            }
         }
         m.put("outcome", outcome); m.put("rank", a.getPriorityRank()); m.put("auto", a.isAutoJoined());
         m.put("me", viewer != null && viewer.getId().equals(a.getStudent().getId()));
@@ -186,6 +191,53 @@ public class AllocationService {
         e.setPriority(m.equals("EQUAL") ? null : m); events.save(e);
         if (!before.equals(e.getPriority())) log(actor.getId(), "SEAT_PRIORITY", e, before, e.getPriority(), null);
         return e;
+    }
+
+    /** A student's turn: how often they said yes and missed out since they last had a seat, and a recent no-show. */
+    public record Turn(int missed, boolean noShow) {}
+
+    public Turn turnOf(User s, Event current, Instant noShowWindowStart) {
+        List<EventApplication> mine = applications.findByStudent(s);
+        Instant lastSeat = null;
+        for (EventApplication a : mine) {
+            if (a.getEvent().getId().equals(current.getId())) continue;
+            boolean hadSeat = a.getStatus() == ApplicationStatus.SELECTED || a.isLateDrop();
+            Instant t = a.getEvent().getStartAt();
+            if (hadSeat && t != null && (lastSeat == null || t.isAfter(lastSeat))) lastSeat = t;
+        }
+        int missed = 0;
+        for (EventApplication a : mine) {
+            Event ev = a.getEvent();
+            if (ev.getId().equals(current.getId())) continue;
+            if (!EnumSet.of(EventStatus.ALLOCATED, EventStatus.ONGOING, EventStatus.COMPLETED).contains(ev.getStatus())) continue;
+            if (a.getResponse() != ApplicationResponse.ACCEPTED || a.getPriorityRank() == null) continue;   // said yes and was in the draw
+            if (a.getStatus() != ApplicationStatus.NOT_SELECTED && a.getStatus() != ApplicationStatus.WAITLISTED) continue;
+            if (lastSeat != null && (ev.getStartAt() == null || !ev.getStartAt().isAfter(lastSeat))) continue;
+            missed++;
+        }
+        boolean noShow = attendance.countByStudentAndStatusAndMarkedAtAfter(s, AttendanceStatus.ABSENT, noShowWindowStart) > 0;
+        return new Turn(missed, noShow);
+    }
+
+    /** Orders the applicants: the fair draw (Equal chance), or experienced students first (More points first). */
+    private List<Allocator.Result> rank(Event e, Map<Long, EventApplication> pool, Map<Long, Integer> points, Map<Long, Turn> known, int slots, Instant now) {
+        Instant windowStart = now.minus(NO_SHOW_WINDOW_DAYS, ChronoUnit.DAYS);
+        if (e.morePointsFirst()) {
+            List<Candidate> cs = new ArrayList<>();
+            for (EventApplication a : pool.values()) {
+                User s = a.getStudent();
+                Instant last = attendance.findFirstByStudentAndStatusInOrderByMarkedAtDesc(s, List.of(AttendanceStatus.PRESENT, AttendanceStatus.LATE)).map(Attendance::getMarkedAt).orElse(null);
+                cs.add(new Candidate(a.getId(), points.getOrDefault(s.getId(), 0), penalty(s, windowStart), last, a.getAppliedAt(), a.getEagerness() == null ? 1 : a.getEagerness().ordinal()));
+            }
+            return Allocator.allocate(cs, slots, e.getBuffer(), config, now, new Random(e.getId()), true);
+        }
+        List<Allocator.TurnCandidate> ts = new ArrayList<>();
+        for (EventApplication a : pool.values()) {
+            User s = a.getStudent();
+            Turn t = known != null && known.containsKey(s.getId()) ? known.get(s.getId()) : turnOf(s, e, windowStart);
+            ts.add(new Allocator.TurnCandidate(a.getId(), s.getId(), t.missed(), t.noShow()));
+        }
+        return Allocator.fairDraw(ts, slots, e.getBuffer(), e.getId());
     }
 
     @Transactional
@@ -219,9 +271,7 @@ public class AllocationService {
         int slots = (int) Math.max(0, e.getCapacity() - manualSelected);
 
         Map<Long, EventApplication> pool = new LinkedHashMap<>();
-        List<Candidate> candidates = new ArrayList<>();
         Instant now = Instant.now();
-        Instant windowStart = now.minus(NO_SHOW_WINDOW_DAYS, ChronoUnit.DAYS);
         int ineligible = 0;
         Map<Long, Integer> points = pointsByStudent();
         for (EventApplication a : all) {
@@ -234,18 +284,10 @@ public class AllocationService {
                 ineligible++;
                 continue;
             }
-            User s = a.getStudent();
-            int verifiedCount = points.getOrDefault(s.getId(), 0);              // volunteering points: fewer points get seats first
-            int penalty = penalty(s, windowStart);                              // no-shows x10 + late drops x5
-
-            Instant last = attendance.findFirstByStudentAndStatusInOrderByMarkedAtDesc(s,
-                    List.of(AttendanceStatus.PRESENT, AttendanceStatus.LATE)).map(Attendance::getMarkedAt).orElse(null);
             pool.put(a.getId(), a);
-            candidates.add(new Candidate(a.getId(), verifiedCount, penalty, last, a.getAppliedAt(),
-                    a.getEagerness() == null ? 1 : a.getEagerness().ordinal()));
         }
 
-        var results = Allocator.allocate(candidates, slots, e.getBuffer(), config, now, new Random(e.getId()), e.morePointsFirst());   // fixed seed: re-running with the same applicants never reshuffles
+        var results = rank(e, pool, points, null, slots, now);   // the same applicants always give the same order
         int sel = 0, wl = 0, ns = 0;
         for (var r : results) {
             EventApplication a = pool.get(r.id());

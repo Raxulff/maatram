@@ -1553,20 +1553,37 @@ function WhoIsGoing({ ev }) {
   const done = ["ALLOCATED", "ONGOING", "COMPLETED"].includes(ev.status);
   const groups = [["SEAT", `\u{1F3AB} Seats`, ev.capacity], ["WAITING", "⏳ Waiting list"], ["OUT", "Not this time"]];
   const meRow = rows.find(r => r.me);
+  const fair = ev.priority !== "MORE_POINTS";
   const shown = all ? rows : rows.filter((r, i) => i < 25 || r.me);
   return <div className="board">
     {meRow && <p className={`boardMe o-${meRow.outcome.toLowerCase()}`}>{meRow.outcome === "SEAT" ? `You are #${meRow.position}: ${done ? "you have a seat" : "you would get a seat right now"}.` : meRow.outcome === "WAITING" ? `You are #${meRow.position}: ${done ? "on the waiting list" : "you would be on the waiting list right now"}.` : `You are #${meRow.position}: ${done ? "not this time" : "outside the seats and waiting list right now"}.`}</p>}
-    <p className="muted boardNote">{done ? "Final result of the allocation." : (ev.priority === "MORE_POINTS" ? "Live order. For this volunteering, students with more volunteering points go first. Ties go to the more eager student." : "Live order. If seats run out, students with fewer volunteering points go first, so everyone gets a turn. Ties go to the more eager student.")}</p>
+    {fair && meRow && meRow.tickets != null && <MyTickets r={meRow} done={done}/>}
+    <p className="muted boardNote">{done ? "Final result of the allocation." : fair ? "Fair draw. Everyone who said yes has the same chance, whatever their points. Each time you miss out you get one more ticket, and after 3 misses in a row the next seat is yours. This order is a preview: the real draw happens when applications close." : "Live order. For this volunteering, students with more volunteering points go first. Ties go to the more eager student."}</p>
     {groups.map(([k, title, cap]) => { const list = shown.filter(r => r.outcome === k); if (!list.length) return null;
       return <div className="boardGroup" key={k}><div className={`boardHead b-${k.toLowerCase()}`}>{title}{cap ? ` · ${Math.min(cap, rows.filter(r => r.outcome === "SEAT").length)}/${cap}` : ""}</div>
         <ol className="boardList">{list.map((r, ri) => <li key={r.position} className={r.me ? "me" : ""} style={{ "--i": Math.min(ri, 12) }}>
           <span className={`medal m${r.position <= 3 ? r.position : 0}`}>{r.position}</span>
           <div className="grow"><b>{r.name}{r.me ? " (you)" : ""}</b><small>{r.college}</small></div>
-          <span className="pts" title="Volunteering points">&#11088; {r.points}</span>
+          {fair ? (r.tickets != null && <span className={`tix${r.guaranteed ? " sure" : ""}`} title="Tickets in the draw">{r.guaranteed ? "Guaranteed" : `\u{1F39F} ${tixN(r.tickets)}`}</span>) : <span className="pts" title="Volunteering points">&#11088; {r.points}</span>}
           <span className="eagerBars mini" title={`Eagerness ${r.eagerness}/3`} aria-label={`Eagerness ${r.eagerness} of 3`}>{[1, 2, 3].map(n => <i key={n} className={n <= r.eagerness ? "lit" : ""}/>)}</span>
         </li>)}</ol></div>; })}
     {!all && rows.length > shown.length && <button type="button" className="addPlace" onClick={() => setAll(true)}>Show all {rows.length}</button>}
   </div>;
+}
+
+const tixN = t => { const w = Math.floor(t), h = t - w >= 0.5; return w === 0 ? "\u00BD" : w + (h ? "\u00BD" : ""); };
+/* The student's own place in the fair draw: tickets, misses, and what a no-show costs. */
+function MyTickets({ r, done }) {
+  const t = r.tickets, n = r.missed || 0;
+  const line = r.guaranteed ? `You missed out ${n} times in a row, so this seat is guaranteed for you.`
+    : r.noShow ? "You took a seat recently and did not come, so your tickets are halved and you have no guarantee for now. Come when you have a seat to win them back."
+    : n === 0 ? "Everyone starts with 1 ticket. If you miss out, you get one more ticket next time."
+    : `You missed out ${n} time${n > 1 ? "s" : ""}, so you have ${tixN(t)} tickets now. ${3 - n} more miss${3 - n > 1 ? "es" : ""} and the next seat is guaranteed.`;
+  return <div className={`myTix${r.guaranteed ? " sure" : ""}`}>
+    <div className="tixStub" aria-hidden="true">{r.guaranteed ? "\u2713" : tixN(t)}<small>{r.guaranteed ? "seat" : t <= 1 ? "ticket" : "tickets"}</small></div>
+    <div><b>{done ? "Your turn in this draw" : "Your chance in this draw"}</b><p>{line}</p>
+      {!r.guaranteed && !r.noShow && <div className="tixMeter" aria-label={`${Math.min(n, 3)} of 3 misses before a guaranteed seat`}>{[1, 2, 3].map(i => <i key={i} className={i <= n ? "lit" : ""}/>)}<span>guaranteed seat</span></div>}
+    </div></div>;
 }
 
 /* "I'm coming" / "Can't come": a seat that is not confirmed in time goes to the next student automatically. */
@@ -2095,7 +2112,7 @@ function OfficeEvents({ me }) {
           <button type="button" className="panelClose" onClick={()=>setApps(null)}>Close &#10005;</button></div></div>
         {apps.rows.length===0 ? <small>No applications yet.</small> :
           <ul>{apps.rows.map(a=><li key={a.id}>
-            <span><b>{a.name||shownEmail(a.email)||"Student"}</b>{a.college?` · ${a.college}`:""}<br/><small>{a.response==="ACCEPTED"?"Accepted":"Declined"}{a.eagerness?<> · <span className={`eagerTag e-${a.eagerness.toLowerCase()}`}>{(EAGER.find(x=>x[0]===a.eagerness)||["",a.eagerness])[1]} eagerness</span></>:""}{a.source==="MANUAL"?" · added manually":""}</small></span>
+            <span><b>{a.name||shownEmail(a.email)||"Student"}</b>{a.college?` · ${a.college}`:""}<br/><small>{a.response==="ACCEPTED"?"Accepted":"Declined"}{a.eagerness?<> · <span className={`eagerTag e-${a.eagerness.toLowerCase()}`}>{(EAGER.find(x=>x[0]===a.eagerness)||["",a.eagerness])[1]} eagerness</span></>:""}{a.source==="MANUAL"?" · added manually":""}{a.tickets!=null && ev.priority!=="MORE_POINTS"?<> · <span className={`tix${a.guaranteed?" sure":""}`}>{a.guaranteed?"Guaranteed seat":`\u{1F39F} ${tixN(a.tickets)} ticket${a.tickets===1||a.tickets<1?"":"s"}`}</span>{a.missed?` (missed ${a.missed})`:""}{a.noShow?" · recent no-show":""}</>:""}</small></span>
             <span className="appRight">{a.spoc && <span className="spocMini">SPOC</span>}<span className={`evPill ap-${a.status.toLowerCase()}`}>{a.status.replace("_"," ")}</span>
               {a.status==="SELECTED" && ["ALLOCATED","ONGOING"].includes(ev.status) && <button className="miniBtn" onClick={()=>toggleSpoc(ev.id,a)}>{a.spoc?"Remove SPOC":"Make SPOC"}</button>}
               {a.status!=="REMOVED" && ["APPLICATIONS_CLOSED","ALLOCATED","ONGOING"].includes(ev.status) && <button className="danger" onClick={()=>removeApp(ev.id,a.id)}>Remove</button>}</span></li>)}</ul>}
@@ -3016,7 +3033,7 @@ function SeatPriority({ ev, onSaved, say }) {
   return <div className="seatPrio" role="radiogroup" aria-label="Who gets seats first">
     <span className="seatPrioLabel">Who gets seats first</span>
     <button type="button" role="radio" aria-checked={mode === "EQUAL"} className={mode === "EQUAL" ? "on" : ""} disabled={busy} onClick={() => pick("EQUAL")}>
-      <b>&#9878; Equal chance</b><small>fewer points first, everyone gets a turn</small></button>
+      <b>&#9878; Equal chance</b><small>fair draw, missing out earns more tickets</small></button>
     <button type="button" role="radio" aria-checked={mode === "MORE_POINTS"} className={mode === "MORE_POINTS" ? "on" : ""} disabled={busy} onClick={() => pick("MORE_POINTS")}>
       <b>&#11088; More points first</b><small>experienced students first</small></button>
   </div>;

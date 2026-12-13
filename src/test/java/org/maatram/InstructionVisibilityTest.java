@@ -58,9 +58,9 @@ class InstructionVisibilityTest {
         e.setStartAt(Instant.now().plus(10, ChronoUnit.DAYS)); e.setEndAt(Instant.now().plus(11, ChronoUnit.DAYS));
         e.setApplyDeadline(Instant.now().plus(5, ChronoUnit.DAYS)); e.setStatus(EventStatus.PUBLISHED); e.setCreatedBy(mod.getId());
         e = events.save(e);
-        User sel = user(Role.STUDENT, true, 0), wait = user(Role.STUDENT, true, 2), out = user(Role.STUDENT, true, 5),
+        User s1 = user(Role.STUDENT, true, 0), s2 = user(Role.STUDENT, true, 2), s3 = user(Role.STUDENT, true, 5),
              stranger = user(Role.STUDENT, true, 0);
-        respond(e, sel); respond(e, wait); respond(e, out);
+        respond(e, s1); respond(e, s2); respond(e, s3);
         String ev = "/api/office/events/" + e.getId();
 
         // moderator adds instructions; invalid video link and student attempts are rejected
@@ -71,12 +71,16 @@ class InstructionVisibilityTest {
         mvc.perform(as(post(ev + "/instructions").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"type\":\"VIDEO\",\"urlOrText\":\"javascript:alert(1)\"}"), mod)).andExpect(status().isBadRequest());
         mvc.perform(as(post(ev + "/instructions").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"type\":\"NOTE\",\"urlOrText\":\"x\"}"), sel)).andExpect(status().isForbidden());
+                .content("{\"type\":\"NOTE\",\"urlOrText\":\"x\"}"), s1)).andExpect(status().isForbidden());
 
         // before allocation nobody can see details
-        mvc.perform(as(get("/api/student/events/" + e.getId() + "/details"), sel)).andExpect(status().isForbidden());
+        mvc.perform(as(get("/api/student/events/" + e.getId() + "/details"), s1)).andExpect(status().isForbidden());
 
         mvc.perform(as(post(ev + "/run-allocation"), mod)).andExpect(status().isOk());
+        final Event ee = e;
+        java.util.function.Function<ApplicationStatus, User> who = st -> java.util.stream.Stream.of(s1, s2, s3)
+                .filter(u -> apps.findByEventAndStudent(ee, u).orElseThrow().getStatus() == st).findFirst().orElseThrow();
+        User sel = who.apply(ApplicationStatus.SELECTED), wait = who.apply(ApplicationStatus.WAITLISTED), out = who.apply(ApplicationStatus.NOT_SELECTED);
         String details = "/api/student/events/" + e.getId() + "/details";
         assertEquals(ApplicationStatus.SELECTED, apps.findByEventAndStudent(e, sel).orElseThrow().getStatus());
 

@@ -243,6 +243,7 @@ public class EventService {
         Event e = get(eventId);
         Set<Long> spocs = spocService.spocUserIds(e);
         List<Map<String, Object>> out = new ArrayList<>();
+        java.time.Instant ws = java.time.Instant.now().minus(AllocationService.NO_SHOW_WINDOW_DAYS, java.time.temporal.ChronoUnit.DAYS);
         for (EventApplication a : applications.findByEvent(e)) {
             var p = profiles.findByUser(a.getStudent()).orElse(null);
             Map<String, Object> m = new LinkedHashMap<>();
@@ -253,6 +254,11 @@ public class EventService {
             m.put("rank", a.getPriorityRank()); m.put("spoc", spocs.contains(a.getStudent().getId()));
             m.put("confirmed", a.isConfirmed()); m.put("confirmBy", a.getConfirmBy());
             m.put("confirmedAt", a.getConfirmedAt()); m.put("lateDrop", a.isLateDrop()); m.put("releasedAt", a.getReleasedAt());
+            if (!e.morePointsFirst() && a.getResponse() == ApplicationResponse.ACCEPTED) {
+                var t = allocation.turnOf(a.getStudent(), e, ws);
+                m.put("tickets", org.maatram.allocation.Allocator.tickets(t.missed(), t.noShow())); m.put("missed", t.missed());
+                m.put("guaranteed", org.maatram.allocation.Allocator.guaranteed(t.missed(), t.noShow())); m.put("noShow", t.noShow());
+            }
             out.add(m);
         }
         return out;
