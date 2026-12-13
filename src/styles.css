@@ -2303,3 +2303,14 @@ html { scroll-behavior:smooth; }
 .evViewTabs button { border:0; background:transparent; padding:8px 16px; border-radius:999px; font:inherit; font-weight:700; color:#6b5a2a; cursor:pointer; display:inline-flex; align-items:center; gap:6px; }
 .evViewTabs button.on { background:#1f1a12; color:#fff; box-shadow:0 4px 12px rgba(0,0,0,.15); }
 .evViewTabs button.on .countPill { background:#f5c518; color:#1f1a12; }
+
+/* v33: who gets seats first (zone in-charge choice per volunteering) */
+.seatPrio { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:10px 0 4px; }
+.seatPrioLabel { grid-column:1 / -1; font-size:11.5px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:#8a7a55; }
+.seatPrio button { display:grid; gap:2px; text-align:left; padding:10px 12px; border-radius:14px; border:1.5px solid #eadfbf; background:#fffdf6; font:inherit; color:#1f1a12; cursor:pointer; transition:border-color .15s, background .15s; }
+.seatPrio button b { font-size:14px; }
+.seatPrio button small { font-size:12px; color:#7a6c4c; }
+.seatPrio button:hover { border-color:#f0c63a; }
+.seatPrio button.on { background:#fff3c4; border-color:#e0a800; box-shadow:0 0 0 2px rgba(240,198,58,.35); }
+.seatPrio button:focus-visible { outline:2px solid #e0a800; outline-offset:2px; }
+@media (max-width:480px) { .seatPrio { grid-template-columns:1fr; } }

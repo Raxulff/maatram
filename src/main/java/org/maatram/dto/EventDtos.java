@@ -28,5 +28,5 @@ public class EventDtos {
                                    String availability, Double distanceKm, Integer travelKm, String distanceFrom,
                                    Integer capacity, long joined, boolean autoJoined,
                                    Instant confirmBy, boolean confirmed, boolean lateDrop,
-                                   boolean privateVisit, Boolean withinRange) {}
+                                   boolean privateVisit, Boolean withinRange, String priority) {}
 }

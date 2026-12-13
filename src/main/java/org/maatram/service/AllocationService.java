@@ -151,7 +151,7 @@ public class AllocationService {
                 byId.put(a.getId(), a);
                 cs.add(new Candidate(a.getId(), points.getOrDefault(a.getStudent().getId(), 0), penalty, last, a.getAppliedAt(), a.getEagerness() == null ? 1 : a.getEagerness().ordinal()));
             }
-            for (var r : Allocator.allocate(cs, e.getCapacity(), e.getBuffer(), config, now, new Random(e.getId()))) {
+            for (var r : Allocator.allocate(cs, e.getCapacity(), e.getBuffer(), config, now, new Random(e.getId()), e.morePointsFirst())) {
                 Map<String, Object> m = row(byId.get(r.id()), profileOf, points,
                         switch (r.outcome()) { case SELECTED -> "SEAT"; case WAITLISTED -> "WAITING"; default -> "OUT"; }, viewer);
                 rows.add(m);
@@ -172,6 +172,20 @@ public class AllocationService {
         m.put("outcome", outcome); m.put("rank", a.getPriorityRank()); m.put("auto", a.isAutoJoined());
         m.put("me", viewer != null && viewer.getId().equals(a.getStudent().getId()));
         return m;
+    }
+
+    /** The zone in-charge or the office picks who gets seats first for this volunteering. */
+    @Transactional
+    public Event setPriority(User actor, Long eventId, String mode) {
+        Event e = event(eventId);
+        String m = mode == null ? "" : mode.trim().toUpperCase();
+        if (!m.equals("EQUAL") && !m.equals("MORE_POINTS")) throw err(HttpStatus.BAD_REQUEST, "Choose Equal chance or More points first");
+        if (e.getStatus() == EventStatus.ONGOING || e.getStatus() == EventStatus.COMPLETED)
+            throw err(HttpStatus.CONFLICT, "Seats are already fixed for this volunteering");
+        String before = e.getPriority();
+        e.setPriority(m.equals("EQUAL") ? null : m); events.save(e);
+        if (!before.equals(e.getPriority())) log(actor.getId(), "SEAT_PRIORITY", e, before, e.getPriority(), null);
+        return e;
     }
 
     @Transactional
@@ -231,7 +245,7 @@ public class AllocationService {
                     a.getEagerness() == null ? 1 : a.getEagerness().ordinal()));
         }
 
-        var results = Allocator.allocate(candidates, slots, e.getBuffer(), config, now, new Random(e.getId()));   // fixed seed: re-running with the same applicants never reshuffles
+        var results = Allocator.allocate(candidates, slots, e.getBuffer(), config, now, new Random(e.getId()), e.morePointsFirst());   // fixed seed: re-running with the same applicants never reshuffles
         int sel = 0, wl = 0, ns = 0;
         for (var r : results) {
             EventApplication a = pool.get(r.id());

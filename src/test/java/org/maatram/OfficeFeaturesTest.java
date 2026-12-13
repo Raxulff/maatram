@@ -118,6 +118,41 @@ class OfficeFeaturesTest {
                 .andExpect(status().isBadRequest());
     }
 
+    @Autowired ContributionRepository contributionRepo;
+
+    @Test
+    void zoneInChargeChoosesWhoGetsSeatsFirst() throws Exception {
+        User mod = user(Role.MODERATOR);
+        Instant start = Instant.now().plus(10, ChronoUnit.DAYS);
+        String res = mvc.perform(as(json(post("/api/office/events"),
+                "{\"title\":\"Palm seed drive\",\"venue\":\"Adyar\",\"locationLink\":\"https://maps.app.goo.gl/x\",\"startAt\":\"" + start + "\",\"capacity\":1,\"buffer\":0}"), mod))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.priority").value("EQUAL")).andReturn().getResponse().getContentAsString();
+        long id = Long.parseLong(res.replaceAll(".*\"id\":(\\d+).*", "$1"));
+        mvc.perform(as(post("/api/office/events/" + id + "/publish"), mod)).andExpect(status().isOk());
+        User fresh = student("C"), experienced = student("C");
+        Contribution c = new Contribution(); c.setStudent(experienced); c.setTitle("x"); c.setDate(java.time.LocalDate.now()); c.setKind(ContributionKind.PREVIOUS);
+        c.setCategory(ContributionCategory.SCHOOL_VISIT); c.setStatus(ContributionStatus.VERIFIED); contributionRepo.save(c);
+        for (User s : new User[]{fresh, experienced})
+            mvc.perform(as(json(post("/api/student/events/" + id + "/respond"), "{\"response\":\"ACCEPTED\",\"eagerness\":\"HIGH\"}"), s)).andExpect(status().isOk());
+
+        // students cannot choose; a wrong value is refused
+        mvc.perform(as(json(post("/api/office/events/" + id + "/priority"), "{\"mode\":\"MORE_POINTS\"}"), fresh)).andExpect(status().isForbidden());
+        mvc.perform(as(json(post("/api/office/events/" + id + "/priority"), "{\"mode\":\"RICH\"}"), mod)).andExpect(status().isBadRequest());
+        // More points first: the experienced student gets the one seat
+        mvc.perform(as(json(post("/api/office/events/" + id + "/priority"), "{\"mode\":\"MORE_POINTS\"}"), mod)).andExpect(status().isOk()).andExpect(jsonPath("$.priority").value("MORE_POINTS"));
+        mvc.perform(as(get("/api/student/events/" + id + "/board"), fresh)).andExpect(jsonPath("$[0].me").value(false));
+        mvc.perform(as(post("/api/office/events/" + id + "/close-applications"), mod)).andExpect(status().isOk());
+        mvc.perform(as(post("/api/office/events/" + id + "/run-allocation"), mod)).andExpect(status().isOk());
+        mvc.perform(as(get("/api/student/events/" + id + "/report"), experienced)).andExpect(status().isOk());
+        assertEquals("SELECTED", mvc.perform(as(get("/api/student/events"), experienced)).andReturn().getResponse().getContentAsString()
+                .replaceAll("(?s).*\\{\"id\":" + id + ",.*?\"myStatus\":\"([A-Z_]+)\".*", "$1"));
+        // back to Equal chance and run again: the student with fewer points gets it
+        mvc.perform(as(json(post("/api/office/events/" + id + "/priority"), "{\"mode\":\"EQUAL\"}"), mod)).andExpect(status().isOk());
+        mvc.perform(as(post("/api/office/events/" + id + "/run-allocation"), mod)).andExpect(status().isOk());
+        assertEquals("SELECTED", mvc.perform(as(get("/api/student/events"), fresh)).andReturn().getResponse().getContentAsString()
+                .replaceAll("(?s).*\\{\"id\":" + id + ",.*?\"myStatus\":\"([A-Z_]+)\".*", "$1"));
+    }
+
     @Test
     void pointsFollowTheTypeOfVolunteering() throws Exception {
         java.util.function.BiFunction<ContributionKind, ContributionCategory, Integer> pts = (kind, cat) -> {

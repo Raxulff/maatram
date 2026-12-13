@@ -28,6 +28,17 @@ class AllocatorTest {
         assertEquals(List.of(2L), ids(r, Outcome.SELECTED));
     }
 
+    @Test void morePointsFirstPicksTheExperienced() {
+        List<Candidate> cs = new ArrayList<>();
+        for (int i = 1; i <= 6; i++) cs.add(c(i, i * 10, 0, daysAgo(5), applied(0)));      // points 10..60
+        cs.add(c(7, 70, 30, daysAgo(5), applied(0)));                                      // 70 points but 3 no-shows: 70 - 30 = 40
+        var r = Allocator.allocate(cs, 2, 2, Config.defaults(), NOW, new Random(42), true);
+        assertEquals(List.of(6L, 5L), ids(r, Outcome.SELECTED));
+        assertEquals(List.of(4L, 7L), ids(r, Outcome.WAITLISTED).stream().sorted(Comparator.comparing(id -> id == 4L ? 0 : 1)).toList());
+        // the same students with Equal chance: fewest points first
+        assertEquals(List.of(1L, 2L), ids(run(cs, 2, 2), Outcome.SELECTED));
+    }
+
     @Test void capacityBufferAndRestSplit() {
         List<Candidate> cs = new ArrayList<>();
         for (int i = 1; i <= 6; i++) cs.add(c(i, i, 0, daysAgo(5), applied(0))); // contributions 1..6

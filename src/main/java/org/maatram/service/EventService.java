@@ -289,7 +289,7 @@ public class EventService {
                 e.getCapacity(), applications.findByEvent(e).stream().filter(x -> x.getResponse() == ApplicationResponse.ACCEPTED).count(),
                 a != null && a.isAutoJoined(),
                 a == null || a.getConfirmedAt() != null ? null : a.getConfirmBy(), a != null && a.isConfirmed(), a != null && a.isLateDrop(),
-                e.homeVisit(), within);
+                e.homeVisit(), within, e.getPriority());
     }
 
     /** Seat counts for the office event list: confirmed and still waiting for confirmation. */

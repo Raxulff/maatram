@@ -36,13 +36,28 @@ public final class Allocator {
 
     public static List<Result> allocate(List<Candidate> candidates, int slots, int buffer,
                                         Config config, Instant now, Random random) {
+        return allocate(candidates, slots, buffer, config, now, random, false);
+    }
+
+    /**
+     * morePointsFirst: the zone in-charge wants experienced students. Then the order is
+     *  1. points minus missed-seat points, higher first   2. eagerness   3. appliedAt   4. random tiebreak.
+     */
+    public static List<Result> allocate(List<Candidate> candidates, int slots, int buffer,
+                                        Config config, Instant now, Random random, boolean morePointsFirst) {
         slots = Math.max(0, slots);
         buffer = Math.max(0, buffer);
         // Draw random keys in input order first so results are deterministic for a given seed and input order.
         Map<Long, Double> tie = new HashMap<>();
         for (Candidate c : candidates) tie.put(c.id(), random.nextDouble());
 
-        Comparator<Candidate> order = Comparator
+        Comparator<Candidate> experienced = Comparator
+                .comparingDouble((Candidate c) -> config.noShowWeight() * c.unexcusedNoShows()
+                        - config.contributionWeight() * c.verifiedContributions())
+                .thenComparing(Comparator.comparingInt(Candidate::eagerness).reversed())
+                .thenComparing(Candidate::appliedAt)
+                .thenComparingDouble(c -> tie.get(c.id()));
+        Comparator<Candidate> order = morePointsFirst ? experienced : Comparator
                 .comparingDouble((Candidate c) -> config.contributionWeight() * c.verifiedContributions()
                         + config.noShowWeight() * c.unexcusedNoShows())
                 .thenComparing(Comparator.comparingInt(Candidate::eagerness).reversed())

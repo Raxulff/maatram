@@ -155,6 +155,15 @@ public class EventController {
         return allocation.run(current(auth), id);
     }
 
+    public record PriorityRequest(String mode) {}
+    /** Equal chance (fewer points first) or More points first; used the next time seats are given. */
+    @PostMapping("/api/office/events/{id}/priority")
+    @PreAuthorize(RUNNERS)
+    public Event setPriority(Authentication auth, @PathVariable Long id, @RequestBody PriorityRequest r) {
+        scoped(auth, id);
+        return allocation.setPriority(current(auth), id, r == null ? null : r.mode());
+    }
+
     @PostMapping("/api/office/events/{id}/manual-add")
     @PreAuthorize(RUNNERS)
     public Map<String, Object> manualAdd(Authentication auth, @PathVariable Long id, @RequestBody ManualAddRequest r) {

@@ -1556,7 +1556,7 @@ function WhoIsGoing({ ev }) {
   const shown = all ? rows : rows.filter((r, i) => i < 25 || r.me);
   return <div className="board">
     {meRow && <p className={`boardMe o-${meRow.outcome.toLowerCase()}`}>{meRow.outcome === "SEAT" ? `You are #${meRow.position}: ${done ? "you have a seat" : "you would get a seat right now"}.` : meRow.outcome === "WAITING" ? `You are #${meRow.position}: ${done ? "on the waiting list" : "you would be on the waiting list right now"}.` : `You are #${meRow.position}: ${done ? "not this time" : "outside the seats and waiting list right now"}.`}</p>}
-    <p className="muted boardNote">{done ? "Final result of the allocation." : "Live order. If seats run out, students with fewer volunteering points go first, so everyone gets a turn. Ties go to the more eager student."}</p>
+    <p className="muted boardNote">{done ? "Final result of the allocation." : (ev.priority === "MORE_POINTS" ? "Live order. For this volunteering, students with more volunteering points go first. Ties go to the more eager student." : "Live order. If seats run out, students with fewer volunteering points go first, so everyone gets a turn. Ties go to the more eager student.")}</p>
     {groups.map(([k, title, cap]) => { const list = shown.filter(r => r.outcome === k); if (!list.length) return null;
       return <div className="boardGroup" key={k}><div className={`boardHead b-${k.toLowerCase()}`}>{title}{cap ? ` · ${Math.min(cap, rows.filter(r => r.outcome === "SEAT").length)}/${cap}` : ""}</div>
         <ol className="boardList">{list.map((r, ri) => <li key={r.position} className={r.me ? "me" : ""} style={{ "--i": Math.min(ri, 12) }}>
@@ -2053,6 +2053,7 @@ function OfficeEvents({ me }) {
         <div><span>Seats</span><strong>{ev.capacity}<small> + {ev.buffer} waitlist</small></strong></div>
         <div><span>Apply by</span><strong>{fmt(ev.applyDeadline)}</strong></div>
       </div>
+      {!["ONGOING","COMPLETED"].includes(ev.status) && <SeatPriority ev={ev} onSaved={load} say={setNotice}/>}
       <div className="evBtns">
         {ev.status==="DRAFT" && <button className="evBtn gold" disabled={busy} onClick={()=>act(ev.id,"publish")}>Publish</button>}
         {ev.status==="PUBLISHED" && <button className="evBtn gold" disabled={busy} onClick={()=>act(ev.id,"close-applications")}>Close applications</button>}
@@ -2996,6 +2997,29 @@ function VolunteeringDetails({ ev }) {
       <label>Photos link <small>(optional)</small><input type="url" value={f.link} onChange={e => setF({ ...f, link: e.target.value })} placeholder="https://drive.google.com/..."/></label></div>
     {err && <p className="formError">{err}</p>}
     <button type="button" className="joinBtn" disabled={busy} onClick={save}>{busy ? "Saving..." : "Save details"}</button></div>;
+}
+
+/* The zone in-charge chooses who gets seats first: an equal chance for everyone, or the most experienced students. */
+function SeatPriority({ ev, onSaved, say }) {
+  const [busy, setBusy] = useState(false);
+  const mode = ev.priority === "MORE_POINTS" ? "MORE_POINTS" : "EQUAL";
+  async function pick(m) {
+    if (m === mode || busy) return;
+    setBusy(true);
+    try {
+      await api(`/api/office/events/${ev.id}/priority`, { method: "POST", body: JSON.stringify({ mode: m }) });
+      showTick(m === "EQUAL" ? "Equal chance" : "More points first");
+      if (ev.status === "ALLOCATED") say("Saved. Press Re-run allocation to give the seats again in the new order.");
+      onSaved();
+    } catch (e) { say(e.message); } finally { setBusy(false); }
+  }
+  return <div className="seatPrio" role="radiogroup" aria-label="Who gets seats first">
+    <span className="seatPrioLabel">Who gets seats first</span>
+    <button type="button" role="radio" aria-checked={mode === "EQUAL"} className={mode === "EQUAL" ? "on" : ""} disabled={busy} onClick={() => pick("EQUAL")}>
+      <b>&#9878; Equal chance</b><small>fewer points first, everyone gets a turn</small></button>
+    <button type="button" role="radio" aria-checked={mode === "MORE_POINTS"} className={mode === "MORE_POINTS" ? "on" : ""} disabled={busy} onClick={() => pick("MORE_POINTS")}>
+      <b>&#11088; More points first</b><small>experienced students first</small></button>
+  </div>;
 }
 
 /* After a volunteering is completed: who had a seat, who came, and what each one wrote in their volunteering details. */
