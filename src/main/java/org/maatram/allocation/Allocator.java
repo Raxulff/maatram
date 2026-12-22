@@ -77,48 +77,59 @@ public final class Allocator {
         return out;
     }
 
-    // ---------------- fair draw (Equal chance) ----------------
+    // ---------------- fair-share credits (Equal chance) ----------------
     /*
-     * Everyone gets the same chance, and nobody waits forever.
-     *  - Tickets: 1, plus 1 for every time the student said yes and missed out since they last had a seat
-     *    (the "bonus point" draw used for limited permits). Having a seat resets it to 1.
-     *  - Guarantee: after GUARANTEE_AFTER misses in a row the next seat is theirs (most misses first).
-     *  - Use it or lose it: a seat taken and not used in the last 6 months halves the tickets and removes the guarantee.
-     *  - The draw is a weighted lottery without replacement (Efraimidis-Spirakis: key = ln(u) / tickets, highest first).
-     *    u comes from the event and the student only, so a re-run, or another student joining, never changes anyone's draw.
-     * Volunteering points play no part here.
+     * Everyone gets a fair share of seats over time, and volunteering makes that share bigger
+     * (weighted fair sharing on top of the Fagin-Williams "fair carpool" credits).
+     *  - Saying yes earns a part of a seat: 10 seats for 40 equal students = 0.25 each.
+     *  - Volunteering points make credits grow faster, up to double at FULL_SPEED_POINTS. Nobody earns more than one seat at a time.
+     *  - Having a seat uses 1 credit. Taking a seat and not coming uses 1 more: that chance was wasted.
+     *  - Most credits first; equal credits: more points first; still equal: a random draw that comes from the
+     *    event and the student only, so another student joining never changes it.
      */
-    public static final int GUARANTEE_AFTER = 3;
+    public static final int FULL_SPEED_POINTS = 50;
 
-    public record TurnCandidate(long id, long studentId, int missed, boolean recentNoShow) {}
+    public record FairCandidate(long id, long studentId, double credits, int points) {}
 
-    public static double tickets(int missed, boolean recentNoShow) {
-        double t = 1 + Math.max(0, missed);
-        return recentNoShow ? t / 2 : t;
+    /** How fast a student's credits grow: 1 without points, 2 from FULL_SPEED_POINTS on. */
+    public static double speed(int points) { return 1 + Math.min(1.0, Math.max(0, points) / (double) FULL_SPEED_POINTS); }
+
+    /** Splits the seats in proportion to the speeds; nobody gets more than 1, and together they get exactly the seats. */
+    public static double[] earned(double[] speeds, int seats) {
+        int n = speeds.length;
+        double[] out = new double[n];
+        if (seats >= n) { Arrays.fill(out, 1); return out; }
+        boolean[] full = new boolean[n];
+        for (int left = Math.max(0, seats); ; ) {
+            double total = 0;
+            for (int i = 0; i < n; i++) if (!full[i]) total += speeds[i];
+            int filled = 0;
+            for (int i = 0; i < n; i++) if (!full[i] && left * speeds[i] / total > 1) { full[i] = true; out[i] = 1; filled++; }
+            if (filled == 0) { for (int i = 0; i < n; i++) if (!full[i]) out[i] = left * speeds[i] / total; return out; }
+            left -= filled;
+        }
     }
-    public static boolean guaranteed(int missed, boolean recentNoShow) { return !recentNoShow && missed >= GUARANTEE_AFTER; }
 
-    /** The student's own random number for this event, in (0, 1). */
+    /** What a student earned, used and wasted so far. */
+    public static double credits(double fairShare, int seats, int noShows) { return round(fairShare - seats - noShows); }
+    private static double round(double v) { double r = Math.round(v * 1e6) / 1e6; return r == 0 ? 0 : r; }   // the same history always ties exactly
+
+    /** The student's own random number for this event, in [0, 1). */
     public static double draw(long eventId, long studentId) {
-        double u = new SplittableRandom(eventId * 0x9E3779B97F4A7C15L ^ (studentId + 1) * 0xC2B2AE3D27D4EB4FL).nextDouble();
-        return u <= 0 ? Double.MIN_VALUE : u;
+        return new SplittableRandom(eventId * 0x9E3779B97F4A7C15L ^ (studentId + 1) * 0xC2B2AE3D27D4EB4FL).nextDouble();
     }
 
-    public static List<Result> fairDraw(List<TurnCandidate> candidates, int slots, int buffer, long eventId) {
+    public static List<Result> fairShare(List<FairCandidate> candidates, int slots, int buffer, long eventId) {
         slots = Math.max(0, slots);
         buffer = Math.max(0, buffer);
-        Map<Long, Double> key = new HashMap<>();
-        for (TurnCandidate c : candidates) key.put(c.id(), Math.log(draw(eventId, c.studentId())) / tickets(c.missed(), c.recentNoShow()));
-        Comparator<TurnCandidate> order = Comparator
-                .comparing((TurnCandidate c) -> !guaranteed(c.missed(), c.recentNoShow()))           // guaranteed seats first
-                .thenComparing(c -> guaranteed(c.missed(), c.recentNoShow()) ? -c.missed() : 0)      // among them, most misses first
-                .thenComparing(Comparator.comparingDouble((TurnCandidate c) -> key.get(c.id())).reversed())
-                .thenComparingLong(TurnCandidate::studentId);
-        List<TurnCandidate> sorted = new ArrayList<>(candidates);
-        sorted.sort(order);
+        List<FairCandidate> sorted = new ArrayList<>(candidates);
+        sorted.sort(Comparator.comparingDouble(FairCandidate::credits).reversed()
+                .thenComparing(Comparator.comparingInt(FairCandidate::points).reversed())
+                .thenComparingDouble(c -> draw(eventId, c.studentId()))
+                .thenComparingLong(FairCandidate::studentId));
         List<Result> out = new ArrayList<>(sorted.size());
         int rank = 1;
-        for (TurnCandidate c : sorted) {
+        for (FairCandidate c : sorted) {
             Outcome o = rank <= slots ? Outcome.SELECTED : rank <= slots + buffer ? Outcome.WAITLISTED : Outcome.NOT_SELECTED;
             out.add(new Result(c.id(), o, rank++));
         }

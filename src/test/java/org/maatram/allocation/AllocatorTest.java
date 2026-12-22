@@ -39,43 +39,63 @@ class AllocatorTest {
         assertEquals(List.of(1L, 2L), ids(run(cs, 2, 2), Outcome.SELECTED));
     }
 
-    // ---------------- fair draw ----------------
-    static TurnCandidate t(long id, int missed, boolean noShow) { return new TurnCandidate(id, id, missed, noShow); }
+    // ---------------- fair-share credits ----------------
+    static FairCandidate f(long id, double credits) { return new FairCandidate(id, id, credits, 0); }
 
-    @Test void fairDrawGivesEveryoneTheSameChance() {
-        // 4 students, nobody missed out yet, 1 seat: over many events each wins about a quarter of the time
+    @Test void studentsWithTheSameCreditsHaveTheSameChance() {
         int[] wins = new int[5];
-        for (long ev = 1; ev <= 4000; ev++) {
-            var r = Allocator.fairDraw(List.of(t(1, 0, false), t(2, 0, false), t(3, 0, false), t(4, 0, false)), 1, 0, ev);
-            wins[(int) (long) ids(r, Outcome.SELECTED).get(0)]++;
-        }
+        for (long ev = 1; ev <= 4000; ev++)
+            wins[(int) (long) ids(Allocator.fairShare(List.of(f(1, 0), f(2, 0), f(3, 0), f(4, 0)), 1, 0, ev), Outcome.SELECTED).get(0)]++;
         for (int i = 1; i <= 4; i++) assertTrue(wins[i] > 850 && wins[i] < 1150, "student " + i + " won " + wins[i]);
     }
 
-    @Test void missingOutGivesMoreTicketsAndThreeMissesGuaranteeASeat() {
-        assertEquals(1.0, Allocator.tickets(0, false)); assertEquals(3.0, Allocator.tickets(2, false)); assertEquals(1.5, Allocator.tickets(2, true));
-        // two misses: 3 tickets against 1, so about 3 times as many wins
-        int a = 0, b = 0;
-        for (long ev = 1; ev <= 4000; ev++) {
-            long w = ids(Allocator.fairDraw(List.of(t(1, 2, false), t(2, 0, false)), 1, 0, ev), Outcome.SELECTED).get(0);
-            if (w == 1) a++; else b++;
-        }
-        assertTrue(a > 2 * b && a < 4 * b, a + " vs " + b);
-        // three misses in a row: the seat is theirs, whatever the draw; most misses first
-        for (long ev = 1; ev <= 50; ev++) {
-            var r = Allocator.fairDraw(List.of(t(1, 0, false), t(2, 3, false), t(3, 5, false), t(4, 1, false)), 2, 1, ev);
-            assertEquals(List.of(3L, 2L), ids(r, Outcome.SELECTED));
-        }
-        // a seat taken and not used: no guarantee
-        var r = Allocator.fairDraw(List.of(t(1, 4, true), t(2, 3, false)), 1, 0, 7);
-        assertEquals(List.of(2L), ids(r, Outcome.SELECTED));
+    @Test void theStudentFurthestBelowTheirShareGoesFirst() {
+        var r = Allocator.fairShare(List.of(f(1, 0), f(2, -0.75), f(3, 1.5), f(4, 0.25)), 2, 1, 9);
+        assertEquals(List.of(3L, 4L), ids(r, Outcome.SELECTED));
+        assertEquals(List.of(1L), ids(r, Outcome.WAITLISTED));
+        assertEquals(0.5, Allocator.credits(1.5, 1, 0)); assertEquals(-0.5, Allocator.credits(1.5, 1, 1));   // a wasted seat costs one more
+        assertEquals(Allocator.credits(0.1 + 0.2, 0, 0), Allocator.credits(0.3, 0, 0));                     // the same history ties exactly
     }
 
-    @Test void theDrawDoesNotChangeWhenSomeoneElseJoins() {
-        var before = Allocator.fairDraw(List.of(t(1, 0, false), t(2, 0, false), t(3, 0, false)), 3, 0, 99);
-        var after = Allocator.fairDraw(List.of(t(1, 0, false), t(2, 0, false), t(3, 0, false), t(4, 0, false)), 4, 0, 99);
-        List<Long> b = before.stream().map(Result::id).toList();
-        List<Long> a = after.stream().map(Result::id).filter(id -> id != 4L).toList();
+    @Test void overManyVolunteeringsEveryoneGetsTheirFairShare() {
+        java.util.Random rnd = new java.util.Random(5);
+        double[] share = new double[60], keen = new double[60]; int[] seats = new int[60];
+        for (int i = 0; i < 60; i++) keen[i] = 0.1 + 0.8 * rnd.nextDouble();
+        for (long ev = 1; ev <= 200; ev++) {
+            List<FairCandidate> in = new ArrayList<>();
+            for (int i = 0; i < 60; i++) if (rnd.nextDouble() < keen[i]) in.add(f(i, Allocator.credits(share[i], seats[i], 0)));
+            int slots = Math.min(in.size(), 3 + rnd.nextInt(15));
+            for (var c : in) share[(int) c.id()] += (double) slots / in.size();   // equal points: an equal part each
+            for (long id : ids(Allocator.fairShare(in, slots, 0, ev), Outcome.SELECTED)) seats[(int) id]++;
+        }
+        for (int i = 0; i < 60; i++) assertTrue(Math.abs(share[i] - seats[i]) < 1.5, "student " + i + " got " + seats[i] + " of " + share[i]);
+    }
+
+    @Test void volunteeringPaysOffAndNobodyIsShutOut() {
+        assertEquals(1.0, Allocator.speed(0)); assertEquals(1.5, Allocator.speed(25)); assertEquals(2.0, Allocator.speed(500));
+        // same credits: the student who volunteered more goes first
+        assertEquals(List.of(2L), ids(Allocator.fairShare(List.of(new FairCandidate(1, 1, 0, 0), new FairCandidate(2, 2, 0, 30)), 1, 0, 4), Outcome.SELECTED));
+        // 1 seat for 4 students, one of them with 50 points: he earns double, together they earn the one seat
+        assertArrayEquals(new double[]{0.4, 0.2, 0.2, 0.2}, Allocator.earned(new double[]{2, 1, 1, 1}, 1), 1e-9);
+        // enough seats for all: everyone earns exactly one, points take nothing from anybody; never more than one
+        assertArrayEquals(new double[]{1, 1, 1}, Allocator.earned(new double[]{2, 1, 1}, 3), 1e-9);
+        assertArrayEquals(new double[]{1, 0.5, 0.5}, Allocator.earned(new double[]{2, 1, 1}, 2), 1e-9);
+        assertArrayEquals(new double[]{1, 2 / 3.0, 2 / 3.0, 2 / 3.0}, Allocator.earned(new double[]{2, 1, 1, 1}, 3), 1e-9);
+        // 40 volunteerings, 5 seats, 10 volunteers (50 points) and 20 others: volunteers get more, the others still get plenty
+        double[] earned = new double[30]; int[] seats = new int[30];
+        for (long ev = 1; ev <= 40; ev++) {
+            List<FairCandidate> in = new ArrayList<>(); double[] sp = new double[30];
+            for (int i = 0; i < 30; i++) { in.add(new FairCandidate(i, i, Allocator.credits(earned[i], seats[i], 0), i < 10 ? 50 : 0)); sp[i] = Allocator.speed(i < 10 ? 50 : 0); }
+            double[] part = Allocator.earned(sp, 5);
+            for (int i = 0; i < 30; i++) earned[i] += part[i];
+            for (long id : ids(Allocator.fairShare(in, 5, 0, ev), Outcome.SELECTED)) seats[(int) id]++;
+        }
+        for (int i = 0; i < 30; i++) assertTrue(i < 10 ? seats[i] >= 9 : seats[i] >= 4, "student " + i + " got " + seats[i]);
+    }
+
+    @Test void theOrderDoesNotChangeWhenSomeoneElseJoins() {
+        List<Long> b = Allocator.fairShare(List.of(f(1, 0), f(2, 0), f(3, 0)), 3, 0, 99).stream().map(Result::id).toList();
+        List<Long> a = Allocator.fairShare(List.of(f(1, 0), f(2, 0), f(3, 0), f(4, 0)), 4, 0, 99).stream().map(Result::id).filter(id -> id != 4L).toList();
         assertEquals(b, a);
     }
 

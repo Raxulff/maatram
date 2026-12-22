@@ -28,6 +28,7 @@ class OfficeFeaturesTest {
     @Autowired NotificationRepository notifications;
     @Autowired EventRepository events;
     @Autowired EventApplicationRepository apps;
+    @Autowired AttendanceRepository attendanceRepo;
     @Autowired AuditLogRepository audit;
     @Autowired JwtService jwt;
 
@@ -147,19 +148,21 @@ class OfficeFeaturesTest {
         mvc.perform(as(get("/api/student/events/" + id + "/report"), experienced)).andExpect(status().isOk());
         assertEquals("SELECTED", mvc.perform(as(get("/api/student/events"), experienced)).andReturn().getResponse().getContentAsString()
                 .replaceAll("(?s).*\\{\"id\":" + id + ",.*?\"myStatus\":\"([A-Z_]+)\".*", "$1"));
-        // back to Equal chance and run again: a fair draw, points play no part, both hold one ticket
+        // back to Equal chance and run again: both start level, so the one who volunteered more goes first
         mvc.perform(as(json(post("/api/office/events/" + id + "/priority"), "{\"mode\":\"EQUAL\"}"), mod)).andExpect(status().isOk());
         mvc.perform(as(post("/api/office/events/" + id + "/run-allocation"), mod)).andExpect(status().isOk());
         Event ev = events.findById(id).orElseThrow();
+        assertEquals(ApplicationStatus.SELECTED, apps.findByEventAndStudent(ev, experienced).orElseThrow().getStatus());
         assertEquals(1, apps.findByEvent(ev).stream().filter(a -> a.getStatus() == ApplicationStatus.SELECTED).count());
-        mvc.perform(as(get("/api/office/events/" + id + "/board"), mod)).andExpect(jsonPath("$[*].tickets").value(org.hamcrest.Matchers.contains(1.0, 1.0)));
+        mvc.perform(as(get("/api/office/events/" + id + "/board"), mod)).andExpect(jsonPath("$[*].credits").value(org.hamcrest.Matchers.contains(0.0, 0.0)));
     }
 
     @Test
-    void aStudentWhoMissedOutThreeTimesGetsTheNextSeat() throws Exception {
+    void aStudentBelowTheirFairShareGetsTheNextSeat() throws Exception {
         User mod = user(Role.MODERATOR);
         User unlucky = student("C");
-        // three earlier volunteerings where unlucky said yes and was not picked
+        User lucky = student("C");
+        // three earlier volunteerings, one seat for the two of them each time: lucky always got it, and once did not come
         for (int i = 1; i <= 3; i++) {
             Event old = new Event(); old.setTitle("Old " + i); old.setVenue("V"); old.setCapacity(1); old.setBuffer(0); old.setCreatedBy(mod.getId());
             old.setStartAt(Instant.now().minus(40 - i, ChronoUnit.DAYS)); old.setEndAt(old.getStartAt().plus(3, ChronoUnit.HOURS)); old.setApplyDeadline(old.getStartAt().minus(2, ChronoUnit.DAYS)); old.setStatus(EventStatus.COMPLETED);
@@ -167,6 +170,10 @@ class OfficeFeaturesTest {
             EventApplication a = new EventApplication(); a.setEvent(old); a.setStudent(unlucky); a.setResponse(ApplicationResponse.ACCEPTED);
             a.setStatus(ApplicationStatus.NOT_SELECTED); a.setSource(ApplicationSource.ALGORITHM); a.setPriorityRank(2); a.setAppliedAt(old.getStartAt().minus(5, ChronoUnit.DAYS));
             apps.save(a);
+            EventApplication b = new EventApplication(); b.setEvent(old); b.setStudent(lucky); b.setResponse(ApplicationResponse.ACCEPTED);
+            b.setStatus(ApplicationStatus.SELECTED); b.setSource(ApplicationSource.ALGORITHM); b.setPriorityRank(1); b.setAppliedAt(a.getAppliedAt());
+            apps.save(b);
+            if (i == 3) { Attendance x = new Attendance(); x.setEvent(old); x.setStudent(lucky); x.setStatus(AttendanceStatus.ABSENT); x.setMethod(AttendanceMethod.QR); x.setMarkedAt(old.getEndAt()); attendanceRepo.save(x); }
         }
         Instant start = Instant.now().plus(10, ChronoUnit.DAYS);
         String res = mvc.perform(as(json(post("/api/office/events"),
@@ -176,11 +183,13 @@ class OfficeFeaturesTest {
         mvc.perform(as(post("/api/office/events/" + id + "/publish"), mod)).andExpect(status().isOk());
         java.util.List<User> others = new java.util.ArrayList<>();
         for (int i = 0; i < 6; i++) others.add(student("C"));
-        others.add(unlucky);
+        others.add(unlucky); others.add(lucky);
         for (User s : others) mvc.perform(as(json(post("/api/student/events/" + id + "/respond"), "{\"response\":\"ACCEPTED\"}"), s)).andExpect(status().isOk());
-        // unlucky sees their tickets and that the seat is guaranteed
+        // each earned 3 x 1/2 = 1.5; lucky used 3 seats and wasted one, so unlucky is first and lucky last
         mvc.perform(as(get("/api/student/events/" + id + "/board"), unlucky))
-                .andExpect(jsonPath("$[0].me").value(true)).andExpect(jsonPath("$[0].missed").value(3)).andExpect(jsonPath("$[0].tickets").value(4.0)).andExpect(jsonPath("$[0].guaranteed").value(true));
+                .andExpect(jsonPath("$[0].me").value(true)).andExpect(jsonPath("$[0].credits").value(1.5)).andExpect(jsonPath("$[0].asked").value(3)).andExpect(jsonPath("$[0].seatsHad").value(0));
+        mvc.perform(as(get("/api/student/events/" + id + "/board"), lucky))
+                .andExpect(jsonPath("$[7].me").value(true)).andExpect(jsonPath("$[7].credits").value(-2.5)).andExpect(jsonPath("$[7].noShows").value(1));
         mvc.perform(as(post("/api/office/events/" + id + "/close-applications"), mod)).andExpect(status().isOk());
         mvc.perform(as(post("/api/office/events/" + id + "/run-allocation"), mod)).andExpect(status().isOk());
         assertEquals(ApplicationStatus.SELECTED, apps.findByEventAndStudent(events.findById(id).orElseThrow(), unlucky).orElseThrow().getStatus());
