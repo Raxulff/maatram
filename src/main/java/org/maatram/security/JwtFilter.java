@@ -1,6 +1,5 @@
 package org.maatram.security;
 
-import com.auth0.jwt.interfaces.DecodedJWT;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -26,25 +25,30 @@ public class JwtFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         String header = request.getHeader("Authorization");
         if (header != null && header.startsWith("Bearer ")) {
-            try {
-                DecodedJWT decoded = jwtService.verify(header.substring(7));
-                Long uid = decoded.getClaim("uid").asLong();
-                User user = users.findById(uid).orElse(null);
-                if (user != null && user.getStaffStatus() == null) {          // disabled officials are signed out immediately
-                    UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
-                            user.getEmail(), null,
-                            List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name())));
-                    SecurityContextHolder.getContext().setAuthentication(auth);
-                    // demo accounts can look at everything but never change anything
-                    String m = request.getMethod();
-                    if (org.maatram.service.DemoService.isDemo(user.getEmail()) && !("GET".equals(m) || "HEAD".equals(m) || "OPTIONS".equals(m))) {
-                        response.setStatus(403); response.setContentType("application/json");
-                        response.getWriter().write("{\"status\":403,\"message\":\"Demo mode: nothing is saved. Sign up to use the planner for real.\"}");
-                        return;
-                    }
+            Long uid = null;
+            try { uid = jwtService.verify(header.substring(7)).getClaim("uid").asLong(); }
+            catch (Exception ignored) { /* Invalid tokens are unauthenticated; protected endpoints remain denied. */ }
+            User user = null;
+            if (uid != null) {
+                try { user = users.findById(uid).orElse(null); }
+                catch (RuntimeException dbNotReady) {      // the database is waking up: a good sign-in must not look like a bad one
+                    response.setStatus(503); response.setContentType("application/json");
+                    response.getWriter().write("{\"status\":503,\"message\":\"The server is waking up. Please try again in a moment.\"}");
+                    return;
                 }
-            } catch (Exception ignored) {
-                // Invalid tokens are unauthenticated; protected endpoints remain denied.
+            }
+            if (user != null && user.getStaffStatus() == null) {          // disabled officials are signed out immediately
+                UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
+                        user.getEmail(), null,
+                        List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole().name())));
+                SecurityContextHolder.getContext().setAuthentication(auth);
+                // demo accounts can look at everything but never change anything
+                String m = request.getMethod();
+                if (org.maatram.service.DemoService.isDemo(user.getEmail()) && !("GET".equals(m) || "HEAD".equals(m) || "OPTIONS".equals(m))) {
+                    response.setStatus(403); response.setContentType("application/json");
+                    response.getWriter().write("{\"status\":403,\"message\":\"Demo mode: nothing is saved. Sign up to use the planner for real.\"}");
+                    return;
+                }
             }
         }
         chain.doFilter(request, response);

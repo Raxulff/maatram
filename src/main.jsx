@@ -19,11 +19,27 @@ async function api(path, options = {}) {
   busyStart();
   try { return await apiCall(path, options); } finally { busyEnd(); }
 }
+/* The free server may be asleep: keep asking until it is awake (up to 3 minutes) instead of failing. Only for requests that are safe to repeat. */
+const SAFE_POSTS = ["/api/auth/login", "/api/auth/google", "/api/auth/demo"];
+async function fetchAwake(path, options) {
+  const safe = !options.method || options.method === "GET" || SAFE_POSTS.includes(path);
+  const until = Date.now() + 180000;
+  for (let wait = 2000; ; wait = Math.min(wait * 1.5, 8000)) {
+    const again = () => safe && Date.now() < until && navigator.onLine !== false;
+    try {
+      const r = await fetch(API + path, options);
+      if (![502, 503, 504].includes(r.status) || !again()) return r;
+    } catch (e) { if (!again()) throw e; }
+    await new Promise(done => setTimeout(done, wait));
+  }
+}
+/* Officials go back to the officials' sign-in page, students to theirs. */
+const loginPath = () => localStorage.getItem("maatram_portal") === "ADMIN" ? "/admin" : "/login";
 async function apiCall(path, options = {}) {
   const token = localStorage.getItem("maatram_token");
   let response;
   try {
-    response = await fetch(API + path, {
+    response = await fetchAwake(path, {
       ...options,
       headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers }
     });
@@ -41,16 +57,18 @@ async function apiCall(path, options = {}) {
     // an expired or invalid login: go back to sign-in instead of leaving a half-working page
     if (response.status === 401 && token && !path.startsWith("/api/auth/") && !path.startsWith("/api/me/password")) {
       localStorage.removeItem("maatram_token");
-      if (!window.location.pathname.startsWith("/login") && !window.location.pathname.startsWith("/admin")) window.location.href = "/login";
+      if (!window.location.pathname.startsWith("/login") && !window.location.pathname.startsWith("/admin")) window.location.href = loginPath();
     }
     throw error;
   }
   return data;
 }
 
+/* The site's own Google sign-in id. It is public (Google shows it to every visitor); having it here means the button never waits for the server. */
+const GOOGLE_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || (import.meta.env.PROD ? "849729526651-8q6aquk3b6o1v8ujs9g7igssjfh48mse.apps.googleusercontent.com" : null);
 function GoogleButton({ onToken, onError }) {
   const ref = React.useRef(null);
-  const [clientId, setClientId] = useState(import.meta.env.VITE_GOOGLE_CLIENT_ID || null);
+  const [clientId, setClientId] = useState(GOOGLE_ID);
   useEffect(() => {
     if (clientId !== null && clientId !== "") return;
     api("/api/auth/config").then(c => setClientId(c.googleClientId || "")).catch(() => setClientId(""));
@@ -68,11 +86,8 @@ function GoogleButton({ onToken, onError }) {
     tag.onload = init; tag.onerror = () => onError("Could not load Google sign-in.");
     document.head.appendChild(tag);
   }, [clientId]);
-  if (clientId === null) return null;
-  if (!clientId) return <div className="gmailBox">
-    <button type="button" className="gmailButton" disabled>Choose Gmail</button>
-    <small>Google sign-in is not configured yet (set GOOGLE_CLIENT_ID on the API).</small>
-  </div>;
+  if (clientId === null) return <div className="gmailBox"><small>Getting Google sign-in ready...</small></div>;
+  if (!clientId) return <div className="gmailBox"><small>Google sign-in is not available right now. Please use your email and password.</small></div>;
   return <div className="gmailBox"><div ref={ref}/></div>;
 }
 
@@ -100,6 +115,8 @@ function DemoPicker() {
 function AuthPage({ portal }) {
   const navigate = useNavigate();
   const isAdmin = portal === "ADMIN";
+  // already signed in: straight to the planner (a sign-in that no longer works is cleared there)
+  useEffect(() => { if (localStorage.getItem("maatram_token") && !window.location.search.includes("mode=register")) navigate("/", { replace: true }); }, []);
   const initialMode = !isAdmin && new URLSearchParams(window.location.search).get("mode") === "register" ? "register" : "login";
   const [mode, setMode] = useState(initialMode);          // login | register | forgot
   const [email, setEmail] = useState("");
@@ -1557,32 +1574,36 @@ function WhoIsGoing({ ev }) {
   const shown = all ? rows : rows.filter((r, i) => i < 25 || r.me);
   return <div className="board">
     {meRow && <p className={`boardMe o-${meRow.outcome.toLowerCase()}`}>{meRow.outcome === "SEAT" ? `You are #${meRow.position}: ${done ? "you have a seat" : "you would get a seat right now"}.` : meRow.outcome === "WAITING" ? `You are #${meRow.position}: ${done ? "on the waiting list" : "you would be on the waiting list right now"}.` : `You are #${meRow.position}: ${done ? "not this time" : "outside the seats and waiting list right now"}.`}</p>}
-    {fair && meRow && meRow.tickets != null && <MyTickets r={meRow} done={done}/>}
-    <p className="muted boardNote">{done ? "Final result of the allocation." : fair ? "Fair draw. Everyone who said yes has the same chance, whatever their points. Each time you miss out you get one more ticket, and after 3 misses in a row the next seat is yours. This order is a preview: the real draw happens when applications close." : "Live order. For this volunteering, students with more volunteering points go first. Ties go to the more eager student."}</p>
+    {fair && !done && meRow && meRow.credits != null && <MyShare r={meRow}/>}
+    <p className="muted boardNote">{done ? "Final result of the allocation." : fair ? "Everyone earns credits towards a seat each time they say yes, and volunteering points make them grow faster. Most credits go first, then more points. The order can still change until applications close." : "Live order. For this volunteering, students with more volunteering points go first. Ties go to the more eager student."}</p>
     {groups.map(([k, title, cap]) => { const list = shown.filter(r => r.outcome === k); if (!list.length) return null;
       return <div className="boardGroup" key={k}><div className={`boardHead b-${k.toLowerCase()}`}>{title}{cap ? ` · ${Math.min(cap, rows.filter(r => r.outcome === "SEAT").length)}/${cap}` : ""}</div>
         <ol className="boardList">{list.map((r, ri) => <li key={r.position} className={r.me ? "me" : ""} style={{ "--i": Math.min(ri, 12) }}>
           <span className={`medal m${r.position <= 3 ? r.position : 0}`}>{r.position}</span>
           <div className="grow"><b>{r.name}{r.me ? " (you)" : ""}</b><small>{r.college}</small></div>
-          {fair ? (r.tickets != null && <span className={`tix${r.guaranteed ? " sure" : ""}`} title="Tickets in the draw">{r.guaranteed ? "Guaranteed" : `\u{1F39F} ${tixN(r.tickets)}`}</span>) : <span className="pts" title="Volunteering points">&#11088; {r.points}</span>}
-          <span className="eagerBars mini" title={`Eagerness ${r.eagerness}/3`} aria-label={`Eagerness ${r.eagerness} of 3`}>{[1, 2, 3].map(n => <i key={n} className={n <= r.eagerness ? "lit" : ""}/>)}</span>
+          {fair ? (r.credits != null && <span className={`credit ${creditTone(r.credits)}`} title="Seat credits">{creditText(r.credits)}</span>) : <><span className="pts" title="Volunteering points">&#11088; {r.points}</span>
+          <span className="eagerBars mini" title={`Eagerness ${r.eagerness}/3`} aria-label={`Eagerness ${r.eagerness} of 3`}>{[1, 2, 3].map(n => <i key={n} className={n <= r.eagerness ? "lit" : ""}/>)}</span></>}
         </li>)}</ol></div>; })}
     {!all && rows.length > shown.length && <button type="button" className="addPlace" onClick={() => setAll(true)}>Show all {rows.length}</button>}
   </div>;
 }
 
-const tixN = t => { const w = Math.floor(t), h = t - w >= 0.5; return w === 0 ? "\u00BD" : w + (h ? "\u00BD" : ""); };
-/* The student's own place in the fair draw: tickets, misses, and what a no-show costs. */
-function MyTickets({ r, done }) {
-  const t = r.tickets, n = r.missed || 0;
-  const line = r.guaranteed ? `You missed out ${n} times in a row, so this seat is guaranteed for you.`
-    : r.noShow ? "You took a seat recently and did not come, so your tickets are halved and you have no guarantee for now. Come when you have a seat to win them back."
-    : n === 0 ? "Everyone starts with 1 ticket. If you miss out, you get one more ticket next time."
-    : `You missed out ${n} time${n > 1 ? "s" : ""}, so you have ${tixN(t)} tickets now. ${3 - n} more miss${3 - n > 1 ? "es" : ""} and the next seat is guaranteed.`;
-  return <div className={`myTix${r.guaranteed ? " sure" : ""}`}>
-    <div className="tixStub" aria-hidden="true">{r.guaranteed ? "\u2713" : tixN(t)}<small>{r.guaranteed ? "seat" : t <= 1 ? "ticket" : "tickets"}</small></div>
-    <div><b>{done ? "Your turn in this draw" : "Your chance in this draw"}</b><p>{line}</p>
-      {!r.guaranteed && !r.noShow && <div className="tixMeter" aria-label={`${Math.min(n, 3)} of 3 misses before a guaranteed seat`}>{[1, 2, 3].map(i => <i key={i} className={i <= n ? "lit" : ""}/>)}<span>guaranteed seat</span></div>}
+const creditText = c => c > 0 ? `+${c}` : c < 0 ? `\u2212${Math.abs(c)}` : "0";
+const creditTone = c => c > 0 ? "up" : c < 0 ? "down" : "level";
+/* The student's own fair-share account: what they should have had, what they got, and what that means now. */
+function MyShare({ r }) {
+  const c = r.credits, top = Math.max(r.fairShare, r.seatsHad, 1);
+  const line = !r.asked ? "You start level with everyone else. Each time you say yes you earn a part of a seat: 10 seats for 40 students earns 0.25."
+    : c > 0 ? "You have had less than your fair share, so you go ahead of students who had more."
+    : c < 0 ? "You have used more than your fair share, so others go first for now. Every time you say yes, your credits grow again."
+    : "You have had exactly your fair share.";
+  const bar = (label, v, cls) => <div className="shareBar"><span>{label}</span><i><em className={cls} style={{ width: `${v / top * 100}%` }}/></i><b>{v}</b></div>;
+  return <div className={`myShare ${creditTone(c)}`}>
+    <div className="shareNum"><b>{creditText(c)}</b><small>credits</small></div>
+    <div className="grow"><b>Your fair share</b><p>{line}</p>
+      {r.asked > 0 && <>{bar("Fair share", r.fairShare, "due")}{bar("Seats you got", r.seatsHad, "got")}</>}
+      <p className="sharePts">{r.points > 0 ? <>&#11088; Your {r.points} points make your credits grow <b>{r.speed} times</b> as fast.</> : <>&#11088; Volunteer to earn points: they make your credits grow up to 2 times as fast.</>}</p>
+      {r.noShows > 0 && <p className="shareMiss">You took a seat and did not come {r.noShows === 1 ? "once" : `${r.noShows} times`} in the last 6 months. That used {r.noShows} extra credit{r.noShows === 1 ? "" : "s"}.</p>}
     </div></div>;
 }
 
@@ -2112,7 +2133,7 @@ function OfficeEvents({ me }) {
           <button type="button" className="panelClose" onClick={()=>setApps(null)}>Close &#10005;</button></div></div>
         {apps.rows.length===0 ? <small>No applications yet.</small> :
           <ul>{apps.rows.map(a=><li key={a.id}>
-            <span><b>{a.name||shownEmail(a.email)||"Student"}</b>{a.college?` · ${a.college}`:""}<br/><small>{a.response==="ACCEPTED"?"Accepted":"Declined"}{a.eagerness?<> · <span className={`eagerTag e-${a.eagerness.toLowerCase()}`}>{(EAGER.find(x=>x[0]===a.eagerness)||["",a.eagerness])[1]} eagerness</span></>:""}{a.source==="MANUAL"?" · added manually":""}{a.tickets!=null && ev.priority!=="MORE_POINTS"?<> · <span className={`tix${a.guaranteed?" sure":""}`}>{a.guaranteed?"Guaranteed seat":`\u{1F39F} ${tixN(a.tickets)} ticket${a.tickets===1||a.tickets<1?"":"s"}`}</span>{a.missed?` (missed ${a.missed})`:""}{a.noShow?" · recent no-show":""}</>:""}</small></span>
+            <span><b>{a.name||shownEmail(a.email)||"Student"}</b>{a.college?` · ${a.college}`:""}<br/><small>{a.response==="ACCEPTED"?"Accepted":"Declined"}{a.eagerness?<> · <span className={`eagerTag e-${a.eagerness.toLowerCase()}`}>{(EAGER.find(x=>x[0]===a.eagerness)||["",a.eagerness])[1]} eagerness</span></>:""}{a.source==="MANUAL"?" · added manually":""}{a.credits!=null && ev.priority!=="MORE_POINTS"?<> · <span className={`credit ${creditTone(a.credits)}`}>{creditText(a.credits)} credits</span> {a.asked?`(fair share ${a.fairShare}, got ${a.seatsHad})`:"(first time)"}{a.noShows?` · did not come: ${a.noShows}`:""}</>:""}</small></span>
             <span className="appRight">{a.spoc && <span className="spocMini">SPOC</span>}<span className={`evPill ap-${a.status.toLowerCase()}`}>{a.status.replace("_"," ")}</span>
               {a.status==="SELECTED" && ["ALLOCATED","ONGOING"].includes(ev.status) && <button className="miniBtn" onClick={()=>toggleSpoc(ev.id,a)}>{a.spoc?"Remove SPOC":"Make SPOC"}</button>}
               {a.status!=="REMOVED" && ["APPLICATIONS_CLOSED","ALLOCATED","ONGOING"].includes(ev.status) && <button className="danger" onClick={()=>removeApp(ev.id,a.id)}>Remove</button>}</span></li>)}</ul>}
@@ -3033,7 +3054,7 @@ function SeatPriority({ ev, onSaved, say }) {
   return <div className="seatPrio" role="radiogroup" aria-label="Who gets seats first">
     <span className="seatPrioLabel">Who gets seats first</span>
     <button type="button" role="radio" aria-checked={mode === "EQUAL"} className={mode === "EQUAL" ? "on" : ""} disabled={busy} onClick={() => pick("EQUAL")}>
-      <b>&#9878; Equal chance</b><small>fair draw, missing out earns more tickets</small></button>
+      <b>&#9878; Equal chance</b><small>a turn for everyone, volunteers earn it faster</small></button>
     <button type="button" role="radio" aria-checked={mode === "MORE_POINTS"} className={mode === "MORE_POINTS" ? "on" : ""} disabled={busy} onClick={() => pick("MORE_POINTS")}>
       <b>&#11088; More points first</b><small>experienced students first</small></button>
   </div>;
@@ -3099,17 +3120,20 @@ function OfficeDashboard({ me }) {
 
 function Dashboard() {
   const navigate=useNavigate(); const [me,setMe]=useState(null); const [error,setError]=useState("");
-  useEffect(()=>{
-    api("/api/me").then(setMe).catch(err=>{
-      setError(err.message);
-      if(err.status===401 || err.status===403 || !localStorage.getItem("maatram_token")) {
-        localStorage.removeItem("maatram_token");
-        navigate("/login");
-      }
+  function logout(){localStorage.removeItem("maatram_token");navigate(loginPath(),{replace:true});}
+  function load(){
+    if(!localStorage.getItem("maatram_token")){logout();return;}          // not signed in: no need to ask the server
+    setError("");
+    api("/api/me").then(m=>{
+      if(!isDemoEmail(m.email)) localStorage.setItem("maatram_portal",m.role==="STUDENT"?"STUDENT":"ADMIN");
+      setMe(m);
+    }).catch(err=>{
+      if(err.status===401 || err.status===403) logout();                  // the server says this sign-in is no longer good
+      else setError(err.message);                                         // the server is slow or away: keep the sign-in
     });
-  },[]);
-  function logout(){localStorage.removeItem("maatram_token");navigate("/login");}
-  if(error && !me)return <main className="auth"><div className="card"><p>{error}</p><button onClick={logout}>Back to login</button></div></main>;
+  }
+  useEffect(load,[]);
+  if(error && !me)return <main className="auth"><div className="card"><p>{error}</p><p className="muted">You are still signed in.</p><button onClick={load}>Try again</button> <button className="linkBtn" onClick={logout}>Log out</button></div></main>;
   if(!me)return <main className="auth"><p>Loading...</p></main>;
   const office=["MODERATOR","ANCHOR","ZONE_INCHARGE","SITE_INCHARGE"].includes(me.role);
   return <main>
