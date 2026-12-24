@@ -9,4 +9,10 @@ public final class EventZones {
         for (String z : eventZones.split(",")) if (norm(z).equals(norm(studentZone))) return true;
         return false;
     }
+    /** Do two zone lists have students in common? No zones = everyone. */
+    public static boolean share(String a, String b) {
+        if (a == null || a.isBlank() || b == null || b.isBlank()) return true;
+        for (String z : b.split(",")) if (!z.isBlank() && forZone(a, z)) return true;
+        return false;
+    }
 }

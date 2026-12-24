@@ -93,6 +93,51 @@ class AllocatorTest {
         for (int i = 0; i < 30; i++) assertTrue(i < 10 ? seats[i] >= 9 : seats[i] >= 4, "student " + i + " got " + seats[i]);
     }
 
+    // ---------------- a palm seed plantation that needs 5 people ----------------
+    private static final int[] POINTS = {0, 3, 10, 25, 50};
+
+    /** The very first plantation: every combination of points for 7 students (78,125 of them), nobody has credits yet. */
+    @Test void plantationOfFiveWithEveryCombinationOfPoints() {
+        int n = 7; int[] ix = new int[n];
+        for (int combo = 0; combo < Math.pow(POINTS.length, n); combo++) {
+            for (int i = 0, c = combo; i < n; i++, c /= POINTS.length) ix[i] = POINTS[c % POINTS.length];
+            List<FairCandidate> yes = new ArrayList<>();
+            for (int i = 0; i < n; i++) yes.add(new FairCandidate(i, i, 0, ix[i]));
+            int lowestIn = Integer.MAX_VALUE, highestOut = -1, in = 0;
+            for (var r : Allocator.fairShare(yes, 5, 0, 7)) {
+                int p = ix[(int) r.id()];
+                if (r.outcome() == Outcome.SELECTED) { in++; lowestIn = Math.min(lowestIn, p); } else highestOut = Math.max(highestOut, p);
+            }
+            assertEquals(5, in); assertTrue(lowestIn >= highestOut, Arrays.toString(ix));      // equal credits: more points first
+        }
+    }
+
+    /** With credits in play: the order is always credits, then points, for every pair of students. */
+    @Test void creditsComeBeforePointsForEveryPair() {
+        double[] credits = {-1.58, -0.58, 0, 0.42, 0.83};
+        for (double ca : credits) for (double cb : credits) for (int pa : POINTS) for (int pb : POINTS) {
+            long first = Allocator.fairShare(List.of(new FairCandidate(1, 1, ca, pa), new FairCandidate(2, 2, cb, pb)), 1, 0, 3).get(0).id();
+            if (ca != cb) assertEquals(ca > cb ? 1 : 2, first); else if (pa != pb) assertEquals(pa > pb ? 1 : 2, first);
+        }
+    }
+
+    /** 5 places, 6 to 40 students with any mix of points, all of them always say yes: everybody goes once before anybody goes twice. */
+    @Test void everybodyGoesOnceBeforeAnybodyGoesTwice() {
+        java.util.Random rnd = new java.util.Random(11);
+        for (int season = 0; season < 3000; season++) {
+            int n = 6 + rnd.nextInt(35); int[] points = new int[n], went = new int[n]; double[] earned = new double[n], speed = new double[n];
+            for (int i = 0; i < n; i++) { points[i] = POINTS[rnd.nextInt(POINTS.length)]; speed[i] = Allocator.speed(points[i]); }
+            for (int plantation = 1; plantation <= (n + 4) / 5; plantation++) {
+                List<FairCandidate> yes = new ArrayList<>();
+                for (int i = 0; i < n; i++) yes.add(new FairCandidate(i, i, Allocator.credits(earned[i], went[i], 0), points[i]));
+                double[] part = Allocator.earned(speed, 5);
+                for (int i = 0; i < n; i++) earned[i] += part[i];
+                for (long id : ids(Allocator.fairShare(yes, 5, 0, season * 50L + plantation), Outcome.SELECTED)) went[(int) id]++;
+            }
+            for (int i = 0; i < n; i++) assertTrue(went[i] >= 1, "a student with " + points[i] + " points never went, " + n + " students");
+        }
+    }
+
     @Test void theOrderDoesNotChangeWhenSomeoneElseJoins() {
         List<Long> b = Allocator.fairShare(List.of(f(1, 0), f(2, 0), f(3, 0)), 3, 0, 99).stream().map(Result::id).toList();
         List<Long> a = Allocator.fairShare(List.of(f(1, 0), f(2, 0), f(3, 0), f(4, 0)), 4, 0, 99).stream().map(Result::id).filter(id -> id != 4L).toList();

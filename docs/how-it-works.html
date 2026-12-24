@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maatram Planner: How It Works</title>
+<meta name="claude:search" content="A one-page explainer of the Maatram volunteer planner. It shows who does what, how a volunteering goes from posting to a QR scan, the two ways a zone in-charge can give seats, and the points table. A step-by-step animation follows four sample students through four volunteerings and shows the result of every step. Gold and ink cards, works on a phone.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+<style>
+/* Layout: one calm column; every section is one idea a person can read in a few seconds. Colours are the app's own gold and ink. */
+:root {
+  --bg: #fbf7ec; --paper: #ffffff; --ink: #1f1a12; --muted: #6b604a; --line: #ece2c8;
+  --gold: #f5c518; --gold-soft: #fff4cc; --gold-deep: #9a6d00;
+  --green: #1b7a46; --green-soft: #e3f4ea; --red: #b3361c; --red-soft: #fbe7e0;
+  --display: "Fraunces", Georgia, serif;
+  --body: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #15110b; --paper: #1f1a12; --ink: #f4ecd8; --muted: #b5a888; --line: #3a3122;
+  --gold: #f5c518; --gold-soft: #3a2e0b; --gold-deep: #ffd451;
+  --green: #5fd394; --green-soft: #12301f; --red: #ff9a7c; --red-soft: #3a1c12; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #15110b; --paper: #1f1a12; --ink: #f4ecd8; --muted: #b5a888; --line: #3a3122;
+  --gold: #f5c518; --gold-soft: #3a2e0b; --gold-deep: #ffd451;
+  --green: #5fd394; --green-soft: #12301f; --red: #ff9a7c; --red-soft: #3a1c12; color-scheme: dark; }
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 16px; line-height: 1.5; }
+.wrap { max-width: 1080px; margin: 0 auto; padding-block: 40px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 52px; }
+h1, h2 { font-family: var(--display); font-weight: 700; margin: 0; text-wrap: balance; line-height: 1.12; }
+h1 { font-size: clamp(32px, 5vw, 52px); }
+h2 { font-size: clamp(24px, 3vw, 32px); }
+.kicker { margin: 0; font-size: 12.5px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--gold-deep); }
+.lede { margin: 0; color: var(--muted); font-size: 18px; max-width: 60ch; }
+header, section { display: grid; gap: 16px; }
+.sub { margin: 0; color: var(--muted); max-width: 64ch; }
+
+/* the main flow: big steps with arrows between */
+.flow { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; list-style: none; margin: 0; padding: 0; counter-reset: s; }
+.flow li { position: relative; display: grid; gap: 6px; align-content: start; padding: 16px 14px; border-radius: 18px; background: var(--paper); border: 1px solid var(--line); min-width: 0; }
+.flow li::before { counter-increment: s; content: counter(s); display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--gold); color: #1f1a12; font-weight: 800; font-size: 14px; }
+.flow li:not(:last-child)::after { content: ""; position: absolute; right: -9px; top: 30px; width: 8px; height: 8px; border-top: 2.5px solid var(--gold-deep); border-right: 2.5px solid var(--gold-deep); transform: rotate(45deg); }
+.flow b { font-size: 16px; line-height: 1.25; }
+.flow .who { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.flow li.auto { background: var(--green-soft); border-color: var(--green); border-style: dashed; }
+.flow li.auto .who { color: var(--green); }
+@media (max-width: 860px) {
+  .flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .flow li:not(:last-child)::after { display: none; }
+}
+@media (max-width: 460px) { .flow { grid-template-columns: 1fr; } }
+.key { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 14px; color: var(--muted); }
+.key span { display: inline-flex; align-items: center; gap: 8px; }
+.key i { width: 22px; height: 14px; border-radius: 5px; background: var(--paper); border: 1px solid var(--line); }
+.key i.a { background: var(--green-soft); border: 1px dashed var(--green); }
+
+/* who does what */
+.roles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.role { display: grid; gap: 10px; align-content: start; padding: 18px; border-radius: 18px; background: var(--paper); border: 1px solid var(--line); min-width: 0; }
+.role h3 { margin: 0; font-family: var(--display); font-size: 22px; }
+.role ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.role.auto { background: var(--green-soft); border: 1px dashed var(--green); }
+@media (max-width: 860px) { .roles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 460px) { .roles { grid-template-columns: 1fr; } }
+
+/* fair seats */
+.turn { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+@media (max-width: 760px) { .turn { grid-template-columns: 1fr; } }
+.rules { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; counter-reset: r; }
+.rules li { display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 14px; background: var(--paper); border: 1px solid var(--line); font-weight: 700; font-size: 17px; }
+.rules li::before { counter-increment: r; content: counter(r); flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--ink); color: var(--bg); font-size: 14px; }
+.seatpath { display: grid; gap: 8px; }
+.pill { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: 14px; font-weight: 700; }
+.pill.ok { background: var(--gold-soft); border: 1px solid var(--gold); }
+.pill.go { background: var(--green-soft); border: 1px solid var(--green); }
+.pill.no { background: var(--red-soft); border: 1px dashed var(--red); color: var(--red); }
+.down { text-align: center; color: var(--muted); font-size: 13px; font-weight: 600; }
+
+.modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.mode { display: grid; gap: 4px; padding: 16px 18px; border-radius: 16px; background: var(--paper); border: 1.5px solid var(--line); }
+.mode b { font-size: 18px; }
+.mode span { color: var(--muted); }
+.mode.on { background: var(--gold-soft); border-color: var(--gold); }
+@media (max-width: 560px) { .modes { grid-template-columns: 1fr; } }
+
+/* points */
+.table-wrap { overflow-x: auto; border-radius: 18px; border: 1px solid var(--line); background: var(--paper); }
+table { width: 100%; border-collapse: collapse; font-size: 16px; min-width: 520px; }
+th, td { text-align: left; padding: 13px 18px; border-bottom: 1px solid var(--line); }
+th { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+td.n, th.n { text-align: right; width: 9ch; font-variant-numeric: tabular-nums; }
+td.n { font-weight: 800; font-size: 18px; color: var(--gold-deep); }
+td.n.zero { color: var(--muted); }
+td.n.plus { color: var(--red); }
+tr.split td { background: var(--bg); font-size: 12px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); padding-block: 8px; }
+tr:last-child td { border-bottom: 0; }
+
+/* event day */
+.day { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.day div { padding: 18px; border-radius: 18px; background: var(--paper); border: 1px solid var(--line); display: grid; gap: 6px; min-width: 0; }
+.day b { font-size: 17px; }
+.day p { margin: 0; color: var(--muted); }
+@media (max-width: 760px) { .day { grid-template-columns: 1fr; } }
+footer { color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); padding-top: 18px; }
+
+/* seat animation: four rows slide between fixed places; the result of the step sits under the board */
+.jump { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border-radius: 999px; background: var(--gold); color: #1f1a12; font-weight: 800; text-decoration: none; }
+.sim { --h: 72px; --off: 104px; display: grid; gap: 16px; padding: clamp(14px, 3vw, 26px); border-radius: 24px; background: var(--paper); border: 1px solid var(--line); min-width: 0; }
+.simhead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
+.simhead b { font-family: var(--display); font-size: 22px; }
+.phases { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.phases li { padding: 5px 12px; border-radius: 999px; font-size: 14px; font-weight: 700; color: var(--muted); border: 1px solid var(--line); }
+.phases li.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.track { height: 6px; border-radius: 6px; background: var(--line); overflow: hidden; }
+.track i { display: block; height: 100%; background: var(--gold); transition: width .5s; }
+.board { position: relative; height: calc(var(--h) * 4); }
+.place { position: absolute; inset-inline: 0; top: calc(var(--i) * var(--h)); height: calc(var(--h) - 8px); display: flex; align-items: center; padding-left: 14px; border-radius: 16px; border: 1.5px dashed var(--line); font-size: 14px; font-weight: 800; color: var(--muted); }
+.place.seat { background: var(--gold-soft); border: 1.5px solid var(--gold); color: var(--gold-deep); }
+.stu { position: absolute; left: var(--off); right: 8px; top: 6px; height: calc(var(--h) - 20px); transform: translateY(calc(var(--i) * var(--h))); transition: transform .9s cubic-bezier(.3,.9,.3,1), background .4s, border-color .4s; display: grid; grid-template-columns: 40px minmax(0, 1.1fr) minmax(0, 1.3fr) 58px 54px 104px; align-items: center; gap: 12px; padding: 0 12px 0 8px; border-radius: 12px; background: var(--paper); border: 1px solid var(--line); }
+.stu.came { background: var(--green-soft); border-color: var(--green); }
+.stu.miss { background: var(--red-soft); border-color: var(--red); }
+.face { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--ink); color: var(--bg); font-weight: 800; }
+.nm { line-height: 1.2; min-width: 0; } .nm b { display: block; } .nm small { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.meter { position: relative; height: 12px; border-radius: 12px; background: var(--line); }
+.meter i { position: absolute; top: 0; bottom: 0; border-radius: 12px; background: var(--green); transition: left .7s, width .7s, background .4s; }
+.meter i.neg { background: var(--red); }
+.meter::after { content: ""; position: absolute; left: 66.667%; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
+.cr { font-weight: 800; font-size: 18px; text-align: right; font-variant-numeric: tabular-nums; }
+.chg { justify-self: start; font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.chg.up { color: var(--green); } .chg.dn { color: var(--red); }
+.chg.pop { animation: pop .8s .35s both; }
+@keyframes pop { from { opacity: 0; transform: translateY(12px) scale(.6); } 60% { opacity: 1; transform: translateY(-3px) scale(1.25); } to { opacity: 1; transform: none; } }
+.st { font-size: 14px; font-weight: 700; text-align: right; line-height: 1.15; }
+.res { display: grid; gap: 4px; align-content: start; min-height: 128px; padding: 16px 18px; border-radius: 16px; background: var(--gold); color: #1f1a12; }
+.res p { margin: 0; } .res .what { font-size: 16px; } .res .out { font-size: 20px; font-weight: 800; line-height: 1.3; }
+.ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ctl button { min-height: 46px; padding: 0 20px; border-radius: 999px; border: 1.5px solid var(--ink); background: transparent; color: var(--ink); font: 700 16px var(--body); cursor: pointer; }
+.ctl button.main { background: var(--ink); color: var(--bg); }
+.ctl button:disabled { opacity: .4; cursor: default; }
+.ctl button:focus-visible, .jump:focus-visible { outline: 3px solid var(--gold-deep); outline-offset: 3px; }
+.ctl span { margin-left: auto; color: var(--muted); font-size: 14px; font-weight: 600; }
+@media (max-width: 720px) {
+  .sim { --h: 94px; --off: 70px; }
+  .place { padding-left: 9px; font-size: 13px; } .place span { width: 52px; }
+  .stu { grid-template-columns: minmax(0, 1fr) auto auto; grid-template-rows: auto auto; gap: 6px 8px; align-content: center; padding: 0 10px; }
+  .face { display: none; }
+  .nm { grid-column: 1; } .cr { grid-column: 2; grid-row: 1; } .chg { grid-column: 3; grid-row: 1; min-width: 42px; }
+  .meter { grid-column: 1; grid-row: 2; } .st { grid-column: 2 / 4; grid-row: 2; font-size: 13px; }
+  .res { min-height: 176px; } .res .out { font-size: 18px; }
+  .ctl span { margin-left: 0; width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) { .stu, .meter i, .track i { transition: none; } .chg.pop { animation: none; } }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <p class="kicker">Maatram Volunteer Planner</p>
+    <h1>How it works</h1>
+    <p class="lede">People do a few small steps. The planner does the rest: seats, reminders, attendance and reports.</p>
+    <p style="margin:0"><a class="jump" href="#watch">Watch how seats are given</a></p>
+  </header>
+
+  <section aria-labelledby="h-flow">
+    <h2 id="h-flow">One volunteering, start to finish</h2>
+    <ol class="flow">
+      <li><span class="who">Student</span><b>Signs up and adds past volunteering</b></li>
+      <li><span class="who">Anchor</span><b>Checks and verifies the student</b></li>
+      <li><span class="who">Zone in-charge</span><b>Posts a volunteering</b></li>
+      <li><span class="who">Student</span><b>Says yes</b></li>
+      <li class="auto"><span class="who">Planner</span><b>Gives seats fairly</b></li>
+      <li><span class="who">Zone in-charge</span><b>Scans the QR: present</b></li>
+    </ol>
+    <div class="key"><span><i></i>A person does it</span><span><i class="a"></i>Happens by itself</span></div>
+  </section>
+
+  <section aria-labelledby="h-roles">
+    <h2 id="h-roles">Who does what</h2>
+    <div class="roles">
+      <div class="role"><h3>Student</h3><ul><li>Ticks free days</li><li>Says yes to a volunteering</li><li>Confirms the seat</li><li>Shows the QR at the venue</li><li>Fills what they did</li></ul></div>
+      <div class="role"><h3>Anchor</h3><ul><li>Verifies new students</li><li>Checks past volunteering</li><li>Sends messages to the college</li></ul></div>
+      <div class="role"><h3>Zone in-charge</h3><ul><li>Posts a volunteering</li><li>Scans QR codes at the venue</li><li>Checks claimed volunteering</li><li>Sends messages to the zone</li></ul></div>
+      <div class="role auto"><h3>Planner</h3><ul><li>Alerts students who can reach</li><li>Gives seats fairly</li><li>Fills dropped seats from the waitlist</li><li>Reminds the day before</li><li>Opens and closes attendance</li><li>Makes the Excel report</li></ul></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-turn">
+    <h2 id="h-turn">Who gets seats first</h2>
+    <p class="sub">For each volunteering, the zone in-charge presses one of two buttons.</p>
+    <div class="modes">
+      <div class="mode on"><b>Equal chance</b><span>A turn for everyone, and volunteers earn it faster. This is the default.</span></div>
+      <div class="mode"><b>More points first</b><span>Students with the most points first, for work that needs experience.</span></div>
+    </div>
+    <p class="sub">With Equal chance, students collect credits. Most credits get the seats:</p>
+    <div class="turn">
+      <ol class="rules">
+        <li>Say yes: your credits grow</li>
+        <li>Volunteer more: they grow up to 2 times faster</li>
+        <li>Get a seat: uses 1 credit</li>
+        <li>Take a seat and don't come: uses 2</li>
+        <li>Same credits: more points goes first</li>
+      </ol>
+      <div class="seatpath" aria-label="What happens to a seat">
+        <div class="pill ok">Seat given</div>
+        <div class="down">&darr; student taps "I'm coming"</div>
+        <div class="pill ok">Seat confirmed</div>
+        <div class="down">&darr; event day</div>
+        <div class="pill go">QR scanned: present</div>
+        <div class="pill no">No reply or can't come: the seat goes to the next on the waitlist</div>
+      </div>
+    </div>
+  </section>
+
+  <section id="watch" aria-labelledby="h-watch">
+    <h2 id="h-watch">Watch how seats are given</h2>
+    <p class="sub">Four sample students, 2 seats each time, Equal chance. Press Next to see the result of each step. The credits are worked out with the app's own formula.</p>
+    <div class="sim">
+      <div class="simhead"><b id="sim-round"></b><ol class="phases" id="sim-phases"></ol></div>
+      <div class="track" aria-hidden="true"><i id="sim-bar"></i></div>
+      <div class="board" id="sim-board"></div>
+      <div class="res" aria-live="polite"><p class="what" id="sim-what"></p><p class="out" id="sim-out"></p></div>
+      <div class="ctl">
+        <button id="sim-back" type="button">Back</button>
+        <button id="sim-next" type="button" class="main">Next</button>
+        <button id="sim-play" type="button">Play all</button>
+        <span id="sim-count"></span>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-points">
+    <h2 id="h-points">Points</h2>
+    <p class="sub">Points make a student's seat credits grow faster. At 50 points they grow 2 times as fast.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Volunteering</th><th>Checked by</th><th class="n">Points</th></tr></thead>
+        <tbody>
+          <tr><td>Physical verification</td><td>Anchor</td><td class="n">10</td></tr>
+          <tr><td>Tele-verification</td><td>Anchor</td><td class="n">3</td></tr>
+          <tr><td>Palm seed plantation</td><td>Anchor</td><td class="n">10</td></tr>
+          <tr><td>School visit</td><td>Anchor</td><td class="n">10</td></tr>
+          <tr><td>Other volunteering</td><td>Anchor</td><td class="n">15</td></tr>
+          <tr><td>Claimed volunteering</td><td>Zone in-charge</td><td class="n">by type</td></tr>
+          <tr><td>Maatram volunteering attended</td><td>QR scan</td><td class="n zero">0</td></tr>
+          <tr class="split"><td colspan="3">Added for missed seats</td></tr>
+          <tr><td>Took a seat but did not come</td><td>Automatic</td><td class="n plus">+10</td></tr>
+          <tr><td>Gave up the seat in the last 24 hours</td><td>Automatic</td><td class="n plus">+5</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="sub">Claimed volunteering gets the points of its type: a claimed tele-verification is 3, a claimed school visit is 10.</p>
+  </section>
+
+  <section aria-labelledby="h-day">
+    <h2 id="h-day">On the day</h2>
+    <div class="day">
+      <div><b>1. Attendance opens</b><p>By itself, one hour before the start.</p></div>
+      <div><b>2. One scan</b><p>The zone in-charge scans the student's QR. The student is present.</p></div>
+      <div><b>3. Details and history</b><p>Students write what they did. After the event, History shows who came and who filled it.</p></div>
+    </div>
+  </section>
+
+  <footer>Maatram Volunteer Planner &middot; maatram-ecru.vercel.app &middot; matches the app as built on 24 December 2026.</footer>
+</div>
+
+<script>
+{
+  // Same rules as Allocator.java: speed, shared seats, minus seats, minus missed seats.
+  const S = [['Priya', 50], ['Kavin', 25], ['Arun', 0], ['Divya', 0]].map(([name, points]) => ({ name, points, speed: 1 + Math.min(1, points / 50) }));
+  const PH = ['Line up', 'Give seats', 'Event day', 'Credits grow'];
+  const share = (ids, seats) => {
+    const out = {}; let left = seats, open = [...ids];
+    for (;;) {
+      const t = open.reduce((a, i) => a + S[i].speed, 0), full = open.filter(i => left * S[i].speed / t > 1);
+      if (!full.length) { open.forEach(i => out[i] = left * S[i].speed / t); return out; }
+      full.forEach(i => out[i] = 1); left -= full.length; open = open.filter(i => !full.includes(i));
+    }
+  };
+  const f = v => (Math.abs(v) < .005 ? '0' : (v < 0 ? '\u2212' : '') + Math.abs(v).toFixed(2));
+  const and = a => a.join(' and ');
+  const frames = [], cr = [0, 0, 0, 0], had = [0, 0, 0, 0];
+  const add = (round, phase, order, chg, st, cls, what, out) => frames.push({ round, phase, order: [...order], cr: [...cr], chg, st, cls: cls || {}, what, out });
+  // the final 0-3 order stands in for the random draw when credits and points are both equal
+  const line = () => [0, 1, 2, 3].sort((a, b) => Math.round((cr[b] - cr[a]) * 1e6) || S[b].points - S[a].points || a - b);
+  const why = [
+    'Everyone has 0 credits, so more points goes first: Priya, then Kavin.',
+    'Arun and Divya are now first. They missed out last time, so it is their turn.',
+    'Priya is first again. Volunteering made those credits grow faster.',
+    'Priya and Kavin are first. Kavin gave the last seat back in time and lost nothing.'
+  ];
+  for (let r = 0; r < 4; r++) {
+    let o = line(), seat = o.slice(0, 2), wait = o.slice(2), names = a => and(a.map(i => S[i].name));
+    add(r, 0, o, {}, {}, {}, 'All four say yes. The most credits stand first.', why[r]);
+    const c1 = {}, s1 = {}; seat.forEach(i => { cr[i]--; had[i]++; c1[i] = -1; s1[i] = 'Has a seat'; }); wait.forEach(i => s1[i] = 'Waitlist');
+    add(r, 1, o, c1, s1, {}, 'The first 2 in the line get the 2 seats. Each seat uses 1 credit.', names(seat) + ' get the seats. ' + names(wait) + ' go on the waitlist.');
+    const c2 = {}, s2 = {}, k = {}; let drawn = [...o];
+    seat.forEach(i => { s2[i] = 'Came'; k[i] = 'came'; }); wait.forEach(i => s2[i] = 'Waitlist');
+    let what = 'The QR is scanned at the venue.', out = names(seat) + ' came. Nothing more is taken.';
+    if (r === 1) { cr[3]--; c2[3] = -1; s2[3] = "Didn't come"; k[3] = 'miss'; what = 'Arun came. Divya had a seat but did not come.'; out = 'Divya loses 1 more credit, because that seat was wasted.'; }
+    if (r === 2) {
+      cr[1]++; had[1]--; cr[2]--; had[2]++; c2[1] = 1; c2[2] = -1; s2[1] = 'Gave it back'; s2[2] = 'Came'; k[1] = ''; k[2] = 'came';
+      o = [0, 2, 3, 1]; drawn = [0, 2, 3];
+      what = 'Kavin cannot come and says so in time, more than 24 hours before.'; out = 'Kavin gets the credit back. Arun, first on the waitlist, takes the seat and comes.';
+    }
+    add(r, 2, o, c2, s2, k, what, out);
+    const g = share(drawn, 2), s3 = {}; drawn.forEach(i => { cr[i] += g[i]; s3[i] = 'Speed ' + S[i].speed + '\u00d7'; });
+    if (r === 2) s3[1] = 'Not counted';
+    add(r, 3, o, g, s3, {}, r === 2 ? 'The 2 seats are shared as credits among the three still in the line. Nobody gets more than 1.' : 'The 2 seats are shared as credits among everyone who said yes. More points, bigger part.',
+      drawn.map(i => S[i].name + ' +' + g[i].toFixed(2)).join(', ') + '.' + (r === 1 ? ' Divya is still lowest and must wait longer.' : ''));
+  }
+  const end = {}; S.forEach((_, i) => end[i] = had[i] + (had[i] === 1 ? ' seat' : ' seats'));
+  add(4, -1, line(), {}, end, {}, 'After 4 volunteerings: everyone got a turn.', 'Priya, who volunteered most, got ' + had[0] + ' seats. Kavin and Arun got ' + had[1] + ' each. Divya wasted one, so got only ' + had[3] + '.');
+
+  const $ = id => document.getElementById('sim-' + id), board = $('board');
+  board.innerHTML = [0, 1, 2, 3].map(i => `<div class="place" style="--i:${i}"><span></span></div>`).join('') +
+    S.map(s => `<div class="stu"><span class="face" aria-hidden="true">${s.name[0]}</span><span class="nm"><b>${s.name}</b><small>${s.points} points</small></span><span class="meter" aria-hidden="true"><i></i></span><span class="cr"></span><span class="chg"></span><span class="st"></span></div>`).join('');
+  const places = [...board.querySelectorAll('.place')], rows = [...board.querySelectorAll('.stu')];
+  $('phases').innerHTML = PH.map(p => `<li>${p}</li>`).join('');
+  let at = 0, timer = 0;
+  const show = () => {
+    const x = frames[at], last = at === frames.length - 1;
+    $('round').textContent = last ? 'The final result' : 'Volunteering ' + (x.round + 1) + ' of 4';
+    [...$('phases').children].forEach((li, i) => { li.classList.toggle('on', i === x.phase); i === x.phase ? li.setAttribute('aria-current', 'step') : li.removeAttribute('aria-current'); });
+    $('bar').style.width = (at + 1) / frames.length * 100 + '%';
+    const seats = x.phase > 0;
+    places.forEach((p, i) => { p.classList.toggle('seat', seats && i < 2); p.firstChild.textContent = seats ? (i < 2 ? 'Seat ' + (i + 1) : 'Waiting') : ['1st', '2nd', '3rd', '4th'][i]; });
+    rows.forEach((el, i) => {
+      const v = x.cr[i], c = x.chg[i], q = s => el.querySelector(s), m = q('i');
+      el.style.setProperty('--i', x.order.indexOf(i)); el.className = 'stu ' + (x.cls[i] || '');
+      m.className = v < 0 ? 'neg' : ''; m.style.left = (Math.min(v, 0) + 2) / 3 * 100 + '%'; m.style.width = Math.abs(v) / 3 * 100 + '%';
+      q('.cr').textContent = f(v); q('.cr').setAttribute('aria-label', f(v) + ' credits');
+      const g = q('.chg'); g.className = 'chg'; void g.offsetWidth;
+      g.textContent = c ? (c > 0 ? '+' : '\u2212') + (Number.isInteger(c) ? Math.abs(c) : Math.abs(c).toFixed(2)) : '';
+      if (c) g.className = 'chg pop ' + (c > 0 ? 'up' : 'dn');
+      q('.st').textContent = x.st[i] || '';
+    });
+    $('what').textContent = x.what; $('out').textContent = 'Result: ' + x.out;
+    $('count').textContent = 'Step ' + (at + 1) + ' of ' + frames.length;
+    $('back').disabled = at === 0; $('next').textContent = last ? 'Start again' : 'Next';
+    $('play').textContent = timer ? 'Pause' : 'Play all';
+  };
+  const stop = () => { clearInterval(timer); timer = 0; };
+  $('next').onclick = () => { stop(); at = (at + 1) % frames.length; show(); };
+  $('back').onclick = () => { stop(); at = Math.max(0, at - 1); show(); };
+  $('play').onclick = () => {
+    if (timer) { stop(); return show(); }
+    if (at === frames.length - 1) at = 0;
+    timer = setInterval(() => { at++; if (at >= frames.length - 1) stop(); show(); }, 4500);
+    show();
+  };
+  show();
+}
+</script>
+</body>
+</html>

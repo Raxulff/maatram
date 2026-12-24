@@ -8,4 +8,8 @@ import java.util.Optional;
 public interface StudentProfileRepository extends JpaRepository<StudentProfile, Long> {
     Optional<StudentProfile> findByUser(User user);
     List<StudentProfile> findByStatus(ProfileStatus status);
+    List<StudentProfile> findByUserIn(java.util.Collection<User> users);
+    /** By part of the name or of the mobile number; both patterns come with their % signs. */
+    @org.springframework.data.jpa.repository.Query("select p from StudentProfile p where lower(p.name) like ?1 or p.phone like ?2 order by p.name")
+    List<StudentProfile> search(String name, String phone, org.springframework.data.domain.Pageable page);
 }

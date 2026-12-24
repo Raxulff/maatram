@@ -16,6 +16,8 @@ public class EventApplication {
     private ApplicationResponse response;
     @Column(nullable = false) private Instant appliedAt = Instant.now();
     private Integer priorityRank;
+    /** The part of a seat this student earned here (see Allocator.earned), written down when the seats were given. It never changes afterwards. */
+    private Double creditEarned;
     @Enumerated(EnumType.STRING) private Eagerness eagerness;
     /** How many times the student changed their answer after the first one (max EventService.MAX_EDITS). */
     private Integer editCount;
@@ -41,6 +43,8 @@ public class EventApplication {
     private Integer reportCount;
     @Column(length = 1000) private String reportLink;
     private Instant reportAt;
+    /** Marked absent by mistake: the student told the in-charge they were there. */
+    private Instant saidThereAt;
 
     public Long getId() { return id; }
     public Event getEvent() { return event; } public void setEvent(Event v) { event = v; }
@@ -51,6 +55,7 @@ public class EventApplication {
     public boolean isAutoJoined() { return Boolean.TRUE.equals(autoJoined); } public void setAutoJoined(boolean v) { autoJoined = v; }
     public int getEditCount() { return editCount == null ? 0 : editCount; } public void setEditCount(int v) { editCount = v; }
     public Integer getPriorityRank() { return priorityRank; } public void setPriorityRank(Integer v) { priorityRank = v; }
+    public Double getCreditEarned() { return creditEarned; } public void setCreditEarned(Double v) { creditEarned = v; }
     public ApplicationStatus getStatus() { return status; } public void setStatus(ApplicationStatus v) { status = v; }
     public Instant getConfirmBy() { return confirmBy; } public void setConfirmBy(Instant v) { confirmBy = v; }
     public Instant getConfirmedAt() { return confirmedAt; } public void setConfirmedAt(Instant v) { confirmedAt = v; }
@@ -62,6 +67,7 @@ public class EventApplication {
     public Integer getReportCount() { return reportCount; } public void setReportCount(Integer v) { reportCount = v; }
     public String getReportLink() { return reportLink; } public void setReportLink(String v) { reportLink = v; }
     public Instant getReportAt() { return reportAt; } public void setReportAt(Instant v) { reportAt = v; }
+    public Instant getSaidThereAt() { return saidThereAt; } public void setSaidThereAt(Instant v) { saidThereAt = v; }
     /** A selected seat that is confirmed, or that never needed confirming (no deadline set). */
     public boolean isConfirmed() { return status == ApplicationStatus.SELECTED && (confirmedAt != null || confirmBy == null); }
     /** Selected, with a confirmation deadline, not confirmed yet. */

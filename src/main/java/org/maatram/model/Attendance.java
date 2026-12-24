@@ -3,7 +3,7 @@ package org.maatram.model;
 import jakarta.persistence.*;
 import java.time.Instant;
 
-/** Entity defined now because allocation reads attendance history; marking logic arrives in P5. */
+/** Was this student there? One line per student and volunteering: present or absent. */
 @Entity
 @Table(name = "attendance", uniqueConstraints = @UniqueConstraint(columnNames = {"event_id", "student_id"}))
 public class Attendance {
@@ -20,9 +20,11 @@ public class Attendance {
     private Long markedBy;
     @Column(nullable = false) private Instant markedAt = Instant.now();
     @Column(length = 1000) private String editReason;
-    /** Entry and exit at the venue. Only students with both get the event counted. */
+    /** When they were marked. One mark is the whole visit, so both times are the same (older lines had an entry and an exit). */
     private Instant checkInAt;
     private Instant checkOutAt;
+    /** The phone was this far from the venue when it scanned the QR. Only kept when far, for the in-charge to look at. */
+    private Integer farKm;
 
     public Long getId() { return id; }
     public Event getEvent() { return event; } public void setEvent(Event v) { event = v; }
@@ -34,6 +36,7 @@ public class Attendance {
     public String getEditReason() { return editReason; } public void setEditReason(String v) { editReason = v; }
     public Instant getCheckInAt() { return checkInAt; } public void setCheckInAt(Instant v) { checkInAt = v; }
     public Instant getCheckOutAt() { return checkOutAt; } public void setCheckOutAt(Instant v) { checkOutAt = v; }
-    /** Counted as volunteering: present, with both entry and exit recorded. */
-    public boolean completed() { return status == AttendanceStatus.PRESENT && checkOutAt != null; }
+    public Integer getFarKm() { return farKm; } public void setFarKm(Integer v) { farKm = v; }
+    /** Counted as volunteering. One scan is enough. */
+    public boolean completed() { return status == AttendanceStatus.PRESENT; }
 }

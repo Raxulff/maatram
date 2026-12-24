@@ -140,8 +140,15 @@ public class AuthService {
         consumeOtp(normalized,code);
         if (user == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND,"No account for this email");
         user.setPasswordHash(encoder.encode(password));
+        user.setSignInsFrom(Instant.now());
         users.save(user);
         loginFailures.remove(normalized);
+    }
+
+    /** A student on their own phone stays signed in for 30 days. Officials, the demo and computers keep the normal 8 hours. */
+    public AuthResponse keepOnPhone(AuthResponse r, boolean ownPhone) {
+        if (!ownPhone || !"STUDENT".equals(r.user().role()) || DemoService.isDemo(r.user().email())) return r;
+        return new AuthResponse(jwt.createToken(r.user().id(), r.user().email(), JwtService.OWN_PHONE), JwtService.OWN_PHONE.toSeconds(), r.user());
     }
 
     /** portal: STUDENT or ADMIN. Each login page only admits its own kind of account. */
@@ -198,7 +205,8 @@ public class AuthService {
     public AuthResponse demoResponse(User user) {
         var profile=profiles.findByUser(user);
         MeResponse me=new MeResponse(user.getId(),user.getEmail(),user.getRole().name(),
-                profile.isPresent(),profile.map(p -> p.getStatus().name()).orElse(null),user.getCollege(),user.getZone());
+                profile.isPresent(),profile.map(p -> p.getStatus().name()).orElse(null),user.getCollege(),user.getZone(),
+                profile.map(p -> p.getName()).orElse(user.getOfficialName()));
         return new AuthResponse(jwt.createToken(user.getId(),user.getEmail()),2*60*60,me);
     }
 
@@ -210,7 +218,8 @@ public class AuthService {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,"This official account is disabled. Contact the Office.");
         var profile=profiles.findByUser(user);
         MeResponse me=new MeResponse(user.getId(),user.getEmail(),user.getRole().name(),
-                profile.isPresent(),profile.map(p -> p.getStatus().name()).orElse(null),user.getCollege(),user.getZone());
+                profile.isPresent(),profile.map(p -> p.getStatus().name()).orElse(null),user.getCollege(),user.getZone(),
+                profile.map(p -> p.getName()).orElse(user.getOfficialName()));
         return new AuthResponse(jwt.createToken(user.getId(),user.getEmail()),8*60*60,me);
     }
 }

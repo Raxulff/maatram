@@ -29,6 +29,8 @@ public class User {
     private String jobTitle;      // optional: what they do for a living, e.g. Full Stack Developer
     private String company;       // optional: where they work
     private String zone;             // the zone in-charge's zone
+    /** Sign-ins from before this moment no longer work. Set when the password is reset. */
+    private Instant signInsFrom;
 
     public User() {}
     public User(String email) { this.email = email.toLowerCase(); }
@@ -50,5 +52,6 @@ public class User {
     public String getOfficialDegree() { return officialDegree; } public void setOfficialDegree(String v) { officialDegree = v; }
     public String getOfficialCourse() { return officialCourse; } public void setOfficialCourse(String v) { officialCourse = v; }
     public String getJobTitle() { return jobTitle; } public void setJobTitle(String v) { jobTitle = v; }
+    @com.fasterxml.jackson.annotation.JsonIgnore public Instant getSignInsFrom() { return signInsFrom; } public void setSignInsFrom(Instant v) { signInsFrom = v; }
     public String getCompany() { return company; } public void setCompany(String v) { company = v; }
 }

@@ -20,10 +20,8 @@ public class EventService {
     private final EventInstructionRepository instructions;
     private final Notifier notifier;
     @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private AvailabilityService availability;
-    @org.springframework.beans.factory.annotation.Autowired private CollegeRepository collegeRepo;
     @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private SpocService spocService;
 
-    private static String normZone(String v) { return org.maatram.service.Names.key(v); }
     /** The zone of the student's college, or null when the college is not in the list. */
     @org.springframework.beans.factory.annotation.Autowired private CollegeIndex collegeIndex;
     @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private AutoJoinService autoJoin;
@@ -141,9 +139,11 @@ public class EventService {
         }
         e = events.save(e);
         audit.save(new AuditLog(actor.getId(), "EVENT_UPDATED", "event", e.getId(), before, snap(e), null));
-        if (st != EventStatus.DRAFT && (!oldStart.equals(e.getStartAt()) || !oldVenue.equals(e.getVenue())))
-            notifyApplicants(e, EnumSet.of(ApplicationStatus.APPLIED, ApplicationStatus.SELECTED, ApplicationStatus.WAITLISTED),
-                    "EVENT_UPDATED", "Details changed for " + e.getTitle() + ": please check the date and venue.");
+        boolean moved = !oldStart.equals(e.getStartAt());
+        if (st == EventStatus.ALLOCATED && moved) allocation.askAgain(e);         // "I'm coming" was said for the old day
+        if (st != EventStatus.DRAFT && (moved || !oldVenue.equals(e.getVenue())))
+            notifyApplicants(e, st == EventStatus.ALLOCATED && moved ? EnumSet.of(ApplicationStatus.WAITLISTED) : EnumSet.of(ApplicationStatus.APPLIED, ApplicationStatus.SELECTED, ApplicationStatus.WAITLISTED),
+                    "EVENT_UPDATED", moved ? e.getTitle() + " moved to " + Ist.when(e.getStartAt()) + ". Please check that you can still come." : "The place changed for " + e.getTitle() + ". Please check it.");
         return e;
     }
 
@@ -218,8 +218,13 @@ public class EventService {
         e.setStatus(EventStatus.PUBLISHED);
         e = events.save(e);
         audit.save(new AuditLog(actor.getId(), "EVENT_PUBLISHED", "event", e.getId(), before, snap(e), null));
-        if (autoJoin != null) autoJoin.forEvent(e);                // students with "join automatically" on
-        notifier.verifiedStudents(e, "EVENT_PUBLISHED", "New event: " + e.getTitle() + ". Apply before " + java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a", java.util.Locale.ENGLISH).withZone(java.time.ZoneId.of("Asia/Kolkata")).format(e.getApplyDeadline()) + " IST.");
+        Set<Long> joined = autoJoin.forEvent(e);                   // students who let the app say yes for them: they are told that
+        String by = " Say yes by " + Ist.when(e.getApplyDeadline()) + ".";
+        for (var m : availability.matches(e, availability.people())) {
+            if (joined.contains(m.user().getId()) || m.tooFar()) continue;       // nobody hears about something they cannot say yes to
+            notifier.to(m.user(), "EVENT_PUBLISHED", e.getId(), "New volunteering: " + e.getTitle() + ", " + AvailabilityService.whenAndWhere(e, m.reach()) + "."
+                    + (m.suits() ? " You are free that day." : "") + by);
+        }
         return e;
     }
 
@@ -269,9 +274,12 @@ public class EventService {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false) private HomeVisitService homeVisits;
     @org.springframework.beans.factory.annotation.Autowired(required = false) private HomeVisitRepository homeVisitRepo;
-    private StudentEventView view(Event e, EventApplication a, User student) {
-        String fit = availability == null ? "UNKNOWN" : availability.fitFor(student, e.getStartAt(), e.getEndAt());
-        var reach = availability == null ? null : availability.reach(student, e);
+    private StudentEventView view(Event e, EventApplication a, User student) { return view(e, a, student, availability.planOf(student)); }
+    private StudentEventView view(Event e, EventApplication a, User student, AvailabilityService.Plan plan) {
+        String fit = AvailabilityService.fit(plan.days(), AvailabilityService.days(e.getStartAt(), e.getEndAt()));
+        var reach = AvailabilityService.reach(plan.days(), plan.college(), e);
+        boolean mine = a != null && a.getStatus() == ApplicationStatus.SELECTED;
+        String clash = e.getStatus() == EventStatus.COMPLETED ? null : SeatClash.among(plan.seats(), e).map(EventApplicationRepository.SeatTime::title).orElse(null);
         // a home visit shows no place until this student is assigned to it
         boolean assigned = a != null && a.getStatus() == ApplicationStatus.SELECTED && e.getStatus() != EventStatus.PUBLISHED && e.getStatus() != EventStatus.DRAFT;
         boolean hide = e.homeVisit() && !assigned;
@@ -288,17 +296,17 @@ public class EventService {
                 a == null || a.getEagerness() == null ? null : a.getEagerness().name(),
                 a == null ? MAX_EDITS : Math.max(0, MAX_EDITS - a.getEditCount()), fit,
                 reach == null || hide ? null : reach.distanceKm(), reach == null ? null : reach.travelKm(), reach == null || hide ? null : reach.from(),
-                e.getCapacity(), applications.findByEvent(e).stream().filter(x -> x.getResponse() == ApplicationResponse.ACCEPTED).count(),
+                e.getCapacity(), applications.countByEventAndResponse(e, ApplicationResponse.ACCEPTED),
                 a != null && a.isAutoJoined(),
                 a == null || a.getConfirmedAt() != null ? null : a.getConfirmBy(), a != null && a.isConfirmed(), a != null && a.isLateDrop(),
-                e.homeVisit(), within, e.getPriority());
+                e.homeVisit(), within, e.getPriority(), mine ? 0 : allocation.openSeats(e), clash);
     }
 
     /** Seat counts for the office event list: confirmed and still waiting for confirmation. */
     public Map<String, Long> confirmCounts(Event e) {
         long confirmed = 0, awaiting = 0;
         for (EventApplication a : applications.findByEvent(e)) { if (a.isConfirmed()) confirmed++; if (a.isAwaitingConfirm()) awaiting++; }
-        return Map.of("confirmed", confirmed, "awaitingConfirm", awaiting);
+        return Map.of("confirmed", confirmed, "awaitingConfirm", awaiting, "openSeats", (long) allocation.openSeats(e));
     }
 
     /** "I'm coming": the selected student confirms their seat. */
@@ -310,14 +318,20 @@ public class EventService {
     }
 
     public record ReportRequest(String text, Integer count, String link) {}
-    /** A seated student fills what they did, while the volunteering is on (the form closes once it is completed). */
+    /** The details can still be written this long after the end: nobody has to type while they are planting. */
+    public static final java.time.Duration DETAILS_AFTER = java.time.Duration.ofHours(48);
+    static boolean detailsOpen(Event e) {
+        return e.getStatus() == EventStatus.ALLOCATED || e.getStatus() == EventStatus.ONGOING
+                || (e.getStatus() == EventStatus.COMPLETED && e.getEndAt().isAfter(Instant.now().minus(DETAILS_AFTER)));
+    }
+    /** A seated student fills what they did: during the volunteering or up to two days after it. */
     @Transactional
     public Map<String, Object> saveReport(User student, Long eventId, ReportRequest r) {
         requireVerified(student);
         Event e = get(eventId);
         EventApplication a = applications.findByEventAndStudent(e, student).orElseThrow(() -> err(HttpStatus.FORBIDDEN, "You do not have a seat at this volunteering"));
         if (a.getStatus() != ApplicationStatus.SELECTED) throw err(HttpStatus.FORBIDDEN, "Only students with a seat fill the details");
-        if (e.getStatus() != EventStatus.ALLOCATED && e.getStatus() != EventStatus.ONGOING) throw err(HttpStatus.CONFLICT, "The details form is closed for this volunteering");
+        if (!detailsOpen(e)) throw err(HttpStatus.CONFLICT, "The details form closed two days after the volunteering");
         String text = r == null || r.text() == null ? "" : r.text().trim();
         if (text.isEmpty()) throw err(HttpStatus.BAD_REQUEST, "Write what you did");
         if (text.length() > 2000) throw err(HttpStatus.BAD_REQUEST, "Please keep it under 2000 characters");
@@ -335,7 +349,9 @@ public class EventService {
     }
     public Map<String, Object> myReport(User student, Long eventId) {
         Event e = get(eventId);
-        return applications.findByEventAndStudent(e, student).map(EventService::reportOf).orElse(Map.of("filled", false));
+        Map<String, Object> m = new LinkedHashMap<>(applications.findByEventAndStudent(e, student).map(EventService::reportOf).orElse(Map.of("filled", false)));
+        m.put("open", detailsOpen(e));
+        return m;
     }
 
     /** After the first answer a student may change it this many times; after that they can only decline. */
@@ -350,9 +366,13 @@ public class EventService {
         // After closing, a student keeps seeing events they applied to so they can read their result.
         for (EventApplication a : mine.values())
             if (a.getEvent().getStatus() != EventStatus.PUBLISHED && a.getEvent().getStatus() != EventStatus.DRAFT) visible.add(a.getEvent());
+        // seats nobody has: anybody of these zones can still take one
+        for (Event e : events.findByStatusOrderByStartAtAsc(EventStatus.ALLOCATED))
+            if (!mine.containsKey(e.getId()) && forZone(e, zone) && allocation.openSeats(e) > 0) visible.add(e);
         visible.sort(Comparator.comparing(Event::getStartAt));
         List<StudentEventView> out = new ArrayList<>();
-        for (Event e : visible) out.add(view(e, mine.get(e.getId()), student));
+        var plan = availability.planOf(student);
+        for (Event e : visible) out.add(view(e, mine.get(e.getId()), student, plan));
         return out;
     }
 
@@ -361,36 +381,39 @@ public class EventService {
         requireVerified(student);
         Event e = get(eventId);
         if (e.getStatus() == EventStatus.PUBLISHED && !forZone(e, zoneOf(student)))
-            throw err(HttpStatus.FORBIDDEN, "This event is for students of other zones");
+            throw err(HttpStatus.FORBIDDEN, "This volunteering is for students of other zones");
+        if (e.getStatus() == EventStatus.ALLOCATED && response == ApplicationResponse.ACCEPTED) {
+            if (!AllocationService.seatsStillMove(e)) throw err(HttpStatus.CONFLICT, "The seats are fixed now. Come to the venue and ask the in-charge if somebody is missing.");
+            if (!forZone(e, zoneOf(student))) throw err(HttpStatus.FORBIDDEN, "This volunteering is for students of other zones");
+            var plan = availability.planOf(student);
+            requirePossible(e, plan);
+            EventApplication a = allocation.takeOpenSeat(student, e.getId());
+            availability.tick(student, e);
+            return view(a.getEvent(), a, student);
+        }
         if (e.getStatus() == EventStatus.ALLOCATED) {
             EventApplication existing = applications.findByEventAndStudent(e, student)
-                    .orElseThrow(() -> err(HttpStatus.CONFLICT, "Applications are closed for this event"));
-            if (response != ApplicationResponse.DECLINED) throw err(HttpStatus.CONFLICT, "Applications are closed for this event");
+                    .orElseThrow(() -> err(HttpStatus.CONFLICT, "Applications are closed for this volunteering"));
             allocation.declineAfterAllocation(student, existing);
             return view(e, existing, student);
         }
-        if (e.getStatus() != EventStatus.PUBLISHED || !e.getApplyDeadline().isAfter(Instant.now()))
-            throw err(HttpStatus.CONFLICT, "Applications are closed for this event");
         EventApplication a = applications.findByEventAndStudent(e, student).orElse(null);
+        boolean closed = e.getStatus() != EventStatus.PUBLISHED || !e.getApplyDeadline().isAfter(Instant.now());
+        // a "no" works until the seats are given: nobody should get a seat they cannot use
+        boolean backOut = response == ApplicationResponse.DECLINED && a != null && a.getStatus() == ApplicationStatus.APPLIED && (e.getStatus() == EventStatus.PUBLISHED || e.getStatus() == EventStatus.APPLICATIONS_CLOSED);
+        if (closed && !backOut) throw err(HttpStatus.CONFLICT, "Applications are closed for this volunteering");
         if (a == null) {
             a = new EventApplication();
             a.setEvent(e); a.setStudent(student);
         } else if (a.getStatus() != ApplicationStatus.APPLIED && a.getStatus() != ApplicationStatus.WITHDRAWN) {
             throw err(HttpStatus.CONFLICT, "Your application can no longer be changed");
         }
-        if (response == ApplicationResponse.ACCEPTED && availability != null) {
-            var reach = availability.reach(student, e);
-            if (reach != null && reach.tooFar() && e.homeVisit())
-                throw err(HttpStatus.CONFLICT, "This home visit is beyond your travel range. Change your travel range in Availability if you can go further.");
-            if (reach != null && reach.tooFar())
-                throw err(HttpStatus.CONFLICT, "This event is about " + Math.round(reach.distanceKm()) + " km from your " + reach.from().replace("where you are now", "current location") + ", beyond your travel range of "
-                        + reach.travelKm() + " km. Change your travel range in Availability if you can go that far.");
-        }
+        if (response == ApplicationResponse.ACCEPTED) requirePossible(e, availability.planOf(student));
         Eagerness newEagerness = response == ApplicationResponse.ACCEPTED ? (eagerness == null ? Eagerness.MEDIUM : eagerness) : null;
         if (a.getId() != null) {
             if (a.getResponse() == response && a.getEagerness() == newEagerness) return view(e, a, student);   // nothing changed
             if (a.getEditCount() >= MAX_EDITS && response != ApplicationResponse.DECLINED)
-                throw err(HttpStatus.CONFLICT, "You have already changed your answer " + MAX_EDITS + " times. You can still decline this event.");
+                throw err(HttpStatus.CONFLICT, "You have already changed your answer " + MAX_EDITS + " times. You can still decline.");
             a.setEditCount(a.getEditCount() + 1);
         }
         boolean onlyEagernessChanged = a.getId() != null && a.getResponse() == ApplicationResponse.ACCEPTED && response == ApplicationResponse.ACCEPTED;
@@ -399,7 +422,17 @@ public class EventService {
         a.setEagerness(newEagerness);
         if (!onlyEagernessChanged) a.setAppliedAt(Instant.now());          // changing only how eager you are keeps your place in the queue
         a = applications.save(a);
+        if (response == ApplicationResponse.ACCEPTED) availability.tick(student, e);
         return view(e, a, student);
+    }
+    /** Nobody can say yes to a place out of reach, or to two places at the same time. */
+    private static void requirePossible(Event e, AvailabilityService.Plan plan) {
+        SeatClash.among(plan.seats(), e).ifPresent(s -> { throw err(HttpStatus.CONFLICT, "You already have a seat at " + s.title() + " at that time (" + Ist.when(s.startAt()) + "). Give that seat back first if you would rather come here."); });
+        var reach = AvailabilityService.reach(plan.days(), plan.college(), e);
+        if (reach == null || !reach.tooFar()) return;
+        if (e.homeVisit()) throw err(HttpStatus.CONFLICT, "This home visit is beyond your travel range. Change your travel range in Availability if you can go further.");
+        throw err(HttpStatus.CONFLICT, "This is about " + Math.round(reach.distanceKm()) + " km from your " + reach.from().replace("where you are now", "current location") + ", beyond your travel range of "
+                + reach.travelKm() + " km. Change your travel range in Availability if you can go that far.");
     }
 
     // ---------- instructions (P4) ----------

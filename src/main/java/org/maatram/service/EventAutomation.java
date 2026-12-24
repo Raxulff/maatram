@@ -16,6 +16,7 @@ import java.util.*;
 /**
  * The jobs that keep events moving without anyone pressing buttons:
  *  - seats: remind students to confirm, give unconfirmed seats to the waitlist, send the day-before reminder;
+ *  - empty seats: ask students who are free that day, by day only (see SeatFiller);
  *  - event day: open attendance an hour before the start, complete the event 3 hours after the end;
  *  - weekly: nudge verified students who have no free day in the next two weeks.
  * Switch off with maatram.automation.enabled=false (the tests call the methods directly).
@@ -35,18 +36,20 @@ public class EventAutomation {
     private final NotificationRepository notifications;
     private final StudentProfileRepository profiles;
     private final AvailabilityRepository availability;
+    private final SeatFiller filler;
 
     public EventAutomation(@Value("${maatram.automation.enabled:true}") boolean enabled, EventRepository events,
                            EventApplicationRepository applications, AllocationService allocation, AttendanceService attendance,
-                           NotificationRepository notifications, StudentProfileRepository profiles, AvailabilityRepository availability) {
+                           NotificationRepository notifications, StudentProfileRepository profiles, AvailabilityRepository availability, SeatFiller filler) {
         this.enabled = enabled; this.events = events; this.applications = applications; this.allocation = allocation;
-        this.attendance = attendance; this.notifications = notifications; this.profiles = profiles; this.availability = availability;
+        this.attendance = attendance; this.notifications = notifications; this.profiles = profiles; this.availability = availability; this.filler = filler;
     }
 
     @Scheduled(fixedDelayString = "${maatram.automation-scan-ms:60000}", initialDelayString = "${maatram.automation-initial-ms:30000}")
     public void everyMinute() {
         if (!enabled) return;
         run("release", this::releaseUnconfirmed);
+        run("fill", this::fillSeats);
         run("remind", this::remindToConfirm);
         run("day-before", this::dayBefore);
         run("open", this::autoOpen);
@@ -56,6 +59,7 @@ public class EventAutomation {
     @Scheduled(fixedDelayString = "${maatram.nudge-scan-ms:3600000}", initialDelayString = "${maatram.nudge-initial-ms:120000}")
     public void hourly() {
         if (!enabled) return;
+        if (daytime()) run("ask", this::askFree);
         run("nudge", this::nudgeFreeDays);
     }
 
@@ -76,6 +80,35 @@ public class EventAutomation {
             if (a.getEvent().getStatus() != EventStatus.ALLOCATED) continue;
             try { allocation.releaseUnconfirmed(a); n++; }
             catch (Exception ex) { log.warn("Could not release seat {}: {}", a.getId(), ex.getMessage()); }
+        }
+        return n;
+    }
+
+    /** Nobody is asked for a seat at night. */
+    private static boolean daytime() { int h = java.time.ZonedDateTime.now(Ist.ZONE).getHour(); return h >= 7 && h < 22; }
+    private final Map<Long, Instant> lookedAt = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Free seats go to whoever is waiting; then, every quarter of an hour, we look for students who are free that day. */
+    public int fillSeats() {
+        Instant now = Instant.now();
+        int n = 0;
+        for (Event e : events.findByStatusOrderByStartAtAsc(EventStatus.ALLOCATED)) {
+            if (allocation.openSeats(e) == 0) continue;
+            boolean ask = daytime() && lookedAt.getOrDefault(e.getId(), Instant.EPOCH).isBefore(now.minus(Duration.ofMinutes(15)));
+            if (ask) lookedAt.put(e.getId(), now);
+            try { n += filler.fill(e.getId(), ask, false); }
+            catch (Exception ex) { log.warn("Could not fill the seats of event {}: {}", e.getId(), ex.getMessage()); }
+        }
+        return n;
+    }
+
+    /** A day before applications close and still too few: students who are free that day and have not answered are asked, once. */
+    public int askFree() {
+        Instant now = Instant.now();
+        int n = 0;
+        for (Event e : events.findByStatusOrderByStartAtAsc(EventStatus.PUBLISHED)) {
+            if (e.getApplyDeadline().isAfter(now.plus(Duration.ofHours(24)))) continue;
+            if (applications.countByEventAndResponse(e, ApplicationResponse.ACCEPTED) >= e.getCapacity()) continue;
+            n += filler.askFree(e, true);
         }
         return n;
     }
@@ -138,9 +171,9 @@ public class EventAutomation {
 
     // ---------- weekly nudge ----------
 
-    public static final String NUDGE = "Tick the days you are free (or choose Every Saturday) so you can be picked for events.";
+    public static final String NUDGE = "Tick the days you are free (or a weekday for every week), so we can find volunteering for you.";
 
-    /** Verified students with no free day in the next 14 days, nudged at most once a week. */
+    /** Verified students with no free day in the next 14 days, nudged at most once a week. Days off (exams, a trip) are respected. */
     public int nudgeFreeDays() {
         Instant now = Instant.now(), weekAgo = now.minus(Duration.ofDays(7));
         LocalDate today = Ist.today();
@@ -150,7 +183,7 @@ public class EventAutomation {
         for (StudentProfile p : profiles.findByStatus(ProfileStatus.VERIFIED)) {
             User u = p.getUser();
             Availability a = byUser.get(u.getId());
-            if (a != null && a.freeDaysAhead(today, 14) > 0) continue;
+            if (a != null && (a.freeDaysAhead(today, 14) > 0 || a.off().stream().anyMatch(d -> !d.isBefore(today)))) continue;
             if (a != null && a.getLastNudgeAt() != null && a.getLastNudgeAt().isAfter(weekAgo)) continue;
             if (a == null) { a = new Availability(); a.setUser(u); }
             a.setLastNudgeAt(now); availability.save(a);

@@ -35,16 +35,15 @@ public class EventReportService {
     }
     private static String outcome(Attendance a) {
         if (a == null) return "";
-        if (a.completed()) return "Attended";
         return switch (a.getStatus()) {
-            case PRESENT -> "No exit";
+            case PRESENT -> "Attended";
             case ABSENT -> "Absent";
             case LATE -> "Late";
             case EXCUSED -> "Excused";
         };
     }
 
-    /** attended (entry and exit), absent, noExit, walkIns, selected, confirmed, lateDrops, byCollege, noExitNames, absentNames. */
+    /** attended, absent, walkIns, selected, confirmed, lateDrops, byCollege, absentNames. */
     @Transactional(readOnly = true)
     public Map<String, Object> summary(Event e) {
         List<EventApplication> apps = applications.findByEvent(e);
@@ -56,8 +55,8 @@ public class EventReportService {
             if (a.isAwaitingConfirm()) awaiting++;
             if (a.isLateDrop()) lateDrops++;
         }
-        long attended = 0, absent = 0, noExit = 0, walkIns = 0;
-        List<String> noExitNames = new ArrayList<>(), absentNames = new ArrayList<>();
+        long attended = 0, absent = 0, walkIns = 0;
+        List<String> absentNames = new ArrayList<>();
         Map<String, long[]> byCollege = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         for (Attendance a : attendance.findByEvent(e)) {
             Person p = person(a.getStudent());
@@ -65,24 +64,23 @@ public class EventReportService {
             if (!selectedIds.contains(a.getStudent().getId())) walkIns++;
             if (a.completed()) { attended++; c[0]++; }
             else if (a.getStatus() == AttendanceStatus.ABSENT) { absent++; c[1]++; absentNames.add(p.name()); }
-            else if (a.getStatus() == AttendanceStatus.PRESENT) { noExit++; noExitNames.add(p.name()); }
         }
         List<Map<String, Object>> colleges = new ArrayList<>();
         byCollege.forEach((k, v) -> { Map<String, Object> m = new LinkedHashMap<>(); m.put("college", k); m.put("attended", v[0]); m.put("absent", v[1]); colleges.add(m); });
-        Collections.sort(noExitNames); Collections.sort(absentNames);
+        Collections.sort(absentNames);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("eventId", e.getId()); out.put("title", e.getTitle()); out.put("status", e.getStatus());
-        out.put("attended", attended); out.put("absent", absent); out.put("noExit", noExit); out.put("walkIns", walkIns);
+        out.put("attended", attended); out.put("absent", absent); out.put("walkIns", walkIns);
         out.put("selected", selected); out.put("confirmed", confirmed); out.put("awaitingConfirm", awaiting); out.put("lateDrops", lateDrops);
-        out.put("byCollege", colleges); out.put("noExitNames", noExitNames); out.put("absentNames", absentNames);
+        out.put("byCollege", colleges); out.put("absentNames", absentNames);
         return out;
     }
 
     /** After completion: tell the zone in-charges and the office the report is ready (in the app, and by email when set up). */
-    public void announceReport(Event e) {
+    public void announceReport(Event e, boolean notTaken) {
         Map<String, Object> s = summary(e);
-        String msg = "Report ready for " + e.getTitle() + ": " + s.get("attended") + " attended, " + s.get("absent")
-                + " absent, " + s.get("noExit") + " without exit. Download it from Attendance.";
+        String msg = notTaken ? "Attendance was not taken at " + e.getTitle() + ", so nobody is marked. Open Attendance and tap Present for everyone who came."
+                : "Report ready for " + e.getTitle() + ": " + s.get("attended") + " attended, " + s.get("absent") + " absent. Download it from Attendance.";
         for (User u : notifier.eventOfficials(e)) {
             notifications.save(new Notification(u.getId(), "EVENT_REPORT", e.getId(), msg));
             if (!mail.isConfigured() || u.getEmail() == null || u.getEmail().endsWith(".invalid") || u.getEmail().endsWith(".local")) continue;
@@ -105,20 +103,20 @@ public class EventReportService {
             .comparing((EventApplication a) -> a.getPriorityRank() == null ? Integer.MAX_VALUE : a.getPriorityRank())
             .thenComparing(EventApplication::getAppliedAt);
 
-    /** Selected and waitlisted students in seat order, with confirmation, entry and exit. */
+    /** Selected and waitlisted students in seat order, with confirmation and attendance. */
     @Transactional(readOnly = true)
     public ResponseEntity<byte[]> rosterXlsx(Event e) {
         Map<Long, Attendance> att = attendanceByStudent(e);
         List<EventApplication> apps = applications.findByEvent(e);
         Excel x = new Excel();
         Excel.Table t = x.table("Roster", e.getTitle() + " - roster (" + Ist.when(e.getStartAt()) + ", " + e.getVenue() + ")",
-                "List", "Position", "Name", "College", "Phone", "Email", "Confirmed", "Entry time", "Exit time", "Outcome");
+                "List", "Position", "Name", "College", "Phone", "Email", "Confirmed", "Came at", "Outcome");
         for (ApplicationStatus st : List.of(ApplicationStatus.SELECTED, ApplicationStatus.WAITLISTED)) {
             int pos = 0;
             for (EventApplication a : apps.stream().filter(a -> a.getStatus() == st).sorted(BY_RANK).toList()) {
                 Person p = person(a.getStudent()); Attendance r = att.get(a.getStudent().getId());
                 t.row(st == ApplicationStatus.SELECTED ? "Seat" : "Waitlist", ++pos, p.name(), p.college(), p.phone(), p.email(), confirmedCell(a),
-                        new Excel.Time(r == null ? null : r.getCheckInAt()), new Excel.Time(r == null ? null : r.getCheckOutAt()), outcome(r));
+                        new Excel.Time(r == null ? null : r.getCheckInAt()), outcome(r));
             }
         }
         return x.download("maatram-roster-" + e.getId() + "-" + Excel.slug(e.getTitle()) + ".xlsx");
@@ -134,28 +132,28 @@ public class EventReportService {
                 .add("Starts", e.getStartAt()).add("Ends", e.getEndAt()).add("Status", e.getStatus().name())
                 .add("Seats", e.getCapacity()).add("Waitlist buffer", e.getBuffer()).gap()
                 .add("Selected", s.get("selected")).add("Confirmed", s.get("confirmed")).add("Late drops", s.get("lateDrops"))
-                .add("Attended", s.get("attended")).add("Absent", s.get("absent")).add("Without exit", s.get("noExit"))
+                .add("Attended", s.get("attended")).add("Absent", s.get("absent"))
                 .add("Walk-ins", s.get("walkIns"));
 
         Map<Long, Attendance> att = attendanceByStudent(e);
         Map<Long, EventApplication> appOf = new HashMap<>();
         for (EventApplication a : applications.findByEvent(e)) appOf.put(a.getStudent().getId(), a);
         Excel.Table t = x.table("Attendance", e.getTitle() + " - attendance",
-                "Name", "College", "Phone", "Email", "Seat", "Confirmed", "Status", "Method", "Entry", "Exit", "Counted", "Reason");
+                "Name", "College", "Phone", "Email", "Seat", "Confirmed", "Status", "Method", "Came at", "Counted", "Reason");
         Set<Long> seen = new HashSet<>();
         List<EventApplication> seats = appOf.values().stream().filter(a -> a.getStatus() == ApplicationStatus.SELECTED).sorted(BY_RANK).toList();
         for (EventApplication a : seats) {
             seen.add(a.getStudent().getId());
             Attendance r = att.get(a.getStudent().getId()); Person pp = person(a.getStudent());
             t.row(pp.name(), pp.college(), pp.phone(), pp.email(), "Selected", confirmedCell(a), r == null ? "Not marked" : outcome(r),
-                    r == null ? "" : r.getMethod().name(), r == null ? null : r.getCheckInAt(), r == null ? null : r.getCheckOutAt(),
+                    r == null ? "" : r.getMethod().name(), r == null ? null : r.getCheckInAt(),
                     r != null && r.completed(), r == null ? "" : r.getEditReason());
         }
         for (Attendance r : att.values()) {
             if (seen.contains(r.getStudent().getId())) continue;
             Person pp = person(r.getStudent());
             t.row(pp.name(), pp.college(), pp.phone(), pp.email(), "Walk-in", "", outcome(r), r.getMethod().name(),
-                    r.getCheckInAt(), r.getCheckOutAt(), r.completed(), r.getEditReason());
+                    r.getCheckInAt(), r.completed(), r.getEditReason());
         }
 
         Excel.Table d = x.table("Volunteering details", e.getTitle() + " - what each student did",

@@ -10,11 +10,9 @@ import java.util.List;
 public class Notifier {
     private final NotificationRepository notifications;
     private final UserRepository users;
-    private final StudentProfileRepository profiles;
-    private final CollegeRepository colleges;
 
-    public Notifier(NotificationRepository notifications, UserRepository users, StudentProfileRepository profiles, CollegeRepository colleges) {
-        this.notifications = notifications; this.users = users; this.profiles = profiles; this.colleges = colleges;
+    public Notifier(NotificationRepository notifications, UserRepository users) {
+        this.notifications = notifications; this.users = users;
     }
 
     public void to(User user, String type, Long eventId, String message) {
@@ -52,13 +50,5 @@ public class Notifier {
             else if (u.getRole() == Role.ZONE_INCHARGE && u.getZone() != null && !u.getZone().isBlank() && EventZones.forZone(event.getZone(), u.getZone())) out.add(u);
         }
         return out;
-    }
-
-    /** Announces a newly published event to every verified student. */
-    public void verifiedStudents(Event event, String type, String message) {
-        java.util.Map<String, String> zoneByCollege = new java.util.HashMap<>();
-        for (College c : colleges.findAll()) zoneByCollege.put(norm(c.getName()), c.getZone());
-        for (StudentProfile p : profiles.findByStatus(ProfileStatus.VERIFIED))
-            if (EventZones.forZone(event.getZone(), zoneByCollege.get(norm(p.getCollege())))) to(p.getUser(), type, event.getId(), message);
     }
 }

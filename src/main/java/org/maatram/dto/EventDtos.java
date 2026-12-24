@@ -28,5 +28,7 @@ public class EventDtos {
                                    String availability, Double distanceKm, Integer travelKm, String distanceFrom,
                                    Integer capacity, long joined, boolean autoJoined,
                                    Instant confirmBy, boolean confirmed, boolean lateDrop,
-                                   boolean privateVisit, Boolean withinRange, String priority) {}
+                                   boolean privateVisit, Boolean withinRange, String priority,
+                                   /** Seats nobody has: the first student who says yes has one. */ int openSeats,
+                                   /** Another volunteering at that time where the student has a seat. */ String clash) {}
 }

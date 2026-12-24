@@ -132,6 +132,7 @@ public class UserController {
         User user=users.findByEmail(authentication.getName()).orElseThrow();
         var profile=profiles.findByUser(user);
         return new MeResponse(user.getId(),user.getEmail(),user.getRole().name(),
-                profile.isPresent(),profile.map(p -> p.getStatus().name()).orElse(null),user.getCollege(),user.getZone());
+                profile.isPresent(),profile.map(p -> p.getStatus().name()).orElse(null),user.getCollege(),user.getZone(),
+                profile.map(p -> p.getName()).orElse(user.getOfficialName()));
     }
 }

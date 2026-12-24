@@ -34,6 +34,8 @@ public class Availability {
     @Enumerated(EnumType.STRING) private Eagerness autoEagerness;
     /** Weekdays the student is always free, e.g. "SATURDAY,SUNDAY". Null or empty = none. */
     @Column(length = 60) private String repeatDays;
+    /** Days off although that weekday repeats (exams, a trip), e.g. "2027-01-02,2027-01-09". Null = none. */
+    @Column(length = 400) private String offDays;
     /** When the weekly "tick your free days" nudge was last sent. */
     private Instant lastNudgeAt;
 
@@ -54,7 +56,9 @@ public class Availability {
     public Instant getLastNudgeAt() { return lastNudgeAt; } public void setLastNudgeAt(Instant v) { lastNudgeAt = v; }
     /** The repeating weekdays, in week order. */
     public java.util.Set<java.time.DayOfWeek> repeat() {
+        if (repeatRead != null && java.util.Objects.equals(repeatOf, repeatDays)) return repeatRead;
         java.util.Set<java.time.DayOfWeek> out = java.util.EnumSet.noneOf(java.time.DayOfWeek.class);
+        repeatOf = repeatDays; repeatRead = out;
         if (repeatDays == null) return out;
         for (String s : repeatDays.split(",")) {
             try { if (!s.isBlank()) out.add(java.time.DayOfWeek.valueOf(s.trim().toUpperCase())); } catch (IllegalArgumentException ignored) { }
@@ -66,13 +70,28 @@ public class Availability {
         if (days != null) sorted.addAll(days);
         repeatDays = sorted.isEmpty() ? null : String.join(",", sorted.stream().map(Enum::name).toList());
     }
+    /** The two lists above are read once and kept, because the planner asks for 30 days of every student. */
+    @Transient private String repeatOf, offOf;
+    @Transient private java.util.Set<java.time.DayOfWeek> repeatRead;
+    @Transient private Set<LocalDate> offRead;
+    /** Days off although that weekday repeats. */
+    public Set<LocalDate> off() {
+        if (offRead != null && java.util.Objects.equals(offOf, offDays)) return offRead;
+        Set<LocalDate> out = new java.util.TreeSet<>();
+        if (offDays != null) for (String s : offDays.split(",")) try { if (!s.isBlank()) out.add(LocalDate.parse(s.trim())); } catch (java.time.format.DateTimeParseException ignored) { }
+        offOf = offDays; offRead = out;
+        return out;
+    }
+    public void setOff(java.util.Collection<LocalDate> days) {
+        offDays = days == null || days.isEmpty() ? null : String.join(",", new java.util.TreeSet<>(days).stream().limit(DAYS).map(LocalDate::toString).toList());
+    }
     /** A travel range of 0 means "no limit": any distance is fine. */
     public boolean anywhere() { return travelKm != null && travelKm == 0; }
     public boolean hasHome() { return homeLat != null && homeLng != null; }
     /** "Where I am now" counts for 3 days after it was shared. */
     public boolean nowFresh() { return nowLat != null && nowLng != null && nowAt != null && nowAt.isAfter(Instant.now().minus(java.time.Duration.ofDays(3))); }
-    /** Free on a ticked date, or on one of the repeating weekdays. */
-    public boolean freeOn(LocalDate d) { return dates.contains(d) || (repeatDays != null && repeat().contains(d.getDayOfWeek())); }
+    /** Free on a ticked date, or on one of the repeating weekdays unless that day is switched off. */
+    public boolean freeOn(LocalDate d) { return dates.contains(d) || (repeatDays != null && repeat().contains(d.getDayOfWeek()) && !off().contains(d)); }
     /** Has the student ticked any day from today on, or chosen repeating weekdays? Without that we do not know when they are free. */
     public boolean hasUpcoming(LocalDate today) {
         if (!repeat().isEmpty()) return true;

@@ -86,10 +86,9 @@ public class ReportController {
                 if (a.getResponse() == ApplicationResponse.ACCEPTED) accepted++;
             }
             Map<AttendanceStatus, Long> att = new EnumMap<>(AttendanceStatus.class);
-            long inAndOut = 0;
-            for (Attendance a : attendance.findByEvent(e)) { att.merge(a.getStatus(), 1L, Long::sum); if (a.completed()) inAndOut++; }
+            for (Attendance a : attendance.findByEvent(e)) att.merge(a.getStatus(), 1L, Long::sum);
             long selected = byStatus.getOrDefault(ApplicationStatus.SELECTED, 0L);
-            long present = inAndOut;                                   // entry and exit both recorded
+            long present = att.getOrDefault(AttendanceStatus.PRESENT, 0L);
             Map<String, Object> r = new LinkedHashMap<>();
             r.put("id", e.getId()); r.put("title", e.getTitle()); r.put("venue", e.getVenue()); r.put("status", e.getStatus());
             r.put("startAt", e.getStartAt()); r.put("capacity", e.getCapacity()); r.put("buffer", e.getBuffer());

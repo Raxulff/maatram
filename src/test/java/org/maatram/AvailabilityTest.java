@@ -59,9 +59,8 @@ class AvailabilityTest {
 
         mvc.perform(as(get("/api/student/availability"), student)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.set").value(false)).andExpect(jsonPath("$.days").value(30)).andExpect(jsonPath("$.from").value(today.toString()));
-        // only today .. 29 days ahead can be ticked
-        mvc.perform(as(put("/api/student/availability").contentType(MediaType.APPLICATION_JSON).content(datesBody(today.minusDays(1))), student)).andExpect(status().isBadRequest());
-        mvc.perform(as(put("/api/student/availability").contentType(MediaType.APPLICATION_JSON).content(datesBody(today.plusDays(30))), student)).andExpect(status().isBadRequest());
+        // only today .. 29 days ahead count; anything else is left out
+        mvc.perform(as(put("/api/student/availability").contentType(MediaType.APPLICATION_JSON).content(datesBody(today.minusDays(1), today.plusDays(30))), student)).andExpect(status().isOk()).andExpect(jsonPath("$.set").value(false));
         mvc.perform(as(put("/api/student/availability").contentType(MediaType.APPLICATION_JSON).content(datesBody(free2, free1, free1)), student)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.set").value(true)).andExpect(jsonPath("$.dates.length()").value(2)).andExpect(jsonPath("$.dates[0]").value(free1.toString()));
         // students cannot use the office planner

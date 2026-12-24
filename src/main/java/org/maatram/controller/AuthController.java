@@ -18,20 +18,20 @@ public class AuthController {
         return ResponseEntity.ok(auth.requestOtp(request.email()));
     }
     @PostMapping("/otp/verify")
-    public ResponseEntity<AuthResponse> verifyOtp(@Valid @RequestBody OtpVerify request) {
-        return ResponseEntity.ok(auth.verifyOtp(request.email(),request.code()));
+    public ResponseEntity<AuthResponse> verifyOtp(@RequestHeader(value = "X-Own-Phone", required = false) String phone, @Valid @RequestBody OtpVerify request) {
+        return ResponseEntity.ok(auth.keepOnPhone(auth.verifyOtp(request.email(),request.code()), phone != null));
     }
     @PostMapping("/google")
-    public ResponseEntity<AuthResponse> verifyGoogle(@Valid @RequestBody GoogleVerify request) {
-        return ResponseEntity.ok(auth.verifyGoogle(request.idToken()));
+    public ResponseEntity<AuthResponse> verifyGoogle(@RequestHeader(value = "X-Own-Phone", required = false) String phone, @Valid @RequestBody GoogleVerify request) {
+        return ResponseEntity.ok(auth.keepOnPhone(auth.verifyGoogle(request.idToken()), phone != null));
     }
     @PostMapping("/login")
-    public ResponseEntity<AuthResponse> login(@Valid @RequestBody PasswordLogin request) {
-        return ResponseEntity.ok(auth.loginWithPassword(request.email(),request.password(),request.portal()));
+    public ResponseEntity<AuthResponse> login(@RequestHeader(value = "X-Own-Phone", required = false) String phone, @Valid @RequestBody PasswordLogin request) {
+        return ResponseEntity.ok(auth.keepOnPhone(auth.loginWithPassword(request.email(),request.password(),request.portal()), phone != null));
     }
     @PostMapping("/register")
-    public ResponseEntity<AuthResponse> register(@Valid @RequestBody PasswordSet request) {
-        return ResponseEntity.ok(auth.register(request.email(),request.code(),request.password()));
+    public ResponseEntity<AuthResponse> register(@RequestHeader(value = "X-Own-Phone", required = false) String phone, @Valid @RequestBody PasswordSet request) {
+        return ResponseEntity.ok(auth.keepOnPhone(auth.register(request.email(),request.code(),request.password()), phone != null));
     }
     @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.DemoService demo;
     public record DemoRequest(String role) {}

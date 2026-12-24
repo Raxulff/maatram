@@ -315,7 +315,7 @@ public class StaffController {
             boolean noRange = (Boolean) m.get("noRange"), noDays = (Boolean) m.get("noDays");
             String what = noRange && noDays ? "your travel range and the days you are free" : noRange ? "your travel range" : "the days you are free";
             notificationRepo.save(new Notification((Long) m.get("userId"), "AVAILABILITY_REMINDER", null,
-                    "Reminder from your " + (me.getRole() == Role.ANCHOR ? "college anchor" : "zone in-charge") + ": set " + what + " in Availability, so you can be picked for events."));
+                    "Reminder from your " + (me.getRole() == Role.ANCHOR ? "college anchor" : "zone in-charge") + ": set " + what + " in Availability, so we can find volunteering for you."));
             sent++;
         }
         lastReminder.put(me.getId(), java.time.Instant.now());
@@ -407,7 +407,7 @@ public class StaffController {
         java.time.LocalDate today = org.maatram.service.Ist.today();
         Map<Long, Integer> points = new HashMap<>();
         for (Contribution c : contributions.findByStatus(ContributionStatus.VERIFIED)) points.merge(c.getStudent().getId(), org.maatram.service.VolunteerPoints.of(c), Integer::sum);
-        Map<Long, long[]> att = new HashMap<>();                     // [attended with entry and exit, no-shows]
+        Map<Long, long[]> att = new HashMap<>();                     // [attended, no-shows]
         for (Attendance a : attendanceRepo.findAll()) {
             long[] x = att.computeIfAbsent(a.getStudent().getId(), k -> new long[2]);
             if (a.completed()) x[0]++;
@@ -458,7 +458,6 @@ public class StaffController {
     private static String outcome(EventApplication a, Attendance at) {
         if (at != null && at.completed()) return "Attended";
         if (at != null && at.getStatus() == AttendanceStatus.ABSENT) return "Absent";
-        if (at != null && at.getStatus() == AttendanceStatus.PRESENT) return "Entry only";
         if (a == null) return "";
         return switch (a.getStatus()) {
             case SELECTED -> a.getEvent().getStatus() == EventStatus.COMPLETED ? "No attendance" : "Has a seat";
@@ -551,12 +550,12 @@ public class StaffController {
                     c.getStatus() == ContributionStatus.VERIFIED ? org.maatram.service.VolunteerPoints.of(c) : 0, c.getProofUrl(), c.getRejectReason());
 
         org.maatram.service.Excel.Table v = x.table("Maatram volunteering", "Maatram volunteering of " + p.getName(),
-                "Volunteering", "Date", "Venue", "Outcome", "Entry", "Exit", "Eagerness", "Joined automatically");
+                "Volunteering", "Date", "Venue", "Outcome", "Came at", "Eagerness", "Joined automatically");
         for (EventApplication a : apps) {
             Event e = a.getEvent(); Attendance at = att.get(e.getId());
             boolean hide = e.homeVisit() && a.getStatus() != ApplicationStatus.SELECTED;
             v.row(e.getTitle(), e.getStartAt().atZone(org.maatram.service.Ist.ZONE).toLocalDate(), hide ? "Home visit" : e.getVenue(), outcome(a, at),
-                    at == null ? null : new org.maatram.service.Excel.Time(at.getCheckInAt()), at == null ? null : new org.maatram.service.Excel.Time(at.getCheckOutAt()),
+                    at == null ? null : new org.maatram.service.Excel.Time(at.getCheckInAt()),
                     a.getEagerness() == null ? "" : a.getEagerness().name(), a.isAutoJoined());
         }
         return x.download("maatram-" + org.maatram.service.Excel.slug(p.getName()) + "-volunteering.xlsx");

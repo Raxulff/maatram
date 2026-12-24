@@ -181,7 +181,7 @@ public class DemoDataSeed {
             int presentPct = pl.target() == EventStatus.ONGOING ? 55 : 86;
             for (EventApplication a : applications.findByEvent(e)) {
                 if (a.getStatus() != ApplicationStatus.SELECTED || rnd.nextInt(100) >= presentPct) continue;
-                attendance.manual(mod, e.getId(), a.getStudent().getEmail(), rnd.nextInt(10) == 0 ? AttendanceStatus.LATE : AttendanceStatus.PRESENT, "Checked in at the venue");
+                attendance.manual(mod, e.getId(), a.getStudent().getId(), null, AttendanceStatus.PRESENT, "Checked in at the venue", null);
             }
             if (pl.target() == EventStatus.COMPLETED) attendance.complete(mod, e.getId());
         }

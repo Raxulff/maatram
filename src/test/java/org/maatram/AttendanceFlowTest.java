@@ -77,7 +77,7 @@ class AttendanceFlowTest {
                 .content(json("email", speaker.getEmail(), "role", "SPEAKER")), mod)).andExpect(status().isOk());
 
         // QR is not available until attendance is opened; only an official opens it (student helpers cannot)
-        mvc.perform(as(get("/api/student/events/" + e.getId() + "/qr"), present)).andExpect(status().isConflict());
+        mvc.perform(as(post("/api/staff/events/" + e.getId() + "/attendance/scan").contentType(MediaType.APPLICATION_JSON).content("{\"token\":\"" + qr(e, present) + "\"}"), mod)).andExpect(status().isConflict());
         mvc.perform(as(post("/api/staff/events/" + e.getId() + "/attendance/open"), speaker)).andExpect(status().isForbidden());
         mvc.perform(as(post("/api/staff/events/" + e.getId() + "/attendance/open"), spoc)).andExpect(status().isForbidden());
         mvc.perform(as(post("/api/staff/events/" + e.getId() + "/attendance/open"), mod)).andExpect(status().isOk());
@@ -85,17 +85,16 @@ class AttendanceFlowTest {
         // non-selected students cannot get a QR
         mvc.perform(as(get("/api/student/events/" + e.getId() + "/qr"), outsider)).andExpect(status().isForbidden());
 
-        // scan: only the SPOC; valid once, reuse rejected, tampering rejected
+        // scan: only the SPOC; tampering rejected; scanning the same phone again is fine and changes nothing
         String token = qr(e, present);
         scan(e, speaker, token, 403);
         scan(e, spoc, token + "x", 400);
         scan(e, spoc, token, 200);                                   // one scan: present
-        scan(e, spoc, token, 409);                                   // the same QR cannot be used twice
+        scan(e, spoc, token, 200);                                   // the camera saw it twice: still present, no error
+        assertEquals(1, attendance.findByEvent(e).size());
         assertEquals(AttendanceStatus.PRESENT, attendance.findByEventAndStudent(e, present).orElseThrow().getStatus());
         assertEquals(AttendanceMethod.QR, attendance.findByEventAndStudent(e, present).orElseThrow().getMethod());
-        assertNotNull(attendance.findByEventAndStudent(e, present).orElseThrow().getCheckInAt());
-        assertNotNull(attendance.findByEventAndStudent(e, present).orElseThrow().getCheckOutAt());   // one scan is the whole visit
-        mvc.perform(as(get("/api/student/events/" + e.getId() + "/qr"), present)).andExpect(status().isConflict());   // nothing left to scan
+        assertTrue(attendance.findByEventAndStudent(e, present).orElseThrow().completed());          // one scan is the whole visit
 
         scan(e, spoc, qr(e, leftEarly), 200);
         // a helper who is no longer selected loses their powers at once
@@ -103,11 +102,13 @@ class AttendanceFlowTest {
         scan(e, spoc, qr(e, absent), 403);
         sa.setStatus(ApplicationStatus.SELECTED); apps.save(sa);
 
-        // expired token (older than 30s) is rejected
-        String old = oldToken(e, absent);
-        scan(e, spoc, old, 410);
+        // a picture of an old QR is refused, and so is one with a changed time
+        long slot = System.currentTimeMillis() / org.maatram.service.AttendanceCodes.OWN_STEP;
+        scan(e, spoc, codes.own(e.getId(), absent.getId(), slot - 5), 410);
+        String[] parts = codes.own(e.getId(), absent.getId(), slot - 5).split("-");
+        scan(e, spoc, String.join("-", parts[0], parts[1], parts[2], Long.toString(slot, 36), parts[4]), 400);
 
-        // manual: officials only; reason is mandatory; walk-ins allowed; edits are audited
+        // by hand: officials only; no reason needed; walk-ins allowed; every change is in the audit trail
         mvc.perform(as(post("/api/staff/events/" + e.getId() + "/attendance/manual").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"email\":\"" + walkIn.getEmail() + "\",\"status\":\"PRESENT\",\"reason\":\"x\"}"), speaker)).andExpect(status().isForbidden());
         mvc.perform(as(post("/api/staff/events/" + e.getId() + "/attendance/manual").contentType(MediaType.APPLICATION_JSON)
@@ -122,10 +123,7 @@ class AttendanceFlowTest {
         mvc.perform(as(post("/api/staff/events/" + e.getId() + "/complete"), speaker)).andExpect(status().isForbidden());
         mvc.perform(as(post("/api/staff/events/" + e.getId() + "/complete"), spoc)).andExpect(status().isForbidden());
         mvc.perform(as(post("/api/staff/events/" + e.getId() + "/complete"), mod)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.markedAbsent").value(3)).andExpect(jsonPath("$.noExit").value(0));
-        // one scan already counted them: nothing is waiting for an exit
-        mvc.perform(as(post("/api/staff/events/" + e.getId() + "/attendance/checkout").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"email\":\"" + leftEarly.getEmail() + "\"}"), mod)).andExpect(status().isConflict());   // already out
+                .andExpect(jsonPath("$.markedAbsent").value(3));
         assertEquals(ContributionStatus.VERIFIED, contributions.findByStudent(leftEarly).get(0).getStatus());
         assertEquals(AttendanceStatus.ABSENT, attendance.findByEventAndStudent(e, absent).orElseThrow().getStatus());
         for (User u : new User[]{present, walkIn}) {
@@ -146,31 +144,5 @@ class AttendanceFlowTest {
         mvc.perform(as(get("/api/office/events/" + e.getId() + "/audit"), mod)).andExpect(status().isOk());
     }
 
-    /** A correctly signed token that is 40s old, built through the service by faking issue time. */
-    private String oldToken(Event e, User s) throws Exception {
-        String fresh = qr(e, s);
-        String[] p = fresh.split("\\.");
-        String payload = new String(java.util.Base64.getUrlDecoder().decode(p[0]));
-        String[] f = payload.split("\\.");
-        String forged = f[0] + "." + f[1] + "." + (Long.parseLong(f[2]) - 40_000) + "." + f[3];
-        // signature won't match a forged payload -> must be rejected as invalid (400), proving tamper protection
-        String tok = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(forged.getBytes()) + "." + p[1];
-        mvc.perform(as(post("/api/staff/events/" + e.getId() + "/attendance/scan").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"token\":\"" + tok + "\"}"), spocFor(e))).andExpect(status().isBadRequest());
-        return signedOld(e, s);
-    }
-
-    @Autowired EventRoleRepository roleRepo;
-    @Autowired org.maatram.service.AttendanceService attendanceService;
-    private User spocFor(Event e) {
-        return roleRepo.findByEvent(e).stream().filter(r -> r.getRole() == EventRoleType.SPOC).findFirst().orElseThrow().getUser();
-    }
-    /** Signs an old payload with the same key the service uses (reflection on the private hmac). */
-    private String signedOld(Event e, User s) throws Exception {
-        String payload = s.getId() + "." + e.getId() + "." + (System.currentTimeMillis() - 40_000) + "." + UUID.randomUUID().toString().replace("-", "");
-        var m = org.maatram.service.AttendanceService.class.getDeclaredMethod("hmac", String.class);
-        m.setAccessible(true);
-        String sig = (String) m.invoke(org.springframework.test.util.AopTestUtils.getTargetObject(attendanceService), payload);
-        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(payload.getBytes()) + "." + sig;
-    }
+    @Autowired org.maatram.service.AttendanceCodes codes;
 }

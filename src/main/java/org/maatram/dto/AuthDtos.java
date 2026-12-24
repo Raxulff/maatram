@@ -11,5 +11,5 @@ public class AuthDtos {
     public record PasswordSet(@Email @NotBlank String email, @NotBlank String code,
                               @NotBlank @jakarta.validation.constraints.Size(min = 8, max = 72) String password) {}
     public record AuthResponse(String token, long expiresInSeconds, MeResponse user) {}
-    public record MeResponse(long id, String email, String role, boolean hasProfile, String profileStatus, String college, String zone) {}
+    public record MeResponse(long id, String email, String role, boolean hasProfile, String profileStatus, String college, String zone, String name) {}
 }

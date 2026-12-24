@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maatram Planner: How It Works</title>
+<meta name="claude:search" content="A one-screen animated story: a palm seed plantation needs 5 people and 12 students say yes, all starting at zero. Press Next to see the lucky draw, how credits grow, what points do, test cases with different points, and a try-any-mix screen. Gold background, very little text, works on a phone.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap">
+<style>
+/* One screen, one button. 12 students stand in line and walk to 5 pits; the headline says the rest. */
+:root { color-scheme: light dark; --bg: light-dark(#f8cd2e, #1f1a12); --ink: light-dark(#1f1a12, #fbf1d3); --card: light-dark(#fffaf0, #35290f); --land: light-dark(#eeb90f, #2c2415); --soft: light-dark(#5e4a12, #d2c08d);
+  --up: light-dark(#11663a, #6fe0a1); --dn: light-dark(#a82a12, #ff9d80); --go: light-dark(#11663a, #1c7a49); --leaf: light-dark(#1c7a49, #3fa56c); --soil: light-dark(#6b4312, #8a5a22); --hair: light-dark(#2a1a10, #6b452c); }
+:root[data-theme=light] { color-scheme: light; } :root[data-theme=dark] { color-scheme: dark; }
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 700 16px/1.3 "Plus Jakarta Sans", system-ui, sans-serif; overflow: hidden; }
+main { height: 100%; max-width: 860px; margin: auto; padding: clamp(10px, 2.6vh, 28px) 14px; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 8px; }
+header { min-height: 122px; text-align: center; display: grid; align-content: center; gap: 4px; }
+header p { margin: 0; min-height: 21px; }
+#tag { font-weight: 800; } #sub { color: var(--soft); }
+h1 { margin: 0; font: 700 clamp(26px, 5vw, 44px)/1.08 Fraunces, Georgia, serif; text-wrap: balance; }
+.in { animation: in .45s both; }
+@keyframes in { from { opacity: 0; transform: translateY(14px); } }
+
+#stage { position: relative; container-type: size; }
+#land { position: absolute; inset: 0 0 52%; border-radius: 26px; background: var(--land); transition: opacity .3s; }
+.pit { position: absolute; left: calc(var(--x) * 1%); bottom: 8%; width: min(15cqw, 92px); height: 20cqh; transform: translateX(-50%); }
+.pit::before { content: ""; position: absolute; left: 8%; right: 8%; bottom: 0; height: 26%; border-radius: 50%; background: var(--soil); }
+.palm { position: absolute; left: 50%; bottom: 10%; height: 92%; transform: translateX(-50%) scale(0); transform-origin: 50% 100%; transition: transform .7s cubic-bezier(.3, 1.5, .5, 1); overflow: visible; }
+.grown .palm { transform: translateX(-50%) scale(1); }
+#grove { position: absolute; left: 0; right: 0; top: 5%; display: flex; justify-content: center; gap: min(1.6cqw, 10px); height: 9cqh; }
+#grove svg { height: 100%; animation: in .4s both; }
+/* the last picture: every palm that was planted, in full size */
+#grove.big { inset: 5% 3%; height: auto; display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; justify-items: center; align-items: center; } #grove.big svg { height: 15cqh; animation-delay: calc(var(--n) * .06s); } #grove.big ~ .pit { opacity: 0; }
+.p { position: absolute; left: 0; top: 0; width: 15.6cqw; display: flex; flex-direction: column; align-items: center; transform: translate(calc(var(--x) * 1cqw - 50%), calc(var(--y) * 1cqh - 50%)); transition: transform .8s cubic-bezier(.3, .9, .3, 1), opacity .3s; }
+.p > svg { height: min(13cqh, 15cqw, 78px); overflow: visible; transition: transform .2s; }
+.pill { min-width: 44px; height: 24px; margin-top: -3px; padding: 0 7px; border-radius: 24px; background: var(--card); display: grid; place-items: center; font-size: 14px; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; position: relative; z-index: 1; }
+.pos { color: var(--up); } .neg { color: var(--dn); }
+.p.hl .pill, .p.win .pill { background: var(--ink); color: var(--bg); }
+.p.hl > svg { transform: translateY(-5px); }
+.chg { position: absolute; left: 50%; top: -20px; z-index: 2; padding: 3px 9px; border-radius: 30px; background: var(--card); font-size: 16px; font-weight: 800; opacity: 0; transform: translateX(-50%); }
+.chg.pop { animation: pop .6s both; }
+@keyframes pop { from { opacity: 0; transform: translate(-50%, 24px) scale(.4); } 65% { opacity: 1; transform: translate(-50%, -4px) scale(1.15); } to { opacity: 1; transform: translate(-50%, 0); } }
+.panel #land, .panel .p { opacity: 0 !important; pointer-events: none; }
+
+#panel { position: absolute; inset: 0; visibility: hidden; }
+.panel #panel { visibility: visible; }
+.cards { height: 100%; display: grid; align-content: center; gap: 10px; max-width: 600px; margin: auto; }
+.cards > div { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: clamp(9px, 2cqh, 16px) 20px; border-radius: 20px; background: var(--card); font-size: clamp(16px, 2.6cqw, 22px); animation: in .45s calc(var(--n) * .28s) both; }
+.cards strong { font-size: 1.45em; font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cards .bar { flex: 1; max-width: 240px; height: 18px; border-radius: 20px; background: var(--land); overflow: hidden; }
+.cards .bar i { display: block; height: 100%; width: var(--w); border-radius: 20px; background: var(--go); animation: grow 1.4s .5s cubic-bezier(.2, .8, .3, 1) both; transform-origin: 0 0; }
+@keyframes grow { from { transform: scaleX(0); } }
+.cards .big { flex-direction: column; align-items: flex-start; gap: 2px; } .cards .big strong { font-size: clamp(28px, 6cqw, 44px); font-family: Fraunces, Georgia, serif; }
+.cards .rule { justify-content: flex-start; } .rule b { flex: none; width: 46px; height: 46px; border-radius: 50%; background: var(--ink); color: var(--card); display: grid; place-items: center; font-size: 22px; } .rule span { font-weight: 800; font-size: 1.12em; } .rule small { display: block; font-size: .72em; color: var(--soft); }
+
+.cols, .row > div { display: grid; grid-template-columns: minmax(50px, 1fr) minmax(62px, .9fr) minmax(62px, .9fr) minmax(108px, 1.6fr); align-items: center; gap: 8px; }
+.cols { height: 30px; padding: 0 12px; font-size: 14px; text-align: center; } .cols > :first-child { text-align: left; white-space: nowrap; }
+#rows { position: absolute; inset: 30px 0 0; }
+.row { position: absolute; left: 0; right: 0; top: 0; height: min(100% / 8, 60px); padding: 2.5px 0; transform: translateY(calc(var(--i) * 100%)); transition: transform .75s cubic-bezier(.3, .9, .3, 1); }
+.row > div { height: 100%; padding: 0 12px; border-radius: 14px; background: var(--card); text-align: center; font-size: 16px; } .row > div > :first-child { text-align: left; }
+.num { font-weight: 800; font-variant-numeric: tabular-nums; }
+button.num { justify-self: center; min-width: 58px; height: min(100%, 38px); border-radius: 12px; border: 2px solid currentColor; background: none; font: inherit; font-weight: 800; cursor: pointer; }
+.res { justify-self: stretch; padding: 3px 6px; border-radius: 11px; font-size: 15px; line-height: 1.12; font-weight: 800; opacity: 0; } .res small { display: block; font-size: 12px; font-weight: 700; }
+.res.on { opacity: 1; animation: in .35s both; } .res.go { background: var(--go); color: #fff; }
+#mix { justify-self: center; min-height: 28px; padding: 0 16px; border: 0; border-radius: 20px; background: var(--ink); color: var(--bg); font: 800 14px "Plus Jakarta Sans", system-ui, sans-serif; cursor: pointer; }
+
+footer { display: grid; justify-items: center; gap: 10px; }
+#bar { width: min(300px, 80vw); height: 7px; border-radius: 7px; background: color-mix(in srgb, var(--ink) 22%, transparent); overflow: hidden; } #bar i { display: block; height: 100%; border-radius: 7px; background: var(--ink); transform-origin: 0 0; transition: transform .4s; }
+#next { min-width: min(300px, 80vw); min-height: 58px; border: 0; border-radius: 60px; background: var(--ink); color: var(--bg); font: 800 21px "Plus Jakarta Sans", system-ui, sans-serif; cursor: pointer; }
+button:focus-visible { outline: 4px solid var(--card); outline-offset: 3px; }
+#next:active { transform: scale(.97); }
+@media (max-height: 640px) { header { min-height: 92px; } h1 { font-size: 24px; } #next { min-height: 48px; } header p { min-height: 18px; font-size: 14px; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01s !important; animation-delay: 0s !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header aria-live="polite"><p id="tag"></p><h1 id="say">Palm seeds to plant. 5 people needed.</h1><p id="sub"></p></header>
+  <div id="stage"><div id="land"><div id="grove"></div></div><div id="panel"></div></div>
+  <footer><div id="bar" aria-hidden="true"><i></i></div><button id="next" type="button">Next</button></footer>
+</main>
+<script>
+/* The seat rule, the same as Allocator.java in the app (checked against it with 4,000 random mixes). */
+const RULE = (() => {
+  const M = (1n << 64n) - 1n, mix = z => { z = (z ^ z >> 30n) * 0xbf58476d1ce4e5b9n & M; z = (z ^ z >> 27n) * 0x94d049bb133111ebn & M; return z ^ z >> 31n; };
+  const draw = (ev, st) => Number(mix(((BigInt(ev) * 0x9E3779B97F4A7C15n & M ^ BigInt(st + 1) * 0xC2B2AE3D27D4EB4Fn & M) + 0x9E3779B97F4A7C15n) & M) >> 11n) / 2 ** 53;
+  const speed = p => 1 + Math.min(1, p / 50), R = v => Math.round(v * 1e6) / 1e6;
+  const earned = (pts, places) => {
+    const s = pts.map(speed), n = s.length, out = Array(n).fill(0), full = Array(n).fill(false); if (places >= n) return out.fill(1);
+    for (let left = places; ;) { const total = s.reduce((a, v, i) => a + (full[i] ? 0 : v), 0); let k = 0;
+      s.forEach((v, i) => { if (!full[i] && left * v / total > 1) { full[i] = true; out[i] = 1; k++; } });
+      if (!k) { s.forEach((v, i) => { if (!full[i]) out[i] = left * v / total; }); return out; } left -= k; } };
+  // most credits first; equal credits: more points first; all equal: a lucky draw
+  const order = (c, p, ev) => c.map((_, i) => i).sort((a, b) => R(c[b]) - R(c[a]) || p[b] - p[a] || draw(ev, a + 1) - draw(ev, b + 1) || a - b);
+  const after = (c, p, o, places) => { const e = earned(p, Math.min(places, p.length)); return c.map((v, i) => R(v + e[i] - (o.indexOf(i) < places ? 1 : 0))); };
+  return { order, after, earned };
+})();
+if (typeof document !== 'undefined') {
+  const $ = i => document.getElementById(i), stage = $('stage'), N = 12, PLACES = 5;
+  const num = v => { const n = Math.round(v * 100); return (n < 0 ? '−' : '') + Math.abs(n); }, sign = v => v > 0 ? 'pos' : v < 0 ? 'neg' : '';
+  const zero = Array(N).fill(0), day = [], fav = i => [0, 1, 2, 3, 4].map(k => i[k]);
+  for (let e = 1, c = zero; e <= 3; e++) { const o = RULE.order(c, zero, e); day.push({ c, o, a: RULE.after(c, zero, o, PLACES) }); c = day[e - 1].a; }
+  const byCredits = (c, first = []) => [...first, ...c.map((_, i) => i).filter(i => !first.includes(i)).sort((a, b) => c[b] - c[a] || a - b)];
+  const share = day[0].c.map(() => 5 / 12), minus = o => zero.map((_, i) => fav(o).includes(i) ? -1 : 0), add = (a, b) => a.map((v, i) => v + b[i]);
+  const card = rows => rows.map(([a, b], n) => `<div style="--n:${n}"><span>${a}</span><strong>${b}</strong></div>`).join('');
+
+  // ---- the test cases: 8 students, 5 places ----
+  const P8 = [10, 0, 50, 3, 100, 20, 10, 30], Z8 = Array(8).fill(0), first8 = RULE.after(Z8, P8, RULE.order(Z8, P8, 12), 5);
+  const T = [
+    { h: 'All at 0', s: 'Lucky draw', c: Z8, p: Z8, ev: 11 },
+    { h: 'First time, different points', s: 'Same credits, so more points goes first', c: Z8, p: P8, ev: 12 },
+    { h: 'Same 8 students, next plantation', s: 'Whoever waited goes first. Even with 0 points.', c: first8, p: P8, ev: 13 },
+    { h: 'Same points, different credits', s: 'Credits first. The last place is a lucky draw.', c: [.42, 0, .42, 0, 0, .42, 0, .42], p: Array(8).fill(10), ev: 14 },
+    { h: 'Cibi did not come last time', s: 'That cost 100 credits more. 50 points don’t help.', c: [-.58, .42, -1.58, .42, -.58, .42, -.58, .42], p: [0, 0, 50, 0, 10, 0, 20, 0], ev: 15 },
+    { h: 'Devi is new', s: 'Before those who just went, after those who wait', c: [-.58, .42, -.58, 0, .42, -.58, .42, -.58], p: [50, 0, 20, 0, 10, 30, 3, 10], ev: 16 },
+    { h: 'Only 4 say yes', s: 'All 4 go. Nobody loses credits.', c: [0, .42, -.58, 0], p: [0, 50, 10, 3], ev: 17 },
+    { h: 'Cibi cannot come after all', s: 'Tells us in time: costs nothing, the next one goes', c: Z8, p: P8, ev: 12, back: 1 }
+  ];
+  const NAMES = ['Anu', 'Bala', 'Cibi', 'Devi', 'Elan', 'Guna', 'Indu', 'Kani'];
+
+  const F = [
+    { say: 'Palm seeds to plant. 5 people needed.', hide: 1 },
+    { say: '12 students say yes', pill: 'Yes!' },
+    { say: 'First time: everyone is at 0', sub: '0 points and 0 credits', cr: zero },
+    { say: 'All equal? Lucky draw!', sub: 'Nobody needs points to get in', cr: zero, spin: fav(day[0].o), at: fav(day[0].o) },
+    { say: '5 places = 500 credits', sub: 'Shared by all 12 who said yes', cr: share, ch: share, at: fav(day[0].o), stay: 1 },
+    { say: 'Going uses 100 credits', sub: 'Those who wait keep theirs', cr: day[0].a, ch: minus(day[0].o), at: fav(day[0].o), stay: 1 },
+    { tag: '2nd plantation', say: 'Most credits go first', sub: '7 waited. 5 of them go now.', cr: day[1].c, at: fav(day[1].o), walk: 1, grove: 5 },
+    { tag: '2nd plantation', say: 'Two still wait. Now they have the most.', cr: day[1].a, ch: share, then: minus(day[1].o), at: fav(day[1].o), stay: 1, grove: 5 },
+    { tag: '3rd plantation', say: 'They go first, for sure', sub: 'The other 3 places: lucky draw', cr: day[2].c, at: fav(day[2].o), walk: 1, grove: 10 },
+    { tag: 'After 3 plantations', say: 'Everyone has gone', sub: 'Nobody went twice while someone still waited', pill: day.reduce((n, d) => (fav(d.o).forEach(i => n[i]++), n), Array(N).fill(0)).map(n => n + '×'), grove: 15 },
+    { say: 'So what are points?', sub: 'Volunteering you did before, checked by Maatram', html: card([['Palm seeds', 10], ['School visit', 10], ['Home visit', 10], ['Phone calls', 3], ['Other', 15]]) },
+    { say: 'Points make credits grow faster', sub: '0 points still grow. 50 points grow twice as fast.', html: [[0, 50, '1×'], [25, 75, '1.5×'], [50, 100, '2×']].map(([a, w, b], n) => `<div style="--n:${n}"><span>${a} points</span><span class="bar" style="--w:${w}%"><i style="animation-delay:${.5 + n * .28}s"></i></span><strong>${b}</strong></div>`).join('') },
+    { say: 'The whole rule', html: [['Most credits', 'who waited longest'], ['Same credits? More points', 'who helped more before'], ['All the same? Lucky draw', 'everyone has the same chance']].map(([a, b], n) => `<div class="rule" style="--n:${n}"><b>${n + 1}</b><span>${a}<small>${b}</small></span></div>`).join('') },
+    ...T.map((t, i) => ({ tag: `Test ${i + 1} of ${T.length}`, say: t.h, sub: t.s, test: t })),
+    { say: 'Every mix, tested', sub: 'With the app’s real code', html: [['5,764,801', 'mixes of points for 5 places. Wrong picks: 0'], ['60,000', 'seasons. Nobody who kept saying yes was left out.'], ['41.7%', 'is a fair chance for 12 students and 5 places. Measured: 41.5% to 41.9%.']].map(([a, b], n) => `<div class="big" style="--n:${n}"><strong>${a}</strong><span>${b}</span></div>`).join('') },
+    { say: 'Try any mix', sub: '8 say yes, 5 can go. Tap a number to change it.', play: 1 }
+  ];
+
+  // ---- drawing ----
+  const palm = '<svg class="palm" viewBox="0 0 60 60" aria-hidden="true"><path d="M30 58c-1-10-1-16 1-26" stroke="var(--soil)" stroke-width="5" fill="none" stroke-linecap="round"/><g fill="var(--leaf)"><path d="M31 33C24 20 12 18 3 25c11-1 19 2 28 8z"/><path d="M31 33C38 20 50 18 58 26c-10-2-18 1-27 7z"/><path d="M31 33C27 21 30 9 39 3c-2 10-3 19-8 30z"/><path d="M31 33C24 26 18 12 21 4c6 8 9 18 10 29z"/><path d="M31 33C22 31 12 35 9 44c8-5 14-8 22-11z"/><path d="M31 33c9-2 18 3 20 12-7-6-12-9-20-12z"/></g></svg>';
+  const skin = ['#a96c42', '#8f5a34', '#bb7d50'], shirt = ['#c23b5a', '#1d6fa5', '#2b7d4f', '#7a4bb0', '#c0561c', '#0f7c80'];
+  const hair = ['<path d="M29 32C26 2 74 2 71 32c6 14 5 26 1 34H28c-4-8-5-20 1-34z"/>', '<path d="M30 28C28 2 72 2 70 28c-10-9-30-9-40 0z"/>', '<path d="M29 30C24 8 40 0 52 5c14-5 24 10 19 25-6-10-12-12-20-10-8 0-16 2-22 10z"/>'];
+  const person = i => { const h = i % 3; return `<div class="p" style="--x:50;--y:80"><span class="chg"></span><svg viewBox="0 0 100 110" aria-hidden="true">${h ? '' : `<g fill="var(--hair)">${hair[0]}</g>`}<path d="M14 110c0-36 14-48 36-48s36 12 36 48z" fill="${shirt[i % 6]}"/><path d="M42 50h16v14c-4 6-12 6-16 0z" fill="#7c4c2a"/><ellipse cx="50" cy="36" rx="19" ry="22" fill="${skin[(i + (i / 3 | 0)) % 3]}"/>${h ? `<g fill="var(--hair)">${hair[h]}</g>` : '<path d="M31 32C30 6 70 6 69 32 62 26 54 22 50 14c-4 8-12 12-19 18z" fill="var(--hair)"/>'}<circle cx="43" cy="37" r="2.4" fill="#1f1a12"/><circle cx="57" cy="37" r="2.4" fill="#1f1a12"/><path d="M43 46q7 6 14 0" fill="none" stroke="#1f1a12" stroke-width="2.4" stroke-linecap="round"/></svg><span class="pill"></span></div>`; };
+  $('land').insertAdjacentHTML('beforeend', [10, 30, 50, 70, 90].map(x => `<div class="pit" style="--x:${x}">${palm}</div>`).join(''));
+  stage.insertAdjacentHTML('beforeend', Array.from({ length: N }, (_, i) => person(i)).join(''));
+  const people = [...stage.querySelectorAll('.p')], pits = [...stage.querySelectorAll('.pit')], calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let at = 0, timers = [];
+  const later = (f, ms) => { if (calm) f(); else timers.push(setTimeout(f, ms)); };
+  const label = (i, v) => { const b = people[i].lastElementChild; b.textContent = typeof v === 'string' ? v : num(v); b.className = 'pill ' + (typeof v === 'string' ? '' : sign(v)); };
+  /* students in a pit stand at the top, the others wait in two rows, best place first */
+  const stand = (going, line) => {
+    going.forEach((i, k) => { people[i].style.setProperty('--x', 10 + 20 * k); people[i].style.setProperty('--y', 17); });
+    line.filter(i => !going.includes(i)).forEach((i, k) => { people[i].style.setProperty('--x', 8.33 + 16.667 * (k % 6)); people[i].style.setProperty('--y', k < 6 ? 63 : 88); });
+  };
+  const grow = on => pits.forEach((p, k) => later(() => p.classList.toggle('grown', on), on ? 700 + k * 130 : 0));
+
+  // ---- the test screens: first as they are, then sorted by the rule, then who goes and why ----
+  const why = (i, o, t) => { const best = o[PLACES]; return best == null ? 'a place for all' : Math.round((t.c[i] - t.c[best]) * 1e4) > 0 ? 'most credits' : t.p[i] > t.p[best] ? 'more points' : 'lucky draw'; };
+  const table = (t, live) => {
+    const o = RULE.order(t.c, t.p, t.ev), gain = RULE.earned(t.p, Math.min(PLACES, t.p.length));
+    const cell = (v, k, i, cls) => live ? `<button type="button" class="num ${cls}" data-k="${k}" data-i="${i}" aria-label="${NAMES[i]}: ${v} ${k === 'p' ? 'points' : 'credits'}, tap to change">${v}</button>` : `<span class="num ${cls}">${v}</span>`;
+    $('panel').innerHTML = `<div class="cols"><span>${live ? '' : t.p.length + ' say yes'}</span><span>Points</span><span>Credits</span>${live ? '<button type="button" id="mix">Mix</button>' : '<span></span>'}</div><div id="rows">${t.c.map((c, i) => `<div class="row" style="--i:${live ? o.indexOf(i) : i}"><div><span>${NAMES[i]}</span>${cell(t.p[i], 'p', i, '')}${cell(num(c), 'c', i, sign(c))}<span class="res"></span></div></div>`).join('')}</div>`;
+    const rows = [...$('panel').querySelectorAll('.row')];
+    const mark = (i, html, go) => { const r = rows[i].querySelector('.res'); r.className = 'res'; void r.offsetWidth; r.className = 'res on' + (go ? ' go' : ''); r.innerHTML = html; };
+    const sort = () => rows.forEach((r, i) => r.style.setProperty('--i', o.indexOf(i)));
+    const tell = (i, k) => k < PLACES ? mark(i, `Goes<small>${why(i, o, t)}</small>`, 1) : mark(i, `Waits<small>gets +${num(gain[i])}</small>`);
+    if (live) { o.forEach(tell); return; }
+    later(sort, 900); o.forEach((i, k) => later(() => tell(i, k), 1800 + k * 170));
+    if (t.back) { later(() => mark(o[t.back], 'Can’t come<small>costs nothing</small>'), 4200); later(() => mark(o[PLACES], 'Goes now<small>next in line</small>', 1), 5000); }
+  };
+  const PV = [0, 3, 10, 25, 50, 100], CV = [-1.58, -.58, -.17, 0, .42, .83], any = a => a[Math.random() * a.length | 0];
+  const mine = { c: Array(8).fill(0), p: [0, 0, 0, 10, 10, 25, 50, 100], ev: 1 };
+  $('panel').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.id === 'mix') { mine.c = mine.c.map(() => any(CV)); mine.p = mine.p.map(() => any(PV)); mine.ev++; }
+    else { const L = b.dataset.k === 'p' ? PV : CV, a = mine[b.dataset.k], i = +b.dataset.i; a[i] = L[(L.indexOf(a[i]) + 1) % L.length]; }
+    const old = [...document.querySelectorAll('.row')].map(r => r.style.getPropertyValue('--i')); table(mine, 1);
+    const now = [...document.querySelectorAll('.row')], to = now.map(r => r.style.getPropertyValue('--i')); now.forEach((r, i) => r.style.setProperty('--i', old[i])); void $('rows').offsetWidth; now.forEach((r, i) => r.style.setProperty('--i', to[i]));
+    (b.id === 'mix' ? $('mix') : document.querySelector(`[data-k="${b.dataset.k}"][data-i="${b.dataset.i}"]`)).focus({ preventScroll: true });
+  };
+
+  const show = () => {
+    const x = F[at]; timers.forEach(clearTimeout); timers = [];
+    $('tag').textContent = x.tag || ''; $('sub').textContent = x.sub || '';
+    const h = $('say'); h.className = ''; void h.offsetWidth; h.className = 'in'; h.textContent = x.say;
+    $('bar').firstElementChild.style.transform = `scaleX(${(at + 1) / F.length})`;
+    $('next').textContent = at === F.length - 1 ? 'Start again' : 'Next';
+    const panel = x.html || x.test || x.play; stage.className = panel ? 'panel' : '';
+    if (x.html) { $('panel').innerHTML = `<div class="cards">${x.html}</div>`; return; }
+    if (x.test) return table(x.test); if (x.play) return table(mine, 1);
+    $('panel').innerHTML = ''; $('grove').className = x.grove === 15 ? 'big' : ''; $('grove').innerHTML = Array.from({ length: x.grove || 0 }, (_, n) => palm.replace('class="palm"', `style="--n:${n}"`)).join('');
+    const before = x.stay ? F[at - 1].cr : x.cr, going = x.at || [];
+    people.forEach((p, i) => { p.className = 'p'; p.firstElementChild.className = 'chg'; p.style.opacity = x.hide ? 0 : 1; if (x.hide) p.style.setProperty('--y', 80); label(i, x.pill ? (Array.isArray(x.pill) ? x.pill[i] : x.pill) : before ? before[i] : ''); });
+    if (x.hide) { grow(false); return; }
+    const line = x.cr && x.at ? byCredits(before, x.spin || x.stay ? [] : x.at) : zero.map((_, i) => i);
+    if (x.spin) {                                     // the lucky draw: a light jumps from head to head, then the five are chosen
+      stand([], line); grow(false); for (let k = 0; k < 16; k++) later(() => people.forEach((p, i) => p.classList.toggle('hl', i === (k * 7 + 3) % N)), 200 + k * 80);
+      later(() => people.forEach((p, i) => { p.classList.remove('hl'); p.classList.toggle('win', x.spin.includes(i)); }), 1550); later(() => { stand(going, line); grow(true); }, 2100);
+    } else if (x.walk) { stand([], line); grow(false); later(() => going.forEach(i => people[i].classList.add('win')), 900); later(() => { stand(going, line); grow(true); }, 1500); }
+    else { stand(going, line); if (!x.stay) grow(false); else pits.forEach(p => p.classList.add('grown')); }
+    // the change pops up above each head and the number below follows it; in the second beat those who go pay their 100
+    const pop = (ch, now) => ch.forEach((c, i) => { if (!c) return; const g = people[i].firstElementChild; g.className = 'chg'; void g.offsetWidth; g.textContent = (c > 0 ? '+' : '') + num(c); g.className = 'chg pop ' + sign(c); label(i, now[i]); });
+    if (x.ch) later(() => pop(x.ch, x.then ? add(before, x.ch) : x.cr), 600);
+    if (x.then) later(() => pop(x.then, x.cr), 2100);
+  };
+  $('next').onclick = () => { at = (at + 1) % F.length; show(); };
+  addEventListener('keydown', e => { if (e.key === 'ArrowRight') $('next').click(); if (e.key === 'ArrowLeft' && at) { at--; show(); } });
+  if (/^#\d+$/.test(location.hash)) at = Math.min(F.length - 1, +location.hash.slice(1) - 1);
+  show();
+}
+</script>
+</body>
+</html>

@@ -89,8 +89,12 @@ class OfficeFeaturesTest {
         mvc.perform(as(json(post("/api/student/events/" + id + "/report"), "{\"text\":\"x\",\"link\":\"http://x\"}"), seated)).andExpect(status().isBadRequest());
         mvc.perform(as(get("/api/student/events/" + id + "/report"), seated)).andExpect(jsonPath("$.filled").value(true)).andExpect(jsonPath("$.count").value(40));
 
-        // once the volunteering is over, the form is closed
-        e.setStatus(EventStatus.COMPLETED); events.save(e);
+        // finished: the details can still be written for two days, then the form is closed
+        e = events.findById(id).orElseThrow(); e.setStatus(EventStatus.COMPLETED); e.setStartAt(Instant.now().minus(30, ChronoUnit.HOURS)); e.setEndAt(Instant.now().minus(26, ChronoUnit.HOURS)); events.save(e);
+        mvc.perform(as(json(post("/api/student/events/" + id + "/report"), "{\"text\":\"Planted 40 seeds\"}"), seated)).andExpect(status().isOk());
+        mvc.perform(as(get("/api/student/events/" + id + "/report"), seated)).andExpect(jsonPath("$.open").value(true));
+        e = events.findById(id).orElseThrow(); e.setEndAt(Instant.now().minus(49, ChronoUnit.HOURS)); events.save(e);
+        mvc.perform(as(get("/api/student/events/" + id + "/report"), seated)).andExpect(jsonPath("$.open").value(false));
         mvc.perform(as(json(post("/api/student/events/" + id + "/report"), "{\"text\":\"late\"}"), seated)).andExpect(status().isConflict());
         mvc.perform(as(get("/api/student/events/" + id + "/report"), seated)).andExpect(jsonPath("$.text").value("Planted 40 seeds"));
     }

@@ -207,13 +207,13 @@ class AutomationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.repeat[0]").value("SATURDAY")).andExpect(jsonPath("$.dates[0]").value(ticked.toString()));
         mvc.perform(as(get("/api/student/availability"), s)).andExpect(jsonPath("$.repeat", contains("SATURDAY")));
 
-        // a Saturday six weeks out (beyond the 30 ticked days) is free; a Sunday is not
+        // a Saturday six weeks out (beyond the calendar) is free; for a Sunday we do not know yet
         LocalDate sat = today.plusWeeks(6).with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY));
         Event onSat = event("Saturday drive", null, EventStatus.PUBLISHED, sat.atTime(9, 0).atZone(Ist.ZONE).toInstant(), 5, 0);
         Event onSun = event("Sunday drive", null, EventStatus.PUBLISHED, sat.plusDays(1).atTime(9, 0).atZone(Ist.ZONE).toInstant(), 5, 0);
         mvc.perform(as(get("/api/student/events"), s))
                 .andExpect(jsonPath("$[?(@.id==" + onSat.getId() + ")].availability", hasItem("FREE")))
-                .andExpect(jsonPath("$[?(@.id==" + onSun.getId() + ")].availability", hasItem("NOT_FREE")));
+                .andExpect(jsonPath("$[?(@.id==" + onSun.getId() + ")].availability", hasItem("UNKNOWN")));
 
         // the planner's best days count the weekly days
         LocalDate nextSat = today.with(TemporalAdjusters.nextOrSame(DayOfWeek.SATURDAY));
@@ -345,18 +345,18 @@ class AutomationTest {
         assertEquals(AttendanceStatus.ABSENT, attendance.findByEventAndStudent(e, absent).orElseThrow().getStatus());
 
         // the zone in-charge and the office are told the report is ready
-        String report = "Report ready for Awareness camp: 1 attended, 1 absent, 1 without exit. Download it from Attendance.";
+        String report = "Report ready for Awareness camp: 2 attended, 1 absent. Download it from Attendance.";
         assertEquals(report, notes(zic, "EVENT_REPORT").get(0).getMessage());
         assertEquals(report, notes(mod, "EVENT_REPORT").get(0).getMessage());
         assertTrue(notes(stranger, "EVENT_REPORT").isEmpty());
 
         mvc.perform(as(get("/api/office/events/" + e.getId() + "/summary"), zic)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.attended").value(1)).andExpect(jsonPath("$.absent").value(1)).andExpect(jsonPath("$.noExit").value(1))
+                .andExpect(jsonPath("$.attended").value(2)).andExpect(jsonPath("$.absent").value(1))
                 .andExpect(jsonPath("$.walkIns").value(1)).andExpect(jsonPath("$.selected").value(2)).andExpect(jsonPath("$.confirmed").value(2))
                 .andExpect(jsonPath("$.lateDrops").value(0))
                 .andExpect(jsonPath("$.byCollege[0].college").value("Automation Test College"))
-                .andExpect(jsonPath("$.byCollege[0].attended").value(1)).andExpect(jsonPath("$.byCollege[0].absent").value(1))
-                .andExpect(jsonPath("$.absentNames", contains("Absent Anu"))).andExpect(jsonPath("$.noExitNames", contains("Walk In Wasim")));
+                .andExpect(jsonPath("$.byCollege[0].attended").value(2)).andExpect(jsonPath("$.byCollege[0].absent").value(1))
+                .andExpect(jsonPath("$.absentNames", contains("Absent Anu")));
         mvc.perform(as(get("/api/office/events/" + e.getId() + "/summary"), stranger)).andExpect(status().isNotFound());
 
         // Excel: roster, full report, students and events

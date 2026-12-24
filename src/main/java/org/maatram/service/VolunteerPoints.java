@@ -4,8 +4,8 @@ import org.maatram.model.*;
 import java.util.Collection;
 
 /**
- * Points for accepted volunteering, used to share seats fairly: students with fewer points get seats first,
- * students who already did a lot go to the waiting list.
+ * Points for accepted volunteering. They make a student's seat credits grow faster (up to double, see Allocator),
+ * and go first when credits are equal. Nobody needs points to get a seat.
  *   physical verification 10, tele-verification 3, palm seeds 10, school visit 10, other volunteering 15.
  *   Claimed volunteering gets the points of its type. A Maatram volunteering attended gives no points.
  */

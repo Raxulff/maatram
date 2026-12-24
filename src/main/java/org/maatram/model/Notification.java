@@ -4,7 +4,7 @@ import jakarta.persistence.*;
 import java.time.Instant;
 
 @Entity
-@Table(name = "notifications")
+@Table(name = "notifications", indexes = { @Index(name = "idx_notifications_user", columnList = "user_id"), @Index(name = "idx_notifications_event", columnList = "event_id") })
 @EntityListeners(org.maatram.service.NotificationPushListener.class)   // every saved notification also goes out as a phone alert
 public class Notification {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)

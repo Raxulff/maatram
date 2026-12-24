@@ -15,4 +15,5 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
     Optional<Attendance> findFirstByStudentAndStatusInOrderByMarkedAtDesc(User student, Collection<AttendanceStatus> statuses);
     Optional<Attendance> findByEventAndStudent(Event event, User student);
     List<Attendance> findByEvent(Event event);
+    List<Attendance> findByStudent(User student);
 }

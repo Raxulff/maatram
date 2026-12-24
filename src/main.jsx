@@ -1,68 +1,22 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
 import { BrowserRouter, Routes, Route, Navigate, useNavigate } from "react-router-dom";
-import QRCode from "qrcode";
-import jsQR from "jsqr";
 import "@fontsource-variable/plus-jakarta-sans";
 import "@fontsource-variable/fraunces";
-import logo from "./assets/maatram-logo.png";
+import { api, loginPath, signOut, isDemoEmail, shownEmail, askConfirm, askText, DialogHost, Notice, fmt, safeUrl, dayOf, monOf, clock, longDay, timeLeft, showTick, TickHost, SnackHost, Skeleton, pct, dueText, useBackToClose, starPath, localDate, localInput, niceDay, ExcelButton } from "./shared.jsx";
+import { Shell, useHashTab } from "./shell.jsx";
+import { useToday, TodayCards, CheckInPage, Arrived, finishHold, savedHold } from "./checkin.jsx";
+import { PLACES, coordsFromLink, kmText } from "./places.js";
+import logo from "./assets/maatram-logo.webp";
 import "./styles.css";
+import "./next.css";
 
-const API = import.meta.env.VITE_API_URL || "";
-// the free server sleeps when nobody uses it: start waking it the moment the page opens
-fetch(API + "/api/auth/config").catch(() => {});
-let pending = 0, slowTimer = null;
-function busyStart() { pending++; if (!slowTimer) slowTimer = setTimeout(() => document.body.classList.add("serverWaking"), 3500); }
-function busyEnd() { pending = Math.max(0, pending - 1); if (!pending) { clearTimeout(slowTimer); slowTimer = null; document.body.classList.remove("serverWaking"); } }
-async function api(path, options = {}) {
-  busyStart();
-  try { return await apiCall(path, options); } finally { busyEnd(); }
-}
-/* The free server may be asleep: keep asking until it is awake (up to 3 minutes) instead of failing. Only for requests that are safe to repeat. */
-const SAFE_POSTS = ["/api/auth/login", "/api/auth/google", "/api/auth/demo"];
-async function fetchAwake(path, options) {
-  const safe = !options.method || options.method === "GET" || SAFE_POSTS.includes(path);
-  const until = Date.now() + 180000;
-  for (let wait = 2000; ; wait = Math.min(wait * 1.5, 8000)) {
-    const again = () => safe && Date.now() < until && navigator.onLine !== false;
-    try {
-      const r = await fetch(API + path, options);
-      if (![502, 503, 504].includes(r.status) || !again()) return r;
-    } catch (e) { if (!again()) throw e; }
-    await new Promise(done => setTimeout(done, wait));
-  }
-}
-/* Officials go back to the officials' sign-in page, students to theirs. */
-const loginPath = () => localStorage.getItem("maatram_portal") === "ADMIN" ? "/admin" : "/login";
-async function apiCall(path, options = {}) {
-  const token = localStorage.getItem("maatram_token");
-  let response;
-  try {
-    response = await fetchAwake(path, {
-      ...options,
-      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers }
-    });
-  } catch {
-    const error = new Error("Cannot reach the server. Check your connection and try again.");
-    error.status = 0; throw error;
-  }
-  const text = await response.text();
-  let data = null;
-  try { data = text ? JSON.parse(text) : null; } catch { data = null; }      // e.g. an HTML error page from a proxy
-  if (!response.ok) {
-    const fallback = response.status >= 500 ? "The server had a problem. Please try again in a moment." : "Request failed";
-    const error = new Error(data?.detail || data?.message || fallback);
-    error.status = response.status;
-    // an expired or invalid login: go back to sign-in instead of leaving a half-working page
-    if (response.status === 401 && token && !path.startsWith("/api/auth/") && !path.startsWith("/api/me/password")) {
-      localStorage.removeItem("maatram_token");
-      if (!window.location.pathname.startsWith("/login") && !window.location.pathname.startsWith("/admin")) window.location.href = loginPath();
-    }
-    throw error;
-  }
-  return data;
-}
+const Attendance = lazy(() => import("./attendance.jsx"));
+const Planner = lazy(() => import("./planner.jsx"));
+const PlannerPanel = lazy(() => import("./planner.jsx").then(m => ({ default: m.PlannerPanel })));
+const ShowQr = lazy(() => import("./attendance.jsx").then(m => ({ default: m.ShowQr })));
+
 
 /* The site's own Google sign-in id. It is public (Google shows it to every visitor); having it here means the button never waits for the server. */
 const GOOGLE_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || (import.meta.env.PROD ? "849729526651-8q6aquk3b6o1v8ujs9g7igssjfh48mse.apps.googleusercontent.com" : null);
@@ -92,8 +46,6 @@ function GoogleButton({ onToken, onError }) {
 }
 
 /* Try the demo: look around as any role. The server refuses every change, so nothing is saved. */
-const DEMO_DOMAIN = "@demo-tour.maatram.invalid";
-const isDemoEmail = e => !!e && e.endsWith(DEMO_DOMAIN);
 function DemoPicker() {
   const [open, setOpen] = useState(false); const [busy, setBusy] = useState(""); const [err, setErr] = useState("");
   async function go(role) {
@@ -128,6 +80,7 @@ function AuthPage({ portal }) {
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [loading, setLoading] = useState(false);
+  const [scanned] = useState(() => isAdmin ? null : savedHold());
 
   function switchMode(m) { setMode(m); setError(""); setInfo(""); setSent(false); setCode(""); setPassword(""); setConfirm(""); setDevOtp(""); }
   function finish(result) { localStorage.setItem("maatram_token", result.token); navigate("/"); }
@@ -171,6 +124,7 @@ function AuthPage({ portal }) {
   return <main className="authPage">
     <section className="authFrame">
       <div className="authLogo"><img src={logo} alt="Maatram Foundation"/><h1>{title}</h1></div>
+      {scanned && <p className="nu heldScan" role="status"><b>Your scan is saved</b>{scanned.title}. Sign in and you are marked present.</p>}
       <div className="authCard">
         {mode === "login" && <form onSubmit={doLogin} noValidate>
           <label htmlFor="email">Enter a mail</label>
@@ -347,46 +301,6 @@ function ProfileForm({ onCreated }) {
   </div>;
 }
 
-const shownEmail = e => (e && !/\.invalid$/i.test(e)) ? e : "";
-/* In-page dialogs instead of the browser's pop-ups. askConfirm -> true/false, askText -> text or null. */
-let dialogSink = null;
-const askConfirm = (message, opts = {}) => new Promise(res => dialogSink ? dialogSink({ kind: "confirm", message, ...opts, res }) : res(true));
-const askText = (message, opts = {}) => new Promise(res => dialogSink ? dialogSink({ kind: "text", message, ...opts, res }) : res(null));
-
-function DialogHost() {
-  const [d, setD] = useState(null); const [val, setVal] = useState("");
-  useEffect(() => { dialogSink = x => { setVal(""); setD(x); }; return () => { dialogSink = null; }; }, []);
-  useEffect(() => {
-    if (!d) return;
-    const esc = e => { if (e.key === "Escape") { const r = d.res; setD(null); r(d.kind === "text" ? null : false); } };
-    document.addEventListener("keydown", esc); return () => document.removeEventListener("keydown", esc);
-  }, [d]);
-  if (!d) return null;
-  const done = v => { const r = d.res; setD(null); r(v); };
-  const cancel = () => done(d.kind === "text" ? null : false);
-  const ok = e => { e.preventDefault(); if (d.kind === "text") { if (!val.trim()) return; done(val.trim()); } else done(true); };
-  return <div className="dlgBack" onMouseDown={e => { if (e.target === e.currentTarget) cancel(); }}>
-    <form className="dlg" role="dialog" aria-modal="true" aria-label={d.title || "Confirm"} onSubmit={ok}>
-      <button type="button" className="dlgClose" aria-label="Close" onClick={cancel}>&#10005;</button>
-      <h3>{d.title || (d.kind === "text" ? "Please enter" : "Please confirm")}</h3>
-      <p>{d.message}</p>
-      {d.kind === "text" && <input autoFocus placeholder={d.placeholder || ""} value={val} onChange={e => setVal(e.target.value)} maxLength={500}/>}
-      <div className="dlgActions">
-        <button type="button" className="btn" onClick={cancel}>Close</button>
-        <button className={`btn primary ${d.danger ? "dangerSolid" : ""}`} type="submit" autoFocus={d.kind !== "text"}>{d.confirmText || "OK"}</button>
-      </div>
-    </form>
-  </div>;
-}
-
-function Notice({ text, onClose }) {
-  if (!text) return null;
-  return <p className="toast" role="status"><span>{text}</span><button type="button" className="toastClose" aria-label="Close message" onClick={onClose}>&#10005;</button></p>;
-}
-
-const fmt = (iso) => iso ? new Date(iso).toLocaleString() : "";
-
-const safeUrl = (u) => /^https?:\/\//i.test(u || "") ? u : null;
 
 function SelectedDetails({ id }) {
   const [d, setD] = useState(null);
@@ -430,7 +344,7 @@ function AccountSettings({ profile, me, onChanged }) {
   }
   const locked_ = (label, value) => <label>{label}<input value={value || ""} disabled/></label>;
   return <>
-    <p className="muted">Name, college, branch, degree and batch are set once at sign-up and cannot be changed. Phone and email can be changed once a week{locked ? ` (next edit: ${next.toLocaleDateString()})` : ""}.</p>
+    <p className="muted">Name, college, branch, degree and batch are set once at sign-up and cannot be changed. Phone and email can be changed once a week{locked ? ` (next edit: ${next.toLocaleDateString("en-IN")})` : ""}.</p>
     <div className="formGrid">
       {locked_("Name", profile.name)}{locked_("College", profile.college)}{locked_("Branch", profile.branch)}{locked_("Degree", profile.degree)}
       {locked_("Batch", profile.batchStart && profile.batchEnd ? `${profile.batchStart}-${profile.batchEnd}` : "")}
@@ -464,91 +378,10 @@ function WaitingForVerification({ status }) {
   </section>;
 }
 
-function QrCheckIn({ id }) {
-  const [img, setImg] = useState(""); const [msg, setMsg] = useState("");
-  useEffect(() => {
-    let stop = false, timer;
-    async function refresh() {
-      try {
-        const r = await api(`/api/student/events/${id}/qr`);
-        const url = await QRCode.toDataURL(r.token, { width: 220, margin: 1 });
-        if (!stop) { setImg(url); setMsg(""); }
-      } catch (e) { if (!stop) { setImg(""); setMsg(e.message); } }
-      if (!stop) timer = setTimeout(refresh, 20000);
-    }
-    refresh();
-    return () => { stop = true; clearTimeout(timer); };
-  }, [id]);
-  return <div className="qrBox"><strong>Attendance check-in</strong>
-    {img ? <><img src={img} alt="Attendance QR code" width="220" height="220"/><small>Show this to your zone in-charge. One scan marks you present. It refreshes every 20 seconds.</small></> : <small>{msg || "Loading..."}</small>}
-  </div>;
-}
-
-function Bell() {
-  const [open, setOpen] = useState(false); const [data, setData] = useState({ unread: 0, items: [] });
-  async function load() { try { setData(await api("/api/notifications")); } catch {} }
-  useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, []);
-  useEffect(() => {
-    if (!open) return;
-    const away = e => { if (!e.target.closest || !e.target.closest(".bellWrap")) setOpen(false); };
-    const esc = e => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", away); document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
-  }, [open]);
-  async function readOne(n) { if (n.readAt) return; try { await api(`/api/notifications/${n.id}/read`, { method: "POST" }); load(); } catch {} }
-  async function readAll() { try { await api("/api/notifications/read-all", { method: "POST" }); load(); } catch {} }
-  return <div className="bellWrap">
-    <button type="button" className="bellButton" aria-label={`Notifications, ${data.unread} unread`} aria-expanded={open} onClick={() => { setOpen(!open); if (!open) load(); }}>
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 5 2 6 2 6H4s2-1 2-6Zm4 9a2 2 0 0 0 4 0"/></svg>
-      {data.unread > 0 && <span className="bellBadge">{data.unread > 9 ? "9+" : data.unread}</span>}
-    </button>
-    {open && <div className="bellPanel" role="dialog" aria-label="Notifications">
-      <div className="bellHead"><strong>Notifications</strong>{data.unread > 0 && <button type="button" className="linkButton" onClick={readAll}>Mark all read</button>}</div>
-      {data.items.length === 0 ? <p className="muted bellEmpty">You are all caught up.</p> : <ul className="bellList">
-        {data.items.map(n => <li key={n.id} className={n.readAt ? "" : "unread"} onClick={() => readOne(n)}><span>{n.message}</span><small>{fmt(n.createdAt)}</small></li>)}
-      </ul>}
-    </div>}
-  </div>;
-}
-
-const dayOf = iso => iso ? new Date(iso).getDate() : "";
-const monOf = iso => iso ? new Date(iso).toLocaleString(undefined, { month: "short" }).toUpperCase() : "";
-const clock = iso => iso ? new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "";
-const longDay = iso => iso ? new Date(iso).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : "";
-function timeLeft(iso) {
-  const ms = new Date(iso) - new Date();
-  if (ms <= 0) return "Closed";
-  const d = Math.floor(ms / 864e5), h = Math.floor(ms % 864e5 / 36e5);
-  return d > 0 ? `${d}d ${h}h left` : `${h}h left`;
-}
-const EAGER = [["LOW", "Low", "I can come if needed"], ["MEDIUM", "Medium", "I'd like to join"], ["HIGH", "High", "I really want to be there"]];
+const EAGER = [["LOW", "Low"], ["MEDIUM", "Medium"], ["HIGH", "High"]];
 const STATUS_TEXT = { DRAFT: "Draft", PUBLISHED: "Open for applications", APPLICATIONS_CLOSED: "Applications closed", ALLOCATED: "Seats allocated", ONGOING: "Happening now", COMPLETED: "Completed" };
 
 /* ---------- shared building blocks ---------- */
-/** Each tab has its own address (#/events, #/events/12), so links, Back and refresh all work. */
-function useHashTab(defaultTab, allowed) {
-  const read = () => { const h = decodeURIComponent(window.location.hash.replace(/^#\/?/, "")); const [t, ...rest] = h.split("/");
-    return { tab: allowed.includes(t) ? t : defaultTab, sub: rest.join("/") || null }; };
-  const [st, setSt] = useState(read);
-  useEffect(() => { const on = () => { setSt(read()); window.scrollTo({ top: 0, behavior: "smooth" }); }; window.addEventListener("hashchange", on); return () => window.removeEventListener("hashchange", on); }, []);
-  const go = (tab, sub) => { const h = "#/" + tab + (sub ? "/" + sub : ""); if (window.location.hash !== h) window.location.hash = h; else setSt(read()); };
-  return [st.tab, st.sub, go];
-}
-
-let tickSink = null;
-/** A big animated tick after something was done (accepted, submitted, verified...). */
-const showTick = text => tickSink && tickSink(text);
-function TickHost() {
-  const [t, setT] = useState(null);
-  useEffect(() => { tickSink = text => setT({ text, k: Date.now() }); return () => { tickSink = null; }; }, []);
-  useEffect(() => { if (!t) return; const h = setTimeout(() => setT(null), 1500); return () => clearTimeout(h); }, [t]);
-  if (!t) return null;
-  return createPortal(<div className="tickHost" key={t.k} role="status" aria-live="polite">
-    <div className="tickCard"><svg viewBox="0 0 80 80" className="tickSvgBig" aria-hidden="true"><circle cx="40" cy="40" r="34"/><path d="M24 41l11 11 22-24"/></svg>
-      {Array.from({ length: 10 }).map((_, i) => <i key={i} className="tickRay" style={{ "--a": `${i * 36}deg` }}/>)}
-      <b>{t.text}</b></div></div>, document.body);
-}
-
 const HERO_ART = {
   ticket: <g className="artInner"><rect x="14" y="22" width="92" height="50" rx="10" fill="#ffd45a"/><path d="M14 47a7 7 0 0 0 0-0" /><circle cx="14" cy="47" r="8" fill="#1c150a"/><circle cx="106" cy="47" r="8" fill="#1c150a"/>
     <path d="M70 26v42" stroke="#1c150a" strokeWidth="2" strokeDasharray="4 4"/><path d="M26 38h34M26 48h26M26 58h20" stroke="#1c150a" strokeWidth="4" strokeLinecap="round"/><path d="M80 40l4 8 9 1-7 6 2 9-8-5-8 5 2-9-7-6 9-1z" fill="#1c150a"/></g>,
@@ -591,39 +424,17 @@ function Kpi({ label, value, hint, tone = "", onClick }) {
     <strong>{typeof value === "number" ? <CountUp value={value}/> : (value ?? 0)}</strong><span>{label}</span>{hint && <small>{hint}</small>}{onClick && <i className="kpiGo" aria-hidden="true">&rarr;</i>}
   </Tag>;
 }
-function Skeleton({ rows = 3 }) {
-  return <div className="skel" aria-busy="true" aria-label="Loading">{Array.from({ length: rows }).map((_, i) => <div key={i} className="skelRow"><span/><span/><span/></div>)}</div>;
-}
-const pct = (a, b) => b ? Math.round(a * 100 / b) : 0;
 
 /* ---------- anchor / zone in-charge home ---------- */
-/* Download an Excel file from the server (needs the sign-in, so it is fetched, then saved). */
-async function downloadFile(path, name) {
-  busyStart();
-  try {
-    const token = localStorage.getItem("maatram_token");
-    const r = await fetch(API + path, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-    if (!r.ok) { let m = "Could not make the file. Please try again."; try { m = (await r.json()).message || m; } catch { /* not json */ } throw new Error(m); }
-    const blob = await r.blob(); const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 3000);
-    showTick("Excel file downloaded");
-  } finally { busyEnd(); }
-}
-function ExcelButton({ path, name, label, className = "btn" }) {
-  const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
-  return <span className="xlWrap"><button type="button" className={`${className} xlBtn`} disabled={busy} onClick={async () => { setBusy(true); setErr(""); try { await downloadFile(path, name); } catch (e) { setErr(e.message); } finally { setBusy(false); } }}>
-    <span className="xlIcon" aria-hidden="true">X</span>{busy ? "Preparing..." : label}</button>{err && <small className="formError">{err}</small>}</span>;
-}
-
 /* What each role does, and what the website does for them. */
 const ROLE_FLOW = {
   ANCHOR: [["you", "Verify new students", "Open the profile, tick the checklist, verify. About a minute each."],
     ["auto", "Students keep themselves ready", "The website reminds students every week to tick their free days."],
-    ["auto", "Seats are filled fairly", "Students who did less volunteering get seats first. Dropouts are replaced automatically."],
+    ["auto", "Seats are filled fairly", "Everybody who says yes gets a turn, and volunteers get it faster. Drop-outs are replaced automatically."],
     ["auto", "Files come to you", "Download your college's students and their events as Excel whenever you want."]],
   ZONE_INCHARGE: [["you", "Create an event", "Pick a template and the best day. Publish."],
     ["auto", "Students join and confirm", "Students in range get it, seats go fairly, unconfirmed seats pass to the next student."],
-    ["you", "Scan at the venue", "Attendance opens by itself an hour before. Scan each student's QR once: they are present."],
+    ["you", "Show one QR at the venue", "Attendance opens by itself an hour before. Students scan your QR and are present."],
     ["auto", "Report arrives", "The event closes by itself and the Excel report is ready for you."]],
 };
 function RoleFlow({ role }) {
@@ -647,7 +458,7 @@ function OfficeHome({ me, goTo }) {
   }
   return <>
     <PageHead art="shield" kicker={isAnchor ? "Anchor" : "Zone in-charge"} title={isAnchor ? me.college : h.zone || me.zone}
-      sub={isAnchor ? `${h.zone || "No zone yet"} · you only verify new students. The rest is automatic.` : `${(h.colleges || []).length} colleges · create events and scan at the venue. The rest is automatic.`}>
+      sub={isAnchor ? `${h.zone || "No zone yet"} · you only verify new students. The rest is automatic.` : `${(h.colleges || []).length} colleges · create volunteering and show the QR at the venue. The rest is automatic.`}>
       <span className="roleSeal">{isAnchor ? "Anchor" : "Zone in-charge"}</span>
     </PageHead>
     <section className={`todoHero ${todo ? "" : "done"}`}>
@@ -827,20 +638,6 @@ function ReasonPicker({ presets, onSend, onCancel, busy }) {
   </div>;
 }
 
-/* The phone's Back button closes an open sheet instead of leaving the page. */
-let sheetDepth = 0;
-function useBackToClose(onClose) {
-  const ref = useRef(onClose); ref.current = onClose;
-  useEffect(() => {
-    sheetDepth++;
-    if (!(window.history.state && window.history.state.maatramSheet)) window.history.pushState({ ...(window.history.state || {}), maatramSheet: true }, "");
-    const onPop = () => { if (!(window.history.state && window.history.state.maatramSheet)) ref.current(); };
-    window.addEventListener("popstate", onPop);
-    return () => { window.removeEventListener("popstate", onPop); sheetDepth--;
-      setTimeout(() => { if (sheetDepth === 0 && window.history.state && window.history.state.maatramSheet) window.history.back(); }, 60); };
-  }, []);
-}
-
 function StudentProfileSheet({ id, me, onClose, onChanged, review = false, onDecided }) {
   useBackToClose(onClose);
   const [d, setD] = useState(null); const [err, setErr] = useState(""); const [edit, setEdit] = useState(false);
@@ -908,7 +705,7 @@ function StudentProfileSheet({ id, me, onClose, onChanged, review = false, onDec
             <div className="fact"><span>Contact</span><b>{d.phone || "No phone"}</b><small>{shownEmail(d.email) || "No email"}</small></div>
             <div className="fact"><span>Travel range</span><b>{d.travelKm ? `Up to ${d.travelKm} km` : "Not set"}</b>{d.homeArea && <small>From {d.homeArea}</small>}</div>
             <div className="fact"><span>Free days (next 30)</span><b>{d.freeDays.length}</b><small>{d.freeDays.slice(0, 4).map(x => niceDay(x)).join(", ")}{d.freeDays.length > 4 ? "..." : ""}</small></div>
-            {d.verifiedAt && <div className="fact"><span>Verified</span><b>{new Date(d.verifiedAt).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" })}</b></div>}
+            {d.verifiedAt && <div className="fact"><span>Verified</span><b>{new Date(d.verifiedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</b></div>}
           </div>
 
           <h3 className="sheetH">Contributions <span className="countPill">{d.contributions.length}</span> <small className="muted">{accepted} accepted</small></h3>
@@ -1055,119 +852,11 @@ function Reports() {
   </>;
 }
 
-/* ---------- travel range: where you live and how far you can go ---------- */
-const PLACES = [
-  ["Adyar, Chennai", 13.0067, 80.2570], ["Ambattur, Chennai", 13.1143, 80.1548], ["Anna Nagar, Chennai", 13.0850, 80.2101], ["Avadi, Chennai", 13.1067, 80.0970],
-  ["Chromepet, Chennai", 12.9516, 80.1462], ["Guindy, Chennai", 13.0067, 80.2206], ["Kelambakkam, Chennai", 12.7867, 80.2195], ["Kolathur, Chennai", 13.1240, 80.2120],
-  ["Kundrathur, Chennai", 12.9970, 80.0970], ["Madhavaram, Chennai", 13.1488, 80.2306], ["Medavakkam, Chennai", 12.9200, 80.1920], ["Mylapore, Chennai", 13.0368, 80.2676],
-  ["Pallavaram, Chennai", 12.9675, 80.1491], ["Perambur, Chennai", 13.1210, 80.2330], ["Poonamallee, Chennai", 13.0473, 80.0945], ["Porur, Chennai", 13.0382, 80.1565],
-  ["Red Hills, Chennai", 13.1950, 80.1840], ["Sholinganallur, Chennai", 12.9010, 80.2279], ["T. Nagar, Chennai", 13.0418, 80.2341], ["Tambaram, Chennai", 12.9249, 80.1000],
-  ["Thiruvanmiyur, Chennai", 12.9830, 80.2594], ["Tiruvottiyur, Chennai", 13.1600, 80.3000], ["Vadapalani, Chennai", 13.0500, 80.2121], ["Velachery, Chennai", 12.9815, 80.2180],
-  ["Villivakkam, Chennai", 13.1080, 80.2050], ["Washermanpet, Chennai", 13.1149, 80.2870], ["Chengalpattu", 12.6921, 79.9765], ["Guduvanchery", 12.8456, 80.0606],
-  ["Gummidipoondi", 13.4070, 80.1090], ["Kanchipuram", 12.8342, 79.7036], ["Padappai", 12.8800, 80.0200], ["Ponneri", 13.3380, 80.1950],
-  ["Sriperumbudur", 12.9675, 79.9419], ["Thiruvallur", 13.1231, 79.9120], ["Arakkonam", 13.0840, 79.6710], ["Ranipet", 12.9320, 79.3330],
-  ["Vellore", 12.9165, 79.1325], ["Tiruvannamalai", 12.2253, 79.0747], ["Villupuram", 11.9401, 79.4861], ["Puducherry", 11.9416, 79.8083],
-  ["Cuddalore", 11.7480, 79.7714], ["Krishnagiri", 12.5266, 78.2141], ["Hosur", 12.7409, 77.8253], ["Dharmapuri", 12.1211, 78.1582],
-  ["Salem", 11.6643, 78.1460], ["Namakkal", 11.2189, 78.1677], ["Rasipuram", 11.4600, 78.1800], ["Tiruchengode", 11.3820, 77.8950],
-  ["Erode", 11.3410, 77.7172], ["Perundurai", 11.2750, 77.5870], ["Gobichettipalayam", 11.4550, 77.4420], ["Tiruppur", 11.1085, 77.3411],
-  ["Coimbatore (Gandhipuram)", 11.0168, 76.9558], ["Saravanampatti, Coimbatore", 11.0790, 76.9990], ["Kovaipudur, Coimbatore", 10.9380, 76.9320], ["Ukkadam, Coimbatore", 10.9900, 76.9600],
-  ["Pollachi", 10.6589, 77.0085], ["Mettupalayam", 11.2990, 76.9350], ["Ooty", 11.4102, 76.6950], ["Karur", 10.9601, 78.0766],
-  ["Trichy (Tiruchirappalli)", 10.7905, 78.7047], ["Samayapuram, Trichy", 10.9230, 78.7380], ["Musiri", 10.9530, 78.4440], ["Perambalur", 11.2320, 78.8800],
-  ["Thanjavur", 10.7870, 79.1378], ["Kumbakonam", 10.9617, 79.3881], ["Nagapattinam", 10.7672, 79.8449], ["Pudukkottai", 10.3833, 78.8001],
-  ["Dindigul", 10.3673, 77.9803], ["Madurai", 9.9252, 78.1198], ["Sivakasi", 9.4533, 77.8024], ["Tirunelveli", 8.7139, 77.7567],
-  ["Thoothukudi", 8.7642, 78.1348], ["Nagercoil", 8.1833, 77.4119],
-];
-const RANGES = [5, 10, 15, 20, 30, 50, 100, 0];          // 0 = no limit
-const placeBy = name => PLACES.find(p => p[0] === name);
-function coordsFromLink(link) {
-  if (!link) return null;
-  let s = link; try { s = decodeURIComponent(link); } catch {}
-  const m = s.match(/(?:@|[?&](?:q|ll|query|destination)=)(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/);
-  return m ? [Number(m[1]), Number(m[2])] : null;
-}
-const kmText = km => km == null ? "" : km < 10 ? `${km.toFixed(1)} km` : `${Math.round(km)} km`;
-
-function TravelRange({ data, onSaved }) {
-  const [area, setArea] = useState(data.homeArea && !placeBy(data.homeArea) ? "" : (data.homeArea || ""));
-  const [pos, setPos] = useState(data.homeLat != null ? { lat: data.homeLat, lng: data.homeLng, label: data.homeArea } : null);
-  const [km, setKm] = useState(data.travelKm ?? 20);
-  const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false); const [locating, setLocating] = useState(false); const [savedAt, setSavedAt] = useState(0);
-  const pickArea = name => { setArea(name); const p = placeBy(name); if (p) setPos({ lat: p[1], lng: p[2], label: p[0] }); setMsg(null); };
-  const [link, setLink] = useState("");
-  function locate(then) {
-    if (!navigator.geolocation) { setMsg({ ok: false, text: "This browser cannot share your location. Pick your area or paste a map link instead." }); return; }
-    setLocating(true); setMsg(null);
-    navigator.geolocation.getCurrentPosition(
-      p => { setLocating(false); then(p.coords.latitude, p.coords.longitude); },
-      () => { setLocating(false); setMsg({ ok: false, text: "Location was not shared. Pick your area or paste a map link instead." }); },
-      { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
-  }
-  const useMyLocation = () => locate((lat, lng) => { setArea(""); setPos({ lat, lng, label: "My home" }); });
-  function fromLink(v) {
-    setLink(v); const c = coordsFromLink(v);
-    if (c) { setArea(""); setPos({ lat: c[0], lng: c[1], label: "Place from map link" }); setMsg(null); }
-    else if (v.trim()) setMsg({ ok: false, text: "No position found in that link. Open the place in Google Maps and copy the link from the address bar." });
-  }
-  function hereNow() {
-    locate(async (lat, lng) => {
-      try { const r = await api("/api/student/travel", { method: "PUT", body: JSON.stringify({ lat, lng, km, spot: "now" }) }); onSaved(r);
-        setSavedAt(Date.now()); showTick("Location shared for 3 days"); }
-      catch (e) { setMsg({ ok: false, text: e.message }); }
-    });
-  }
-  async function save() {
-    setBusy(true); setMsg(null);
-    try { const r = await api("/api/student/travel", { method: "PUT", body: JSON.stringify(pos ? { area: pos.label, lat: pos.lat, lng: pos.lng, km } : { km }) }); onSaved(r); setSavedAt(Date.now());
-      if (r.autoJoinedNow) showTick(`Joined ${r.autoJoinedNow} event${r.autoJoinedNow === 1 ? "" : "s"} for you`); }
-    catch (e) { setMsg({ ok: false, text: e.message }); } finally { setBusy(false); }
-  }
-  const changed = data.travelKm == null || km !== data.travelKm || (pos && (pos.lat !== data.homeLat || pos.lng !== data.homeLng));
-  const first = useRef(true);
-  useEffect(() => {                                   // saves by itself a moment after any change
-    if (first.current) { first.current = false; return; }
-    if (!changed) return; const t = setTimeout(save, 450); return () => clearTimeout(t);
-  }, [km, pos]);
-  return <section className="panel avPanel travelPanel">
-    <div className="avTitle"><i>1</i><div><h3>Travel range</h3><span>How far you can go for an event, from your home, your college or wherever you are. Saved by itself as you choose.</span></div>
-      <span className={`autoSaved ${busy ? "busy" : savedAt ? "done" : ""}`} key={savedAt}>{busy ? "Saving..." : savedAt ? "\u2713 Saved" : ""}</span></div>
-    <div className="trRow">
-      <label className="trField">Where is your home?
-        <select value={area} onChange={e => pickArea(e.target.value)}>
-          <option value="">{pos && !area ? `\u{1F4CD} ${pos.label}` : "Choose your home area (optional)"}</option>
-          {PLACES.map(([n]) => <option key={n} value={n}>{n}</option>)}
-        </select></label>
-      <button type="button" className="softBtn locBtn" disabled={locating} onClick={useMyLocation}>{locating ? "Finding you..." : "\u{1F3E0} I am at home now"}</button>
-    </div>
-    <label className="trField">Or paste a Google Maps link of your place <small className="muted">(works for anywhere)</small>
-      <input className="trLink" type="url" value={link} onChange={e => fromLink(e.target.value)} placeholder="https://www.google.com/maps/place/...@12.98,80.21"/></label>
-    <div className="trField">How far can you travel?
-      <div className="rangeChips" role="radiogroup" aria-label="Travel range">
-        {RANGES.map(r => <button type="button" role="radio" aria-checked={km === r} key={r} className={`${km === r ? "on" : ""} ${r === 0 ? "nolimit" : ""}`} onClick={() => setKm(r)}>{r === 0 ? <><b>&infin;</b><small>No limit</small></> : <><b>{r}</b><small>km</small></>}</button>)}
-      </div></div>
-    {pos && <p className="trSummary"><span className="trPin" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 22C9 17.5 5.5 14.5 5.5 9.8A6.5 6.5 0 1 1 18.5 9.8C18.5 14.5 15 17.5 12 22Z" fill="#16a35e"/><circle cx="12" cy="9.8" r="2.5" fill="#fff"/></svg></span> {km === 0 ? <><b>No limit</b>: any distance from</> : <>Up to <b>{km} km</b> from</>} the nearest of: <b>{pos.label}</b>, <b>your college</b>{data.nowUntil ? <>, <b>where you are now</b> (until {new Date(data.nowUntil).toLocaleDateString([], { day: "numeric", month: "short" })})</> : null}.</p>}
-    <div className="awayRow"><div><b>Away from home?</b><span>At a hostel, on a trip or at a relative's place: share where you are now and nearby events count too, for 3 days.</span></div>
-      <button type="button" className="softBtn" disabled={locating || data.travelKm == null} title={data.travelKm != null ? "" : "Save your travel range first"} onClick={hereNow}>{"\u{1F4CD} I am here now"}</button></div>
-    {msg && <p className={`joinMsg ${msg.ok ? "ok" : "bad"}`} role="status">{msg.text}</p>}
-
-  </section>;
-}
-
-/* ---------- availability planner: tick your free days in the next 30 days ---------- */
-const AV_DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const localDate = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-const localInput = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-const niceDay = s => new Date(s + "T00:00:00").toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
-const dayList = (from, n) => Array.from({ length: n }, (_, i) => { const d = new Date(from + "T00:00:00"); d.setDate(d.getDate() + i); return localDate(d); });
-const dowIndex = s => (new Date(s + "T00:00:00").getDay() + 6) % 7;          // Monday = 0
 const FIT_NOTE = {
-  FREE: ["ok", "✓ You ticked this day as free."],
-  NOT_FREE: ["warn", "You did not tick this day as free. Accept only if you can really come."],
-  UNKNOWN: ["info", "Tip: tick your free days in Availability, so events get planned when you can come."],
+  FREE: ["ok", "✓ You are free that day."],
+  NOT_FREE: ["warn", "This is not one of your free days. If you say yes, we tick it for you."],
 };
 const TickMark = () => <svg className="tickSvg" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>;
-
-/* A four-point sparkle, centred on x,y. */
-const starPath = (x, y, r) => `M${x} ${y - r}L${x + r * .28} ${y - r * .28}L${x + r} ${y}L${x + r * .28} ${y + r * .28}L${x} ${y + r}L${x - r * .28} ${y + r * .28}L${x - r} ${y}L${x - r * .28} ${y - r * .28}Z`;
 
 /* Top of the student planner: a student reads, the books become steps, they climb to the top and graduate. We are proud of them. */
 function GrowStory() {
@@ -1265,161 +954,15 @@ function GrowStory() {
   </div>;
 }
 
-/* Availability header: tick your free days, a volunteering near you lights up, and you travel there. */
-function AvScene({ free }) {
-  const mon = new Date().toLocaleString("en", { month: "short" }).toUpperCase();
-  const cells = [];
-  for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) cells.push([116 + c * 19, 47 + r * 18, r * 4 + c]);
-  const ticks = { 1: "k1", 3: "k2", 6: "k3", 10: "k4" };
-  return <div className="avScene" aria-hidden="true">
-    <span className="avsHalo"/>
-    <svg className="avSvg" viewBox="0 0 240 132" width="240" height="132">
-      <defs>
-        <linearGradient id="avGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffe27a"/><stop offset="1" stopColor="#f0a800"/></linearGradient>
-        <linearGradient id="avPaper" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#fffdf8"/><stop offset="1" stopColor="#f0e5c9"/></linearGradient>
-        <linearGradient id="avPinFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#3fd08a"/><stop offset="1" stopColor="#0f7a43"/></linearGradient>
-        <linearGradient id="avGreen" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#22b26b"/><stop offset="1" stopColor="#0b5f35"/></linearGradient>
-      </defs>
-      <path d="M-8 121.4H128" className="avRoadLine"/>
-      <ellipse cx="152" cy="118" rx="42" ry="4.2" className="avCalShadow"/>
-      <g className="avCalG">
-        <rect x="114" y="24" width="88" height="84" rx="10" fill="#d9c79c"/>
-        <rect x="108" y="20" width="88" height="84" rx="10" fill="url(#avPaper)"/>
-        <path d="M108 30a10 10 0 0 1 10-10h68a10 10 0 0 1 10 10v10h-88Z" fill="url(#avGold)"/>
-        <text x="152" y="34.6" className="avMon">{mon}</text>
-        <rect x="124" y="13" width="5" height="13" rx="2.5" fill="#2a2214"/><rect x="175" y="13" width="5" height="13" rx="2.5" fill="#2a2214"/>
-        {cells.map(([x, y, i]) => i === 0
-          ? <g key={i}><rect x={x} y={y} width="15" height="13" rx="3.5" fill="url(#avGreen)"/><circle cx={x + 7.5} cy={y + 6.5} r="1.8" className="avTodayDot"/></g>
-          : <rect key={i} x={x} y={y} width="15" height="13" rx="3.5" className="avsDay"/>)}
-        {cells.filter(([, , i]) => ticks[i]).map(([x, y, i]) => <g key={"t" + i} className={`avTick ${ticks[i]}`}>
-          <rect x={x} y={y} width="15" height="13" rx="3.5" fill="url(#avGold)"/>
-          <path d={`M${x + 4} ${y + 6.8}l2.6 2.6l4.6-5.2`} className="avCheck"/></g>)}
-      </g>
-      <ellipse cx="52" cy="119.5" rx="14" ry="4" className="avRipple r1"/><ellipse cx="52" cy="119.5" rx="14" ry="4" className="avRipple r2"/>
-      <g className="avPinG">
-        <ellipse cx="52" cy="119.6" rx="5" ry="1.3" className="avPinShadow"/>
-        <path d="M52 118C48 112 43.5 108 43.5 102.5A8.5 8.5 0 1 1 60.5 102.5C60.5 108 56 112 52 118Z" fill="url(#avPinFill)"/>
-        <circle cx="52" cy="102.5" r="3.4" fill="#fff"/>
-      </g>
-      <g className="avBus">
-        <rect x="4" y="104" width="30" height="13.6" rx="3.6" fill="url(#avGold)"/>
-        <rect x="6.6" y="106.6" width="6" height="4.6" rx="1" className="avGlass"/><rect x="14" y="106.6" width="6" height="4.6" rx="1" className="avGlass"/><rect x="21.4" y="106.6" width="6" height="4.6" rx="1" className="avGlass"/>
-        <rect x="28.8" y="106.6" width="3.4" height="7" rx="1" className="avGlass"/>
-        <rect x="4" y="112.6" width="24.6" height="1.4" fill="#b27a00"/>
-        <circle cx="32.8" cy="115.2" r="1" fill="#fff6c9"/>
-        <g className="avWheel"><circle cx="11" cy="118.2" r="2.9" fill="#1c150a"/><path d="M11 116.2V120.2M9 118.2H13" className="avSpoke"/></g>
-        <g className="avWheel"><circle cx="27" cy="118.2" r="2.9" fill="#1c150a"/><path d="M27 116.2V120.2M25 118.2H29" className="avSpoke"/></g>
-      </g>
-      {[[40, 94, 2.4], [64, 96, 2], [52, 86, 2.2], [36, 106, 1.6]].map(([x, y, r], i) => <path key={i} d={starPath(x, y, r)} className={`avStar s${i + 1}`}/>)}
-    </svg>
-    {Array.from({ length: 7 }).map((_, i) => <i key={i} className={`gc g${i}`}/>)}
-    {Array.from({ length: 5 }).map((_, i) => <b key={i} className={`spark k${i}`}/>)}
-    <div className="avSeal"><strong key={free} className="bump">{free}</strong><span>free<br/>days</span></div>
-  </div>;
-}
-
-function StudentAvailability() {
-  const [saved, setSaved] = useState(null); const [picked, setPicked] = useState(() => new Set());
-  const [msg, setMsg] = useState(null); const [saving, setSaving] = useState(false); const [dirty, setDirty] = useState(false);
-  const [repeat, setRepeat] = useState(() => new Set());
-  useEffect(() => { api("/api/student/availability").then(d => { setSaved(d); setPicked(new Set(d.dates)); setRepeat(new Set(d.repeat || [])); }).catch(e => setMsg({ ok: false, text: e.message })); }, []);
-  const [justSaved, setJustSaved] = useState(0); const saveRef = useRef(null);
-  useEffect(() => { if (!dirty) return; const t = setTimeout(() => saveRef.current && saveRef.current(), 650); return () => clearTimeout(t); }, [picked, repeat, dirty]);
-  if (!saved) return msg ? <Notice text={msg.text} onClose={() => setMsg(null)}/> : <Skeleton/>;
-  const days = dayList(saved.from, saved.days);
-  const change = next => { setPicked(next); setDirty(true); setMsg(null); };
-  const WEEK = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"];
-  const repeats = d => repeat.has(WEEK[dowIndex(d)]);
-  const isFree = d => picked.has(d) || repeats(d);
-  const toggle = d => { if (repeats(d)) { setMsg({ ok: false, text: `Every ${WEEK[dowIndex(d)].charAt(0) + WEEK[dowIndex(d)].slice(1).toLowerCase()} is on repeat. Turn it off above to change single days.` }); return; } const n = new Set(picked); n.has(d) ? n.delete(d) : n.add(d); change(n); };
-  const toggleRepeat = w => { const n = new Set(repeat); n.has(w) ? n.delete(w) : n.add(w); setRepeat(n); setDirty(true); setMsg(null); };
-  const freeCount = days.filter(isFree).length;
-  const addWhere = fn => change(new Set([...picked, ...days.filter(fn)]));
-  async function save() {
-    setSaving(true); setMsg(null);
-    try { const r = await api("/api/student/availability", { method: "PUT", body: JSON.stringify({ dates: [...picked].sort(), repeat: [...repeat] }) }); setSaved(s0 => ({ ...s0, ...r })); setDirty(false); setJustSaved(Date.now());
-      if (r.autoJoinedNow) showTick(`Joined ${r.autoJoinedNow} event${r.autoJoinedNow === 1 ? "" : "s"} for you`); }
-    catch (e) { setMsg({ ok: false, text: e.message }); } finally { setSaving(false); }
-  }
-  saveRef.current = save;
-  const lead = dowIndex(days[0]);
-  return <section className="evPage">
-    <header className="evHero">
-      <div><p className="evKicker">Availability planner</p><h2>When and where can you volunteer?</h2>
-        <p>Set how far you can travel and tick the days you are free in the next 30 days. Events get planned for the days and places most students can reach.</p></div>
-      <AvScene free={freeCount}/>
-    </header>
-    <TravelRange data={saved} onSaved={r => setSaved(r)}/>
-    <section className="panel avPanel">
-      <div className="avTitle"><i>2</i><div><h3>Free days</h3><span>Tick the days you can volunteer. Every tap is saved by itself.</span></div>
-        <span className={`autoSaved ${saving || dirty ? "busy" : justSaved ? "done" : ""}`} key={justSaved}>{saving || dirty ? "Saving..." : justSaved ? "\u2713 Saved" : ""}</span></div>
-      <div className="repeatBox"><b>&#8635; Repeat every week</b><span>Set it once and you never have to come back. Pick the days you are usually free.</span>
-        <div className="repeatDays">{WEEK.map((w, i) => <button type="button" key={w} aria-pressed={repeat.has(w)} className={`repeatDay ${repeat.has(w) ? "on" : ""} ${i >= 5 ? "wk" : ""}`} onClick={() => toggleRepeat(w)}>{AV_DOW[i]}</button>)}</div></div>
-      <div className="avQuick">
-        <span className="muted">Or tick single days:</span>
-        <button type="button" className="softBtn" onClick={() => addWhere(d => dowIndex(d) >= 5)}>+ All weekends</button>
-        <button type="button" className="softBtn" onClick={() => addWhere(d => dowIndex(d) < 5)}>+ All weekdays</button>
-        <button type="button" className="softBtn" onClick={() => addWhere(() => true)}>Every day</button>
-        <button type="button" className="softBtn ghost" onClick={() => change(new Set())}>Clear</button>
-      </div>
-      {(() => { const next = days.find(isFree); const today = localDate();
-        return <div className="avSummary">
-          <div className="avsNum"><b key={freeCount} className="bump">{freeCount}</b><span>free day{freeCount === 1 ? "" : "s"}<br/>in the next 30</span></div>
-          <div className="avsMid"><div className="avsBar" aria-hidden="true"><i style={{ transform: `scaleX(${Math.min(1, freeCount / 30)})` }}/></div>
-            <span>{!next ? "Tick a day (or a repeat day) so you can be picked." : next === today ? <>You are free <b>today</b>. Volunteering near you can pick you.</> : <>Next free day: <b>{niceDay(next)}</b></>}</span></div>
-          {repeat.size > 0 && <div className="avsRep">&#8635; Every {WEEK.filter(w => repeat.has(w)).map(w => w.charAt(0) + w.slice(1, 3).toLowerCase()).join(", ")}</div>}
-        </div>; })()}
-      <div className="calGrid" role="group" aria-label="Your free days">
-        {AV_DOW.map((d, i) => <span key={d} className={`calDow ${i >= 5 ? "wk" : ""}`}>{d}</span>)}
-        {Array.from({ length: lead }).map((_, i) => <span key={"b" + i} className="calBlank"/>)}
-        {days.map((d, i) => { const on = isFree(d), rep = repeats(d), isToday = d === localDate(), dt = new Date(d + "T00:00:00"), first = i === 0 || dt.getDate() === 1;
-          return <button type="button" key={d} className={`dayCell ${on ? "on" : ""} ${rep ? "rep" : ""} ${isToday ? "today" : ""} ${dowIndex(d) >= 5 ? "wk" : ""}`} style={{ "--i": i }} aria-pressed={on}
-            aria-label={`${niceDay(d)}: ${on ? "free" : "not free"}`} onClick={() => toggle(d)}>
-            <span className="dcTop">{i === 0 ? "Today" : first ? dt.toLocaleDateString([], { month: "short" }) : dt.toLocaleDateString([], { weekday: "short" })}</span>
-            <b>{dt.getDate()}</b>
-            <span className="dcTick">{on && (rep ? <i className="repMark">&#8635;</i> : <TickMark/>)}</span>
-          </button>; })}
-      </div>
-    </section>
-    <AutoJoinPanel data={saved} onSaved={r => setSaved(s0 => ({ ...s0, ...r }))}/>
-    {msg && <p className={`joinMsg ${msg.ok ? "ok" : "bad"}`} role="status">{msg.text}</p>}
-  </section>;
-}
-
-function AutoJoinPanel({ data, onSaved }) {
-  const [eag, setEag] = useState(data.autoEagerness || "MEDIUM"); const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);
-  const on = !!data.autoJoin, ready = data.travelKm != null;
-  async function save(next, e = eag) {
-    setBusy(true); setMsg(null);
-    try { const r = await api("/api/student/auto", { method: "PUT", body: JSON.stringify({ on: next, eagerness: e }) }); onSaved(r);
-      showTick(!next ? "Automatic joining off" : r.autoJoinedNow ? `Joined ${r.autoJoinedNow} event${r.autoJoinedNow === 1 ? "" : "s"} for you` : "Automatic joining on");
-      setMsg({ ok: true, text: !next ? "You choose every event yourself." : "New events on your free days within your range will join you automatically." }); }
-    catch (err) { setMsg({ ok: false, text: err.message }); } finally { setBusy(false); }
-  }
-  return <section className="panel avPanel autoPanel">
-    <div className="avTitle"><i>3</i><div><h3>Join automatically</h3><span>When an event is on a day you ticked and within your travel range, you are joined for it automatically. You get a notification and can still decline.</span></div></div>
-    <div className="autoRow">
-      <button type="button" role="switch" aria-checked={on} className={`switch ${on ? "on" : ""}`} disabled={busy || !ready} onClick={() => save(!on)}><span/></button>
-      <div><b>{on ? "Automatic joining is on" : "Automatic joining is off"}</b><span>{ready ? (on ? "Sit back: matching events join you." : "Switch on to stop checking every event yourself.") : "Save your travel range first."}</span></div>
-    </div>
-    <div className="trField">Eagerness to use when you are joined automatically
-      <div className="eagerRow" role="radiogroup" aria-label="Eagerness for automatic joining">
-        {EAGER.map(([k, name], i) => <button type="button" role="radio" key={k} aria-checked={eag === k} className={`eagerBtn e-${k.toLowerCase()} ${eag === k ? "on" : ""}`} disabled={busy}
-          onClick={() => { setEag(k); if (on) save(true, k); }}><span className="eagerBars" aria-hidden="true">{[0, 1, 2].map(n => <i key={n} className={n <= i ? "lit" : ""}/>)}</span>{name}</button>)}
-      </div></div>
-    {msg && <p className={`joinMsg ${msg.ok ? "ok" : "bad"}`} role="status">{msg.text}</p>}
-  </section>;
-}
-
 function AvailabilityNudge({ onSet }) {
   const [d, setD] = useState(null);
   useEffect(() => { api("/api/student/availability").then(setD).catch(() => {}); }, []);
   const hasRange = d && d.travelKm != null;
   if (!d || (d.set && hasRange)) return null;
-  const title = !hasRange ? "Set your travel range" : "Tick the days you are free";
-  const text = !hasRange ? "Tell us how far you can travel, so you only join events you can reach." : "Events get planned on the days most students can come.";
-  return <div className="avNudge"><span aria-hidden="true">{hasRange ? "\u{1F4C5}" : "\u{1F4CD}"}</span><div><b>{title}</b><p>{text}</p></div>
-    <button type="button" className="evGo" onClick={onSet}>Set my availability</button></div>;
+  const title = !d.set ? "When are you free?" : "How far can you go?";
+  const text = !d.set ? "Tap your free days once. We find the volunteering that fits and tell you." : "Then you only hear about volunteering you can reach.";
+  return <div className="avNudge"><span aria-hidden="true">{d.set ? "\u{1F4CD}" : "\u{1F4C5}"}</span><div><b>{title}</b><p>{text}</p></div>
+    <button type="button" className="evGo" onClick={onSet}>{d.set ? "Choose" : "Tap my free days"}</button></div>;
 }
 
 function FitNote({ ev }) {
@@ -1427,61 +970,15 @@ function FitNote({ ev }) {
   return <p className={`fitNote ${f[0]}`}>{f[1]}</p>;
 }
 
-function PlannerPanel({ zones, startAt, endAt, capacity, lat, lng, onPick }) {
-  const z = zones.join(", ");
-  const geo = lat !== "" && lat != null && lng !== "" && lng != null ? `&lat=${lat}&lng=${lng}` : "";
-  const [heat, setHeat] = useState(null); const [check, setCheck] = useState(null);
-  useEffect(() => { setHeat(null); api(`/api/office/availability/heatmap?zones=${encodeURIComponent(z)}${geo}`).then(setHeat).catch(() => setHeat({ error: true })); }, [z, geo]);
-  useEffect(() => {
-    if (!startAt) { setCheck(null); return; }
-    const t = setTimeout(() => {
-      const q = `start=${encodeURIComponent(new Date(startAt).toISOString())}${endAt ? `&end=${encodeURIComponent(new Date(endAt).toISOString())}` : ""}&zones=${encodeURIComponent(z)}${geo}`;
-      api(`/api/office/availability/check?${q}`).then(setCheck).catch(() => setCheck(null));
-    }, 300);
-    return () => clearTimeout(t);
-  }, [startAt, endAt, z, geo]);
-  function pick(date) {
-    const time = startAt ? startAt.slice(11, 16) : "09:00";
-    const len = startAt && endAt ? Math.max(3600e3, new Date(endAt) - new Date(startAt)) : 3 * 3600e3;
-    const start = new Date(`${date}T${time}`);
-    onPick(localInput(start), localInput(new Date(start.getTime() + len)));
-  }
-  const chosen = startAt ? startAt.slice(0, 10) : null;
-  const best = heat && heat.days ? [...heat.days].sort((a, b) => b.free - a.free || a.date.localeCompare(b.date)).slice(0, 3) : [];
-  const seats = Number(capacity) || 0;
-  const seg = (n, cls) => check && check.total ? <i className={cls} style={{ width: `${(n / check.total) * 100}%` }}/> : null;
-  return <div className="planner">
-    <div className="plHead"><p className="plKicker">Availability planner</p><h4>Find the best day</h4>
-      <span>{!heat ? "Loading students' free days..." : heat.error ? "Could not load availability." : `${heat.withAvailability} of ${heat.total} verified students in ${zones.length ? z : "all zones"} have ticked their free days.${geo ? " Counting only students who can reach this venue." : " Paste the venue map link to count only students who can reach it."} Tap a day to use it.`}</span></div>
-    {check && <div className="plCheck">
-      <div className="plCheckTop"><b>On the day you chose</b>
-        {seats > 0 && <span className={`plVerdict ${check.free >= seats ? "ok" : check.free >= seats / 2 ? "warn" : "bad"}`}>{check.free >= seats ? `Enough free students for ${seats} seats` : `Only ${check.free} free for ${seats} seats`}</span>}</div>
-      <div className="plBar" aria-hidden="true">{seg(check.free, "f")}{seg(check.tooFar || 0, "b")}{seg(check.notFree, "n")}{seg(check.unknown, "u")}</div>
-      <div className="plLegend"><span><i className="f"/>{check.free} free{geo ? " and close enough" : ""}</span>{geo && <span><i className="b"/>{check.tooFar} free but too far</span>}<span><i className="n"/>{check.notFree} did not tick this day</span><span><i className="u"/>{check.unknown} have not shared yet</span></div>
-    </div>}
-    {heat && heat.days && <>
-      {best.length > 0 && best[0].free > 0 && <div className="plBest"><span>Best days:</span>{best.map(b => <button type="button" key={b.date} className="plChip" onClick={() => pick(b.date)}>
-        {niceDay(b.date)} · <b>{b.free} free</b></button>)}</div>}
-      <div className="calGrid plan">
-        {AV_DOW.map((d, i) => <span key={d} className={`calDow ${i >= 5 ? "wk" : ""}`}>{d}</span>)}
-        {Array.from({ length: dowIndex(heat.days[0].date) }).map((_, i) => <span key={"b" + i} className="calBlank"/>)}
-        {heat.days.map((d, i) => { const dt = new Date(d.date + "T00:00:00"), lvl = heat.best ? d.free / heat.best : 0;
-          return <button type="button" key={d.date} className={`planCell ${chosen === d.date ? "on" : ""}`} style={{ "--a": (0.06 + 0.94 * lvl).toFixed(2) }}
-            title={`${niceDay(d.date)}: ${d.free} free`} aria-label={`${niceDay(d.date)}: ${d.free} students free`} onClick={() => pick(d.date)}>
-            <span>{i === 0 ? "Today" : dt.getDate() === 1 || i === 0 ? dt.toLocaleDateString([], { month: "short" }) : ""}</span><b>{dt.getDate()}</b><em>{d.free}</em></button>; })}
-      </div>
-      <p className="plFoot">Darker green = more students free that day.</p>
-    </>}
-  </div>;
-}
-
-const dueText = d => new Date(d).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const eagerName = k => (EAGER.find(x => x[0] === k) || ["", "Medium"])[1];
 
 const isFar = ev => ev.withinRange === false || (ev.distanceKm != null && ev.travelKm > 0 && ev.distanceKm > ev.travelKm);
 const hiddenPlace = ev => ev.privateVisit && !ev.locationLink && ev.distanceKm == null && /after you are assigned/i.test(ev.venue || "");   // a range of 0 means no limit
+/** Seats were given, but some are free: the first student who says yes has one. */
+const seatLeft = ev => ev.status === "ALLOCATED" && ev.openSeats > 0 && !["SELECTED", "REMOVED"].includes(ev.myStatus) && !isFar(ev);
 function evState(ev) {
   if (ev.status === "PUBLISHED" && isFar(ev) && ev.myResponse !== "ACCEPTED") return ["far", "Too far for you"];
+  if (seatLeft(ev)) return ["open", `${ev.openSeats} seat${ev.openSeats === 1 ? "" : "s"} left`];
   if (ev.status === "PUBLISHED") return ev.myResponse === "ACCEPTED" ? ["accepted", `You accepted · ${eagerName(ev.myEagerness)}`] : ev.myResponse === "DECLINED" ? ["declined", "You declined"] : ["open", "Open"];
   if (ev.status === "COMPLETED") return ["st-completed", "Completed"];
   if (ev.status === "ONGOING" && ev.myStatus === "SELECTED") return ["selected", "Happening now"];
@@ -1510,8 +1007,11 @@ function StudentEvents({ spocFor = [], onSetAvailability, openId = null, onOpen,
   const going = all.filter(e => e.status !== "COMPLETED" && ((e.status === "PUBLISHED" && e.myResponse === "ACCEPTED") || ["SELECTED", "WAITLISTED"].includes(e.myStatus)));
   const open = all.filter(e => e.status === "PUBLISHED" && e.myResponse !== "ACCEPTED" && !isFar(e));
   const far = all.filter(e => e.status === "PUBLISHED" && e.myResponse !== "ACCEPTED" && isFar(e)).sort((a, b) => a.distanceKm - b.distanceKm);
-  const past = all.filter(e => !going.includes(e) && !open.includes(e) && !far.includes(e));
+  const left = all.filter(e => seatLeft(e) && !going.includes(e));
+  const past = all.filter(e => !going.includes(e) && !open.includes(e) && !far.includes(e) && !left.includes(e));
   const current = events && openId && events.find(e => String(e.id) === String(openId));
+  // an old message can lead to something that is over or full by now
+  useEffect(() => { if (events && openId && !current) { setNotice("That volunteering is not open any more. Here is what you can join now."); onBack(); } }, [events, openId, current]);
   const card = (ev, i) => <EventTicket key={ev.id} i={i} ev={ev} spoc={spocFor.includes(ev.title) && ev.myStatus === "SELECTED"} onOpen={() => onOpen(ev.id)}/>;
   const section = (title, list, hint) => list.length > 0 && <section className="tktSection">
     <h3 className="tktHead">{title} <span className="countPill">{list.length}</span>{hint && <small className="muted">{hint}</small>}</h3>
@@ -1521,15 +1021,16 @@ function StudentEvents({ spocFor = [], onSetAvailability, openId = null, onOpen,
     <header className="evHero hasArt">
       <HeroArt kind="ticket"/>
       <div><p className="evKicker">Opportunities</p><h2>Volunteering for you</h2>
-        <p>Open an event to see the details, who is going and your place in the queue.</p></div>
+        <p>Open one to see where it is, who is going and your place in the queue.</p></div>
       <div className="evCount"><strong><CountUp value={open.length}/></strong><span>open near you</span></div>
     </header>
     <Notice text={notice} onClose={() => setNotice("")}/>
     {onSetAvailability && <AvailabilityNudge onSet={onSetAvailability}/>}
-    {events === null ? <Skeleton/> : all.length === 0 ? <div className="evEmpty"><div className="evEmptyArt" aria-hidden="true">&#127775;</div><strong>No volunteering right now</strong><p>When the office publishes an event it shows up here, and you get a notification.</p></div> : <>
+    {events === null ? <Skeleton/> : all.length === 0 ? <div className="evEmpty"><div className="evEmptyArt" aria-hidden="true">&#127775;</div><strong>No volunteering right now</strong><p>As soon as something new opens, it shows up here and we tell you.</p></div> : <>
       {section("You are going", going)}
+      {section("Seats left", left, "the first yes gets it")}
       {section("Open near you", open, open.length ? "" : undefined)}
-      {open.length === 0 && going.length === 0 && <div className="evEmpty small"><strong>Nothing open near you right now</strong><p>{far.length ? "The open events are beyond your travel range." : "New events appear here as soon as they are published."}</p></div>}
+      {open.length === 0 && going.length === 0 && left.length === 0 && <div className="evEmpty small"><strong>Nothing open near you right now</strong><p>{far.length ? "What is open now is beyond your travel range." : "New volunteering appears here as soon as it opens."}</p></div>}
       {section("Too far for you", far, "beyond your travel range")}
       {section("Earlier", past)}
     </>}
@@ -1541,7 +1042,7 @@ function EventTicket({ ev, spoc, onOpen, i = 0 }) {
   const seatsPct = ev.capacity ? Math.min(100, Math.round((ev.joined / ev.capacity) * 100)) : 0;
   return <article className={`tkt s-${cls} ${isFar(ev) ? "isFar" : ""}`} style={{ "--i": Math.min(i, 8) }} role="button" tabIndex={0} aria-label={`Open ${ev.title}`}
     onClick={onOpen} onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
-    <div className="tktStub"><span>{d.toLocaleDateString([], { weekday: "short" })}</span><b>{d.getDate()}</b><span>{d.toLocaleDateString([], { month: "short" })}</span></div>
+    <div className="tktStub"><span>{d.toLocaleDateString("en-IN", { weekday: "short" })}</span><b>{d.getDate()}</b><span>{d.toLocaleDateString("en-IN", { month: "short" })}</span></div>
     <div className="tktBody">
       <div className="tktTop"><h3>{ev.title}</h3><span className={`evPill ${cls}`}>{label}</span></div>
       <ul className="tktFacts">
@@ -1549,12 +1050,13 @@ function EventTicket({ ev, spoc, onOpen, i = 0 }) {
         {hiddenPlace(ev) ? <li className="lockLi"><i aria-hidden="true">&#128274;</i>Home visit · address after you are assigned{ev.withinRange === true ? " · within your range" : ""}</li> : <li><i aria-hidden="true">&#128205;</i>{ev.venue}</li>}
         {ev.privateVisit && !hiddenPlace(ev) && <li className="auto"><i aria-hidden="true">&#127968;</i>Your home visit</li>}
         {ev.distanceKm != null && <li className={isFar(ev) ? "far" : "near"}><i aria-hidden="true">&#128663;</i>{kmText(ev.distanceKm)} from {ev.distanceFrom === "where you are now" ? "you" : `your ${ev.distanceFrom || "home"}`}</li>}
-        {ev.autoJoined && ev.myResponse === "ACCEPTED" && <li className="auto"><i aria-hidden="true">&#9889;</i>Joined automatically</li>}
+        {ev.autoJoined && ev.myResponse === "ACCEPTED" && <li className="auto"><i aria-hidden="true">&#9889;</i>We said yes for you</li>}
         {spoc && <li className="auto"><i aria-hidden="true">&#9733;</i>You are the SPOC</li>}
+        {ev.clash && ev.myResponse !== "ACCEPTED" && <li className="far">You have a seat at {ev.clash} then</li>}
       </ul>
       {ev.status === "PUBLISHED" && <div className="tktSeats">
         <div className="seatBar" aria-hidden="true"><i style={{ width: `${seatsPct}%` }}/></div>
-        <span><b>{ev.joined}</b> joined · {ev.capacity} seats</span>
+        <span><b>{ev.joined}</b> said yes · {ev.capacity} {ev.capacity === 1 ? "seat" : "seats"}</span>
         <span className="tktDue">&#9203; {timeLeft(ev.applyDeadline)}</span>
       </div>}
     </div>
@@ -1575,7 +1077,7 @@ function WhoIsGoing({ ev }) {
   return <div className="board">
     {meRow && <p className={`boardMe o-${meRow.outcome.toLowerCase()}`}>{meRow.outcome === "SEAT" ? `You are #${meRow.position}: ${done ? "you have a seat" : "you would get a seat right now"}.` : meRow.outcome === "WAITING" ? `You are #${meRow.position}: ${done ? "on the waiting list" : "you would be on the waiting list right now"}.` : `You are #${meRow.position}: ${done ? "not this time" : "outside the seats and waiting list right now"}.`}</p>}
     {fair && !done && meRow && meRow.credits != null && <MyShare r={meRow}/>}
-    <p className="muted boardNote">{done ? "Final result of the allocation." : fair ? "Everyone earns credits towards a seat each time they say yes, and volunteering points make them grow faster. Most credits go first, then more points. The order can still change until applications close." : "Live order. For this volunteering, students with more volunteering points go first. Ties go to the more eager student."}</p>
+    <p className="muted boardNote">{done ? "Final result of the allocation." : fair ? "Most credits go first; with the same credits, more points go first. Saying yes earns credits, a seat uses 100. The order can still change until applications close." : "Live order. For this volunteering, students with more volunteering points go first. Ties go to the more eager student."}</p>
     {groups.map(([k, title, cap]) => { const list = shown.filter(r => r.outcome === k); if (!list.length) return null;
       return <div className="boardGroup" key={k}><div className={`boardHead b-${k.toLowerCase()}`}>{title}{cap ? ` · ${Math.min(cap, rows.filter(r => r.outcome === "SEAT").length)}/${cap}` : ""}</div>
         <ol className="boardList">{list.map((r, ri) => <li key={r.position} className={r.me ? "me" : ""} style={{ "--i": Math.min(ri, 12) }}>
@@ -1588,22 +1090,24 @@ function WhoIsGoing({ ev }) {
   </div>;
 }
 
-const creditText = c => c > 0 ? `+${c}` : c < 0 ? `\u2212${Math.abs(c)}` : "0";
+/* Credits are whole numbers here: a seat costs 100. */
+const whole = c => Math.round(c * 100);
+const signed = v => v > 0 ? `+${v}` : v < 0 ? `\u2212${Math.abs(v)}` : "0";
+const creditText = c => { const v = whole(c); return v < 0 ? `\u2212${Math.abs(v)}` : `${v}`; };
 const creditTone = c => c > 0 ? "up" : c < 0 ? "down" : "level";
-/* The student's own fair-share account: what they should have had, what they got, and what that means now. */
+/* The student's own credits as a small account: earned by saying yes, used by the seats they had. */
 function MyShare({ r }) {
-  const c = r.credits, top = Math.max(r.fairShare, r.seatsHad, 1);
-  const line = !r.asked ? "You start level with everyone else. Each time you say yes you earn a part of a seat: 10 seats for 40 students earns 0.25."
-    : c > 0 ? "You have had less than your fair share, so you go ahead of students who had more."
-    : c < 0 ? "You have used more than your fair share, so others go first for now. Every time you say yes, your credits grow again."
-    : "You have had exactly your fair share.";
-  const bar = (label, v, cls) => <div className="shareBar"><span>{label}</span><i><em className={cls} style={{ width: `${v / top * 100}%` }}/></i><b>{v}</b></div>;
+  const c = r.credits;
+  const line = !r.asked ? "You start at 0, like everyone who is new here. Each time you say yes and wait, you earn credits and come closer to a seat."
+    : c > 0 ? "You waited before, so you go ahead of students with fewer credits."
+    : c < 0 ? "You had a seat not long ago, so others go first for now. Each time you say yes, your credits grow again."
+    : "You are level: what you earned and what you used is the same.";
+  const row = (label, v) => <div className="acctRow"><span>{label}</span><b>{signed(v)}</b></div>;
   return <div className={`myShare ${creditTone(c)}`}>
     <div className="shareNum"><b>{creditText(c)}</b><small>credits</small></div>
-    <div className="grow"><b>Your fair share</b><p>{line}</p>
-      {r.asked > 0 && <>{bar("Fair share", r.fairShare, "due")}{bar("Seats you got", r.seatsHad, "got")}</>}
-      <p className="sharePts">{r.points > 0 ? <>&#11088; Your {r.points} points make your credits grow <b>{r.speed} times</b> as fast.</> : <>&#11088; Volunteer to earn points: they make your credits grow up to 2 times as fast.</>}</p>
-      {r.noShows > 0 && <p className="shareMiss">You took a seat and did not come {r.noShows === 1 ? "once" : `${r.noShows} times`} in the last 6 months. That used {r.noShows} extra credit{r.noShows === 1 ? "" : "s"}.</p>}
+    <div className="grow"><b>Your credits</b><p>{line}</p>
+      {r.asked > 0 && <div className="acct">{row(`Said yes ${r.asked} time${r.asked === 1 ? "" : "s"}`, whole(r.fairShare))}{r.seatsHad > 0 && row(`${r.seatsHad} seat${r.seatsHad === 1 ? "" : "s"}, 100 each`, -100 * r.seatsHad)}{r.noShows > 0 && row(`Did not come ${r.noShows === 1 ? "once" : `${r.noShows} times`}`, -100 * r.noShows)}</div>}
+      <p className="sharePts">{r.points > 0 ? <>&#11088; Your {r.points} points make your credits grow <b>{r.speed} times</b> as fast.</> : <>&#11088; Points from volunteering you did make your credits grow up to 2 times as fast.</>}</p>
     </div></div>;
 }
 
@@ -1616,6 +1120,14 @@ function SeatConfirm({ ev, confirmSeat, giveUp }) {
     <div><b>You got a seat! Confirm by {dueText(ev.confirmBy)}</b><p>{timeLeft(ev.confirmBy)}. If you don't confirm, the seat goes to the next student automatically.</p>{err && <p className="joinMsg bad">{err}</p>}</div>
     <div className="seatBtns"><button type="button" className="joinBtn" disabled={busy} onClick={async () => { setBusy(true); const r = await confirmSeat(ev.id); setBusy(false); if (r.ok) showTick("Seat confirmed!"); else setErr(r.msg); }}>I'm coming</button>
       <button type="button" className="declineBtn" disabled={busy} onClick={async () => { if (await askConfirm("The next student on the waitlist gets your seat.", { title: "Can't come?", confirmText: "Give my seat", danger: true })) { setBusy(true); await giveUp(); setBusy(false); } }}>Can't come</button></div></div>;
+}
+
+/* A SPOC helps at the venue: the same QR the zone in-charge shows. */
+function SpocDesk({ ev }) {
+  const [show, setShow] = useState(false);
+  return <div className="spocLine"><span>&#9733; You are the SPOC for your college here.{ev.status === "ONGOING" && " You can show the attendance QR to the others."}</span>
+    {ev.status === "ONGOING" && <button type="button" className="evBtn gold" onClick={() => setShow(true)}>Show the QR</button>}
+    {show && <Suspense fallback={null}><ShowQr ev={ev} onClose={() => setShow(false)}/></Suspense>}</div>;
 }
 
 /* Instead of a WhatsApp group: put the event in your calendar, or send it to a friend or parent. */
@@ -1635,47 +1147,40 @@ function EventShare({ ev }) {
 }
 
 function EventSheet({ ev, spoc, onClose, respond, confirmSeat, onSetAvailability }) {
-  const [pick, setPick] = useState(ev.myResponse === "ACCEPTED" ? ev.myEagerness : null);
+  const accepted = ev.myResponse === "ACCEPTED", declined = ev.myResponse === "DECLINED", answered = !!ev.myResponse;
+  const [pick, setPick] = useState(accepted && ev.myEagerness ? ev.myEagerness : "MEDIUM");
   const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);
-  const ref = useRef(null);
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: "smooth" });
-    const onKey = e => { if (e.key === "Escape" || (e.key === "Backspace" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || ""))) onClose(); };
+    const onKey = e => { if (e.key === "Escape") onClose(); };
     let sx = null, sy = null;
     const ts = e => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; };
     const te = e => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx, dy = Math.abs(e.changedTouches[0].clientY - sy); if (sx < 60 && dx > 90 && dy < 60) onClose(); sx = null; };
     window.addEventListener("keydown", onKey); window.addEventListener("touchstart", ts, { passive: true }); window.addEventListener("touchend", te, { passive: true });
     return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("touchstart", ts); window.removeEventListener("touchend", te); };
   }, []);
-  const open = ev.status === "PUBLISHED";
-  const accepted = ev.myResponse === "ACCEPTED", declined = ev.myResponse === "DECLINED";
-  const answered = !!ev.myResponse, left = ev.editsLeft ?? 2, locked = answered && left <= 0;
+  const open = ev.status === "PUBLISHED" && new Date(ev.applyDeadline) > new Date(), seat = seatLeft(ev);
+  const left = ev.editsLeft ?? 2, locked = answered && left <= 0, tooFar = isFar(ev) && !accepted;
   const [cls, label] = evState(ev);
-  const changing = accepted && pick && pick !== ev.myEagerness;
+  const changing = accepted && pick !== ev.myEagerness, most = ev.priority === "MORE_POINTS";
   async function go(response, eagerness, okText) {
     setBusy(true); setMsg(null);
     const r = await respond(ev.id, response, eagerness);
-    setBusy(false); setMsg(r.ok ? { ok: true, text: okText } : { ok: false, text: r.msg });
-    if (r.ok) showTick(okText.split(". ")[0].replace(/!$/, "!"));
+    setBusy(false);
+    if (r.ok) { showTick(okText); setMsg(null); } else setMsg(r.msg);
   }
-  async function accept() {
-    if (!pick) { setMsg({ ok: false, text: "First choose how eager you are." }); return; }
-    if (answered && left === 1 && !(await askConfirm("This is your last change. After it you can only decline this event.", { title: "Use your last change?", confirmText: "Yes, save" }))) return;
-    go("ACCEPTED", pick, accepted ? `Saved. Your eagerness is now ${eagerName(pick)}.` : `You're in! Eagerness: ${eagerName(pick)}. Seats are given fairly, so watch your notifications.`);
+  async function yes() {
+    if (answered && left === 1 && !(await askConfirm("This is your last change. After it you can only say no.", { title: "Use your last change?", confirmText: "Yes, save" }))) return;
+    go("ACCEPTED", pick, accepted ? "Saved" : "You said yes!");
   }
-  async function decline() {
-    const final = answered && left <= 1;
-    if (accepted && !(await askConfirm(final ? "You will not be able to accept this event again." : "You can accept again later while you still have a change left.", { title: "Decline this event?", confirmText: "Decline", danger: true }))) return;
-    go("DECLINED", undefined, "You declined this event.");
+  async function no(title, text) {
+    if (accepted && !(await askConfirm(text, { title, confirmText: "I can't come", danger: true }))) return;
+    go("DECLINED", undefined, "Thank you for telling us");
   }
-  const editNote = !answered ? "After you accept, you can change your answer 2 times. After that you can only decline."
-    : locked ? (declined ? "You declined this event. Your answer is final." : "You have used both changes. You can still decline.")
-    : `You can change your answer ${left} more time${left === 1 ? "" : "s"}. After that you can only decline.`;
+  const place = ev.distanceFrom === "where you are now" ? "where you are now" : `your ${ev.distanceFrom || "home"}`;
   return <section className="eventPage">
     <div className="evTopBar"><button type="button" className="backLink" onClick={onClose}>&larr; All volunteering</button>
-      <span className="evTopTitle">{ev.title}</span>
-      <button type="button" className="evClose" onClick={onClose} aria-label="Close event" title="Close (Esc)">&#10005;</button></div>
-    <div className="sheet pageSheet" aria-labelledby="sheetTitle" tabIndex={-1} ref={ref}>
+      <span className="evTopTitle">{ev.title}</span></div>
+    <div className="sheet pageSheet" aria-labelledby="sheetTitle">
       <header className="sheetHead">
         <div className="sheetDate"><b>{dayOf(ev.startAt)}</b><span>{monOf(ev.startAt)}</span></div>
         <div className="sheetTitle">
@@ -1686,52 +1191,51 @@ function EventSheet({ ev, spoc, onClose, respond, confirmSeat, onSetAvailability
       </header>
       <div className="sheetBody">
         {ev.myStatus === "SELECTED" && ev.status !== "COMPLETED" && <SeatConfirm ev={ev} confirmSeat={confirmSeat} giveUp={() => respond(ev.id, "DECLINED")}/>}
-        <div className="factGrid">
-          {hiddenPlace(ev) ? <div className="fact lockFact"><span>&#128274; Address</span><b>Shared after you are assigned</b><small>This is a home visit for one student. To keep the family's privacy, the address shows only to the student who gets it.{ev.withinRange === true ? " It is within your travel range." : ev.withinRange === false ? " It is beyond your travel range." : ""}</small></div>
-          : <div className="fact"><span>{ev.privateVisit ? "Home address" : "Venue"}</span><b>{ev.venue}</b>{safeUrl(ev.locationLink) && <a href={ev.locationLink} target="_blank" rel="noopener noreferrer">Open in maps &rarr;</a>}</div>}
-          {ev.distanceKm != null && <div className={`fact ${isFar(ev) ? "farFact" : ""}`}><span>Distance</span><b>About {kmText(ev.distanceKm)}</b><small>from {ev.distanceFrom === "where you are now" ? "where you are now" : `your ${ev.distanceFrom || "home"}`} · your range {ev.travelKm} km</small></div>}
-          <div className="fact"><span>Time</span><b>{clock(ev.startAt)} - {clock(ev.endAt)}</b><small>{longDay(ev.startAt)}</small></div>
-          {ev.zone && <div className="fact"><span>Zone</span><b>{ev.zone}</b></div>}
-          {open && <div className="fact gold"><span>Apply by</span><b>{dueText(ev.applyDeadline)}</b><small>{timeLeft(ev.applyDeadline)}</small></div>}
+
+        {ev.clash && (open || seat) && !accepted ? <div className="farBox"><div><b>You are somewhere else then</b><p>You have a seat at {ev.clash} at that time. Give that seat back first if you would rather come here.</p></div></div>
+        : open && tooFar ? <div className="farBox">
+          <div><b>Too far for you</b><p>{ev.distanceKm != null ? `It is about ${kmText(ev.distanceKm)} from ${place}, and` : "It is further than you said you can go:"} your travel range is {ev.travelKm} km. If you can go further, or you will be near it that day, change your range.</p></div>
+          {onSetAvailability && <div className="joinActions"><button type="button" className="btn" onClick={onSetAvailability}>Change my range</button></div>}
         </div>
-        <h3 className="sheetH">About this event</h3>
-        <p className="sheetDesc">{ev.description || "The office has not added a description yet."}</p>
-        {ev.autoJoined && ev.myResponse === "ACCEPTED" && <p className="fitNote info">&#9889; You were joined automatically because this is on a free day within your travel range. Decline below if you cannot go.</p>}
+        : open ? <div className="joinBox">
+          {accepted && !changing ? <div className="joinActions"><span className="inBadge">&#10003; You said yes</span><button type="button" className="declineBtn" disabled={busy} onClick={() => no("You can't come?", left <= 1 ? "This is your last change: you cannot say yes again afterwards." : "You can say yes again later.")}>I can't come</button></div>
+            : declined && locked ? <span className="inBadge out">You said no. You have used both changes.</span>
+            : <div className="joinActions"><button type="button" className="joinBtn" disabled={busy || locked} onClick={yes}>{busy ? "Saving..." : accepted ? "Save" : declined ? "I can come after all" : "I can come"}</button>
+              {!answered && <button type="button" className="declineBtn" disabled={busy} onClick={() => no()}>Not this time</button>}</div>}
+          {!accepted && <FitNote ev={ev}/>}
+          {accepted && <p className="joinNote">Seats are given after {dueText(ev.applyDeadline)}. We tell you at once.{ev.autoJoined ? " We said yes for you, because you are free that day." : ""}</p>}
+          {!(declined && locked) && <div className="eagerAsk"><span>How much do you want to go?</span>
+            <div className="eagerRow" role="radiogroup" aria-label="How much do you want to go">
+              {EAGER.map(([k, name], i) => <button type="button" role="radio" key={k} aria-checked={pick === k} disabled={busy || locked} className={`eagerBtn e-${k.toLowerCase()} ${pick === k ? "on" : ""}`} onClick={() => { setPick(k); setMsg(null); }}>
+                <span className="eagerBars" aria-hidden="true">{[0, 1, 2].map(n => <i key={n} className={n <= i ? "lit" : ""}/>)}</span>{name}</button>)}
+            </div><small>{most ? "Between students with the same points, the one who wants it more goes first." : "Your zone in-charge sees this. It does not change your turn."}{answered && !locked ? ` You can still change your answer ${left === 1 ? "once" : `${left} times`}.` : ""}</small></div>}
+          {msg && <p className="joinMsg bad" role="status">{msg}</p>}
+        </div>
+        : seat ? <div className="joinBox">
+          <b className="seatLeft">{ev.openSeats} seat{ev.openSeats === 1 ? " is" : "s are"} free. The first to say yes gets it.</b>
+          <div className="joinActions"><button type="button" className="joinBtn" disabled={busy} onClick={() => go("ACCEPTED", "MEDIUM", "You have the seat!")}>{busy ? "One moment..." : "I'll take the seat"}</button></div>
+          <FitNote ev={ev}/>
+          {msg && <p className="joinMsg bad" role="status">{msg}</p>}
+        </div>
+        : ["PUBLISHED", "APPLICATIONS_CLOSED"].includes(ev.status) ? <div className="joinBox">{accepted
+          ? <><div className="joinActions"><span className="inBadge">&#10003; You said yes</span><button type="button" className="declineBtn" disabled={busy} onClick={() => no("You can't come?", "You cannot say yes again, because applications are closed.")}>I can't come</button></div><p className="joinNote">Applications are closed. The seats are given soon, and we tell you at once.</p></>
+          : <p className="joinNote">Applications are closed.</p>}{msg && <p className="joinMsg bad" role="status">{msg}</p>}</div>
+        : ev.status === "ALLOCATED" && ev.myStatus === "WAITLISTED" ? <div className="joinBox"><p className="joinNote"><b>You are on the waiting list.</b> If somebody gives a seat back, it is yours in this order. We tell you at once.</p>
+          <div className="joinActions"><button type="button" className="declineBtn" disabled={busy} onClick={() => no("Leave the waiting list?", "The next student moves up.")}>I can't come any more</button></div>{msg && <p className="joinMsg bad" role="status">{msg}</p>}</div> : null}
+
+        <div className="factGrid">
+          {hiddenPlace(ev) ? <div className="fact lockFact"><span>&#128274; Address</span><b>Shared after you are assigned</b><small>This is a home visit for one student. To keep the family's privacy, the address shows only to the student who gets it.{ev.withinRange === true && ev.travelKm ? " It is within your travel range." : ev.withinRange === false ? " It is beyond your travel range." : ""}</small></div>
+          : <div className="fact"><span>{ev.privateVisit ? "Home address" : "Venue"}</span><b>{ev.venue}</b>{safeUrl(ev.locationLink) && <a href={ev.locationLink} target="_blank" rel="noopener noreferrer">Open in maps &rarr;</a>}</div>}
+          {ev.distanceKm != null && <div className={`fact ${isFar(ev) ? "farFact" : ""}`}><span>Distance</span><b>About {kmText(ev.distanceKm)}</b><small>from {place}</small></div>}
+          <div className="fact"><span>Time</span><b>{clock(ev.startAt)} - {clock(ev.endAt)}</b><small>{longDay(ev.startAt)}</small></div>
+          {open && <div className="fact gold"><span>Say yes by</span><b>{dueText(ev.applyDeadline)}</b><small>{timeLeft(ev.applyDeadline)}</small></div>}
+          {ev.zone && <div className="fact"><span>For</span><b>{ev.zone}</b></div>}
+        </div>
+        {ev.description && <><h3 className="sheetH">What you will do</h3><p className="sheetDesc">{ev.description}</p></>}
+        {spoc && <SpocDesk ev={ev}/>}
+        {ev.myStatus === "SELECTED" && !open && <><SelectedDetails id={ev.id}/><VolunteeringDetails ev={ev}/><EventShare ev={ev}/></>}
         <h3 className="sheetH">Who is going <span className="countPill">{ev.joined || 0}</span></h3>
         <WhoIsGoing ev={ev}/>
-        {spoc && <p className="spocLine">&#9733; You are the SPOC for your college at this event.</p>}
-        {ev.myStatus === "SELECTED" && !open && <><SelectedDetails id={ev.id}/><VolunteeringDetails ev={ev}/><EventShare ev={ev}/></>}
-        {ev.myStatus === "SELECTED" && ev.status === "ONGOING" && <QrCheckIn id={ev.id}/>}
-        {open && !(isFar(ev) && !accepted) && <FitNote ev={ev}/>}
-        {open && isFar(ev) && !accepted && <div className="farBox">
-          <span className="farIcon" aria-hidden="true">&#128663;</span>
-          <div><b>Too far for you</b><p>This event is about {kmText(ev.distanceKm)} even from your nearest place ({ev.distanceFrom === "where you are now" ? "where you are now" : `your ${ev.distanceFrom || "home"}`}). Your travel range is {ev.travelKm} km, so you cannot accept it. If you will be near it, share where you are now in Availability.</p></div>
-          <div className="joinActions">
-            {onSetAvailability && <button type="button" className="btn" onClick={onSetAvailability}>Change travel range</button>}
-            {!answered && <button type="button" className="declineBtn" disabled={busy} onClick={decline}>Not this time</button>}
-          </div>
-          {msg && <p className={`joinMsg ${msg.ok ? "ok" : "bad"}`} role="status">{msg.text}</p>}
-        </div>}
-        {open && !(isFar(ev) && !accepted) && <div className="joinBox">
-          <div className="joinStep"><i>1</i><div><b>How eager are you?</b><span>Students who really want to come get a small priority, while seats stay fair for everyone.</span></div></div>
-          <div className="eagerRow big" role="radiogroup" aria-label="How eager are you">
-            {EAGER.map(([k, name, hint], i) => <button type="button" role="radio" key={k} aria-checked={pick === k} disabled={busy || locked}
-              className={`eagerBtn e-${k.toLowerCase()} ${pick === k ? "on" : ""}`} onClick={() => { setPick(k); setMsg(null); }}>
-              <span className="eagerBars" aria-hidden="true">{[0, 1, 2].map(n => <i key={n} className={n <= i ? "lit" : ""}/>)}</span>
-              <strong>{name}</strong><small>{hint}</small></button>)}
-          </div>
-          <div className="joinStep"><i>2</i><div><b>{accepted ? "You're in" : "Accept the event"}</b><span>{editNote}</span></div></div>
-          <div className="joinActions">
-            {declined && locked ? <span className="inBadge out">Declined · final</span>
-              : accepted && !changing ? <span className="inBadge">&#10003; Accepted · {eagerName(ev.myEagerness)}</span>
-              : <button type="button" className="joinBtn" disabled={busy || !pick || locked} onClick={accept}>{busy ? "Saving..." : accepted ? `Save change (${left} left)` : declined ? "Accept again" : "Accept & join"}</button>}
-            {(accepted || !answered) && <button type="button" className="declineBtn" disabled={busy} onClick={decline}>{accepted ? "Decline" : "Not this time"}</button>}
-          </div>
-          {msg && <p className={`joinMsg ${msg.ok ? "ok" : "bad"}`} role="status">{msg.text}</p>}
-        </div>}
-        {ev.status === "ALLOCATED" && (ev.myStatus === "SELECTED" || ev.myStatus === "WAITLISTED") &&
-          <div className="joinActions"><button type="button" className="declineBtn" disabled={busy} onClick={async () => { if (await askConfirm("Someone on the waitlist will get your place.", { title: "Give up my place?", confirmText: "Give up", danger: true })) go("DECLINED", undefined, "You gave up your place."); }}>Give up my place</button></div>}
-        {msg && !open && <p className={`joinMsg ${msg.ok ? "ok" : "bad"}`} role="status">{msg.text}</p>}
       </div>
     </div>
   </section>;
@@ -1739,130 +1243,6 @@ function EventSheet({ ev, spoc, onClose, respond, confirmSeat, onSetAvailability
 
 const emptyEvent={title:"",description:"",venue:"",locationLink:"",startAt:"",endAt:"",applyDeadline:"",capacity:10,buffer:2,whatsappLink:"",venueLat:"",venueLng:"",venueArea:"",privateVisit:false};
 
-function ZoneAttendance({ me }) {
-  const [list, setList] = useState(null); const [openId, setOpenId] = useState(null); const [notice, setNotice] = useState("");
-  const load = () => api("/api/staff/events").then(x => setList(x.map(r => r.event).filter(e => ["ALLOCATED", "ONGOING", "COMPLETED"].includes(e.status)).sort((a, b) => new Date(a.startAt) - new Date(b.startAt)))).catch(e => { setNotice(e.message); setList([]); });
-  useEffect(() => { load(); }, []);
-  const ev = list && list.find(e => e.id === openId);
-  return <>
-    <PageHead art="qr" kicker="Attendance" title="Events in your zone" sub={`${me.zone} · scan each student's QR at entry and at exit. Only students with both get the event counted.`}/>
-    <Notice text={notice} onClose={() => setNotice("")}/>
-    <section className="panel">
-      {list === null ? <Skeleton/> : list.length === 0 ? <div className="allDone soft"><span>&#128197;</span><b>No events to run right now</b><p>Events of your zone appear here once seats are allocated.</p></div> :
-        <div className="cardList">{list.map(e => <article className={`qCard qClick ${openId === e.id ? "on" : ""}`} key={e.id} role="button" tabIndex={0} onClick={() => setOpenId(openId === e.id ? null : e.id)}>
-          <div className="evDate"><b>{dayOf(e.startAt)}</b><span>{monOf(e.startAt)}</span></div>
-          <div className="qMain"><strong>{e.title}</strong><span>{e.venue} · {clock(e.startAt)} - {clock(e.endAt)}</span></div>
-          <div className="qActions"><span className={`evPill ${e.status === "ONGOING" ? "selected" : e.status === "COMPLETED" ? "st-completed" : "info"}`}>{STATUS_TEXT[e.status] || e.status}</span></div>
-        </article>)}</div>}
-      {ev && <AttendancePanel ev={ev} onChanged={load} onClose={() => setOpenId(null)} say={setNotice}/>}
-    </section>
-  </>;
-}
-
-/* Full-screen camera scanner for the zone in-charge: point at a student's QR, they are marked present, scan the next one. */
-function QrScanner({ onCode, onClose }) {
-  const videoRef = useRef(null); const canvasRef = useRef(null);
-  const [state, setState] = useState("starting"); const [last, setLast] = useState(null); const busyRef = useRef(false);
-  useEffect(() => {
-    let stream, raf, stopped = false;
-    (async () => {
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
-        const v = videoRef.current; v.srcObject = stream; v.setAttribute("playsinline", "true"); v.muted = true; await v.play();
-        setState("ready");
-        const tick = async () => {
-          if (stopped) return;
-          const c = canvasRef.current;
-          if (v.readyState >= 2 && c && !busyRef.current) {
-            const w = Math.min(640, v.videoWidth), h = Math.round(w * v.videoHeight / v.videoWidth);
-            c.width = w; c.height = h; const ctx = c.getContext("2d", { willReadFrequently: true });
-            ctx.drawImage(v, 0, 0, w, h);
-            const found = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: "dontInvert" });
-            if (found && found.data) {
-              busyRef.current = true;
-              const r = await onCode(found.data);
-              setLast(r); if (r && r.ok && navigator.vibrate) navigator.vibrate(120);
-              setTimeout(() => { busyRef.current = false; }, 1800);         // a short pause before the next student
-            }
-          }
-          raf = requestAnimationFrame(tick);
-        };
-        raf = requestAnimationFrame(tick);
-      } catch (e) { setState(e && e.name === "NotAllowedError" ? "denied" : "error"); }
-    })();
-    return () => { stopped = true; cancelAnimationFrame(raf); if (stream) stream.getTracks().forEach(t => t.stop()); };
-  }, []);
-  return createPortal(<div className="scanBack" role="dialog" aria-modal="true" aria-label="Scan QR codes">
-    <div className="scanTop"><b>Scan each student's QR</b><button type="button" className="joinBtn" onClick={onClose}>Done</button></div>
-    <div className="scanView">
-      <video ref={videoRef} playsInline muted/>
-      <canvas ref={canvasRef} hidden/>
-      <div className="scanFrame" aria-hidden="true"><i/><i/><i/><i/><span className="scanLine"/></div>
-      {state === "starting" && <p className="scanMsg">Opening the camera...</p>}
-      {state === "denied" && <p className="scanMsg">Camera permission was refused. Allow the camera for this site in the browser settings, then try again.</p>}
-      {state === "error" && <p className="scanMsg">The camera could not start on this device. Use Present / Absent in the list instead.</p>}
-    </div>
-    {last && <div className={`scanResult ${last.ok ? "ok" : "bad"}`} key={last.at}>{last.ok ? "✓ " : ""}{last.text}</div>}
-  </div>, document.body);
-}
-
-function AttendancePanel({ ev, onChanged, onClose, say }) {
-  const [rows, setRows] = useState(null); const [code, setCode] = useState(""); const [walkIn, setWalkIn] = useState({ email: "", reason: "" }); const [busy, setBusy] = useState(false);
-  const load = () => api(`/api/staff/events/${ev.id}/attendance`).then(setRows).catch(e => say(e.message));
-  useEffect(() => { load(); }, [ev.id, ev.status]);
-  async function call(path, body) {
-    setBusy(true);
-    try { const r = await api(`/api/staff/events/${ev.id}/${path}`, { method: "POST", body: body ? JSON.stringify(body) : undefined }); await onChanged(); await load(); return r; }
-    catch (e) { say(e.message); return null; } finally { setBusy(false); }
-  }
-  const who = r => r.name || shownEmail(r.email) || "Student";
-  async function mark(r, status) {
-    if (await call("attendance/manual", { email: r.email, status })) showTick(`${who(r)}: ${status === "PRESENT" ? "present" : "absent"}`);
-  }
-  async function scanCode(c) { const r = c && c.trim() && await call("attendance/scan", { token: c.trim() }); if (r) { showTick(`${r.name || "Student"}: present`); say(`${r.name || r.studentEmail} is marked present.`); setCode(""); } return r; }
-  const [scanning, setScanning] = useState(false);
-  async function scanFromCamera(token) {
-    try { const r = await api(`/api/staff/events/${ev.id}/attendance/scan`, { method: "POST", body: JSON.stringify({ token }) }); load(); onChanged(); return { ok: true, text: `${r.name || r.studentEmail}: present`, at: Date.now() }; }
-    catch (e) { return { ok: false, text: e.message, at: Date.now() }; }
-  }
-  const hm = t => t ? new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
-  async function complete() {
-    if (!(await askConfirm("Complete this event? Selected students with no attendance become absent. Only students marked present get this event counted.", { title: "Complete event", confirmText: "Complete" }))) return;
-    const r = await call("complete"); if (r) say(`Event completed: ${r.contributionsCreated} counted, ${r.markedAbsent} absent${r.noExit ? `, ${r.noExit} without an exit (mark their exit to count it)` : ""}.`);
-  }
-  const count = st => (rows || []).filter(r => r.status === st).length;
-  return <div className="evPanel">
-    <div className="panelTop"><strong>Attendance</strong><button type="button" className="panelClose" onClick={onClose}>Close &#10005;</button></div>
-    {ev.status === "ALLOCATED" ? <>
-      <p className="muted">Open attendance when the event starts. Selected students then see a QR code on their event card to check in.</p>
-      <div><button className="evBtn gold" type="button" disabled={busy} onClick={() => call("attendance/open")}>Open attendance</button></div>
-    </> : <>
-      <div className="attSum"><span><b>{(rows || []).filter(r => r.status === "PRESENT" && r.checkOutAt).length}</b> in &amp; out</span><span><b>{(rows || []).filter(r => r.status === "PRESENT" && !r.checkOutAt).length}</b> inside now</span><span><b>{count("ABSENT")}</b> absent</span><span><b>{(rows || []).filter(r => !r.status).length}</b> not marked</span></div>
-      {rows && rows.length === 0 && <small>No selected students yet.</small>}
-      {rows && rows.length > 0 && <ul>{rows.map(r => <li key={r.email}>
-        <span><b>{who(r)}</b>{!r.selected ? <small> · walk-in</small> : null}{r.details && <small className={`detTag ${r.details.filled ? "ok" : ""}`} title={r.details.text || ""}>{r.details.filled ? "\u2713 details filled" : "details not filled"}</small>}{r.reason && r.reason !== "Marked by the office" ? <><br/><small>{r.reason}</small></> : null}</span>
-        <span className="appRight">{r.checkInAt && <small className="inOut">In {hm(r.checkInAt)}{r.checkOutAt ? ` · Out ${hm(r.checkOutAt)}` : " · not out yet"}</small>}
-          <span className={`evPill att-${(r.status || "none").toLowerCase()}`}>{r.status === "PRESENT" ? (r.checkOutAt ? "In & out" : "Inside") : r.status ? r.status.charAt(0) + r.status.slice(1).toLowerCase() : "Not marked"}</span>
-          <span className="paToggle"><button type="button" className={`paBtn p ${r.status === "PRESENT" && r.checkOutAt ? "on" : ""}`} disabled={busy} onClick={() => mark(r, "PRESENT")}>Present</button>
-            <button type="button" className={`paBtn a ${r.status === "ABSENT" ? "on" : ""}`} disabled={busy} onClick={() => mark(r, "ABSENT")}>Absent</button></span></span></li>)}</ul>}
-      {ev.status === "ONGOING" && <>
-        <div className="inlineForm"><strong>Scan the student's QR at entry, and again when they leave</strong>
-          <button type="button" className="evBtn gold" onClick={() => setScanning(true)}>&#128247; Scan QR with camera</button>{scanning && <QrScanner onCode={scanFromCamera} onClose={() => setScanning(false)}/>}
-          <input placeholder="or paste the code" value={code} onChange={e => setCode(e.target.value)} onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); scanCode(code); } }}/>
-          <button type="button" className="evBtn dark" disabled={busy} onClick={() => scanCode(code)}>Record</button></div>
-        <div className="inlineForm"><strong>Walk-in (not selected but came)</strong>
-          <input placeholder="student email" value={walkIn.email} onChange={e => setWalkIn({ ...walkIn, email: e.target.value })}/>
-          <button type="button" className="evBtn dark" disabled={busy} onClick={async () => { if (!walkIn.email.trim()) { say("Enter the student's email."); return; } if (await call("attendance/manual", { email: walkIn.email.trim(), status: "PRESENT" })) { say("Walk-in marked present."); setWalkIn({ email: "", reason: "" }); } }}>Mark present</button></div>
-        <div><button type="button" className="evBtn gold" disabled={busy} onClick={complete}>Complete event</button> <small className="muted">or leave it: it completes by itself 3 hours after the end.</small></div>
-      </>}
-      {ev.status === "COMPLETED" && <div className="reportReady"><b>&#127881; The report is ready</b><p>Who came, who was absent and the college-wise count.</p>
-        <div className="shareRow"><ExcelButton className="evBtn gold" path={`/api/office/events/${ev.id}/report.xlsx`} name={`maatram-${ev.id}-report.xlsx`} label="Download report"/>
-          <ExcelButton className="evBtn" path={`/api/office/events/${ev.id}/roster.xlsx`} name={`maatram-${ev.id}-seats.xlsx`} label="Seat list"/></div></div>}
-    </>}
-  </div>;
-}
-
-const toLocalInput = iso => { const d = new Date(iso); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
 const SEATS_LOCKED = ["APPLICATIONS_CLOSED", "ALLOCATED"];
 
 const EVENT_TEMPLATES_FALLBACK = [
@@ -1880,20 +1260,21 @@ const parseHomes = text => String(text || "").split(/\r?\n/).map(l => l.trim()).
   return { family: rest[0] || "", address: rest.slice(1).join(", "), mapLink: link };
 });
 
-function OfficeEvents({ me }) {
+function OfficeEvents({ me, onAttendance }) {
   const zoneLead = me && me.role === "ZONE_INCHARGE";
   const [templates, setTemplates] = useState(EVENT_TEMPLATES_FALLBACK); const [homesText, setHomesText] = useState(""); const [homesFor, setHomesFor] = useState(null); const [otherOpen, setOtherOpen] = useState(false);
   useEffect(() => { api("/api/office/event-templates").then(t => { if (Array.isArray(t) && t.length) setTemplates(t); }).catch(() => {}); }, []);
   const [events,setEvents]=useState([]); const [form,setForm]=useState(emptyEvent); const [editingId,setEditingId]=useState(null);
   const [notice,setNotice]=useState(""); const [zoneList,setZoneList]=useState([]); const [pickedZones,setPickedZones]=useState([]);
-  const [busy,setBusy]=useState(false); const [apps,setApps]=useState(null); const [instr,setInstr]=useState(null); const [announce,setAnnounce]=useState(null); const [att,setAtt]=useState(null); const [hist, setHist] = useState(null);
+  const [busy,setBusy]=useState(false); const [apps,setApps]=useState(null); const [instr,setInstr]=useState(null); const [announce,setAnnounce]=useState(null); const [hist, setHist] = useState(null);
   const [newInstr,setNewInstr]=useState({type:"NOTE",text:""}); const [manual,setManual]=useState({email:"",reason:""});
+  const [free,setFree]=useState({});             // per volunteering: how many said yes and how many more are free that day
   const [showForm,setShowForm]=useState(false); const [query,setQuery]=useState(""); const [statusFilter,setStatusFilter]=useState("ALL"); const [evView,setEvView]=useState("upcoming");
-  async function load() { try { setEvents(await api("/api/office/events")); } catch(err){ setNotice(err.message); } }
+  async function load() { try { setEvents(await api("/api/office/events")); } catch(err){ setNotice(err.message); } api("/api/office/events/free",{quiet:true}).then(setFree).catch(()=>{}); }
   useEffect(()=>{load();},[]);
   useEffect(()=>{ api("/api/colleges").then(c=>setZoneList([...new Set(c.map(x=>x.zone))].sort())).catch(()=>{}); },[]);
   const set=(k)=>(e)=>setForm({...form,[k]:e.target.value});
-  const closePanels=()=>{ setApps(null); setInstr(null); setAnnounce(null); setAtt(null); setHist(null); };
+  const closePanels=()=>{ setApps(null); setInstr(null); setAnnounce(null); setHist(null); };
 
   function openNew() { setEditingId(null); setForm(emptyEvent); setPickedZones(zoneLead && me.zone ? [me.zone] : []); setShowForm(true); }
   function applyTemplate(t) {
@@ -1909,13 +1290,13 @@ function OfficeEvents({ me }) {
       applyDeadline:toLocalInput(ev.applyDeadline), capacity:ev.capacity, buffer:ev.buffer, whatsappLink:ev.whatsappLink||"",
       venueLat:ev.venueLat??"", venueLng:ev.venueLng??"", venueArea:"", privateVisit:!!ev.privateVisit });
     setPickedZones((ev.zone||"").split(",").map(z=>z.trim()).filter(Boolean));
-    setShowForm(true); window.scrollTo({top:0,behavior:"smooth"});
+    setShowForm(true); window.scrollTo(0,0);
   }
   function closeForm() { setShowForm(false); setEditingId(null); setForm(emptyEvent); setPickedZones([]); }
 
   async function save(e) {
     e.preventDefault(); setNotice("");
-    if(pickedZones.length===0) { setNotice("Choose at least one zone for this event."); return; }
+    if(pickedZones.length===0) { setNotice("Choose at least one zone."); return; }
     const homes = form.privateVisit ? parseHomes(homesText) : [];
     if (homes.some(h => !h.family || !h.address)) { setNotice("Each home needs a family name and an address: Family | Address | map link"); return; }
     const link0 = form.locationLink.trim() || (homes.find(h => h.mapLink) || {}).mapLink || "";
@@ -1928,7 +1309,7 @@ function OfficeEvents({ me }) {
         venueLat:form.venueLat===""?null:Number(form.venueLat),venueLng:form.venueLng===""?null:Number(form.venueLng)});
       const saved = await api(editingId?`/api/office/events/${editingId}`:"/api/office/events",{method:editingId?"PUT":"POST",body});
       if (homes.length) await api(`/api/office/events/${saved.id || editingId}/homes`, { method: "PUT", body: JSON.stringify({ homes }) });
-      closeForm(); setHomesText(""); setNotice(homes.length ? `Saved with ${homes.length} homes, one seat each. Publish it when you are ready.` : editingId?"Event updated.":"Event created as a draft. Publish it when you are ready."); load();
+      closeForm(); setHomesText(""); setNotice(homes.length ? `Saved with ${homes.length} homes, one seat each. Publish it when you are ready.` : editingId?"Saved.":"Saved as a draft. Publish it when you are ready."); load();
     } catch(err){ setNotice(err.message); }
   }
   async function act(id,action) {
@@ -1938,11 +1319,11 @@ function OfficeEvents({ me }) {
       const r=await api(`/api/office/events/${id}/${action}`,{method:"POST"});
       if(action==="run-allocation") {
         const total=r.selected+r.waitlisted+r.notSelected;
-        setNotice(total===0 && !r.manualSelected ? "Nothing to allocate yet: no student has accepted this event."
+        setNotice(total===0 && !r.manualSelected ? "Nothing to allocate yet: no student has said yes."
           : !r.firstRun && r.changed===0 ? "No changes. The result is already up to date."
           : `Allocation finished: ${r.selected} selected, ${r.waitlisted} on the waitlist, ${r.notSelected} not selected${r.manualSelected?`, ${r.manualSelected} added manually`:""}.`);
       }
-      else if(action==="publish") setNotice("Event published. Verified students were notified.");
+      else if(action==="publish") setNotice("Published. The students it suits were told, first of all those who are free that day.");
       else if(action==="close-applications") setNotice("Applications closed.");
       await load();
       if(apps?.id===id) showApps(id);          // keep an open list in step with the new result
@@ -1955,8 +1336,8 @@ function OfficeEvents({ me }) {
   async function remove(ev) {
     const applied=ev.status!=="DRAFT";
     if(!(await askConfirm(applied?`Delete "${ev.title}"? Everyone who applied will be told it was cancelled. This cannot be undone.`:`Delete the draft "${ev.title}"? This cannot be undone.`,
-      {title:"Delete event",confirmText:"Delete event",danger:true}))) return;
-    try { await api(`/api/office/events/${ev.id}`,{method:"DELETE"}); closePanels(); setNotice("Event deleted."); load(); } catch(err){ setNotice(err.message); }
+      {title:"Delete volunteering",confirmText:"Delete",danger:true}))) return;
+    try { await api(`/api/office/events/${ev.id}`,{method:"DELETE"}); closePanels(); setNotice("Deleted."); load(); } catch(err){ setNotice(err.message); }
   }
   async function sendAnnouncement(id) {
     if(!announce.message.trim()) { setNotice("Write the message first."); return; }
@@ -1968,13 +1349,13 @@ function OfficeEvents({ me }) {
   }
   async function showApps(id,toggle) {
     if(toggle && apps?.id===id) { setApps(null); return; }
-    try { setApps({id,rows:await api(`/api/office/events/${id}/applications`)}); setInstr(null); setAnnounce(null); setAtt(null); } catch(err){ setNotice(err.message); }
+    try { setApps({id,rows:await api(`/api/office/events/${id}/applications`)}); setInstr(null); setAnnounce(null); } catch(err){ setNotice(err.message); }
   }
   async function showInstr(id,toggle) {
     if(toggle && instr?.id===id) { setInstr(null); return; }
-    try { setInstr({id,rows:await api(`/api/office/events/${id}/instructions`)}); setApps(null); setAnnounce(null); setAtt(null); } catch(err){ setNotice(err.message); }
+    try { setInstr({id,rows:await api(`/api/office/events/${id}/instructions`)}); setApps(null); setAnnounce(null); } catch(err){ setNotice(err.message); }
   }
-  function toggleAnnounce(id) { if(announce?.id===id) { setAnnounce(null); return; } setApps(null); setInstr(null); setAtt(null); setAnnounce({id,audience:"SELECTED",message:""}); }
+  function toggleAnnounce(id) { if(announce?.id===id) { setAnnounce(null); return; } setApps(null); setInstr(null); setAnnounce({id,audience:"SELECTED",message:""}); }
   async function addInstr(id) {
     const text=newInstr.text.trim();
     if(!text) { setNotice("Write the note or paste the video link first."); return; }
@@ -1989,11 +1370,11 @@ function OfficeEvents({ me }) {
     try { await api(`/api/office/events/${id}/instructions/${iid}`,{method:"DELETE"}); showInstr(id); } catch(err){ setNotice(err.message); }
   }
   async function autoSpocs(id) {
-    try { const r=await api(`/api/office/events/${id}/spocs/auto`,{method:"POST"}); setNotice(r.added===0?"Every college already has a SPOC for this event.":`${r.added} SPOC${r.added===1?"":"s"} chosen, one per college (${r.colleges} colleges).`); showApps(id); }
+    try { const r=await api(`/api/office/events/${id}/spocs/auto`,{method:"POST"}); setNotice(r.added===0?"Every college already has a SPOC here.":`${r.added} SPOC${r.added===1?"":"s"} chosen, one per college (${r.colleges} colleges).`); showApps(id); }
     catch(err){ setNotice(err.message); }
   }
   async function toggleSpoc(id,a) {
-    try { const r=await api(`/api/office/events/${id}/spoc/${a.id}`,{method:"POST"}); setNotice(r.spoc?`${a.name} is now the SPOC for their college at this event.`:`${a.name} is no longer a SPOC.`); showApps(id); }
+    try { const r=await api(`/api/office/events/${id}/spoc/${a.id}`,{method:"POST"}); setNotice(r.spoc?`${a.name} is now the SPOC for their college here.`:`${a.name} is no longer a SPOC.`); showApps(id); }
     catch(err){ setNotice(err.message); }
   }
   async function removeApp(eventId,appId) {
@@ -2021,7 +1402,7 @@ function OfficeEvents({ me }) {
 
   return <section className="evPage">
     <header className="evHero office">
-      <div><p className="evKicker">Control room</p><h2>Volunteering &amp; events</h2><p>Create a volunteering, open applications, run the fair allocation and track attendance, all from here.</p></div>
+      <div><p className="evKicker">Control room</p><h2>Volunteering</h2><p>Create a volunteering, open applications, run the fair allocation and track attendance, all from here.</p></div>
       <button className="evNew" type="button" onClick={() => showForm ? closeForm() : openNew()}>{showForm ? "Close" : "+ New volunteering"}</button>
     </header>
     <Notice text={notice} onClose={()=>setNotice("")}/>
@@ -2053,15 +1434,15 @@ function OfficeEvents({ me }) {
               onClick={()=>{ if(zoneLead && z===me.zone) return; setPickedZones(pickedZones.includes(z)?pickedZones.filter(x=>x!==z):[...pickedZones,z]); }}>{z}{zoneLead && z===me.zone ? " ★" : ""}</button>)}
             {zoneList.length===0 && <small className="muted">No zones yet. Add colleges with zones first.</small>}
           </div></div>
-        <div className="field full"><PlannerPanel zones={pickedZones} startAt={form.startAt} endAt={form.endAt} capacity={form.capacity} lat={form.venueLat} lng={form.venueLng}
+        <div className="field full"><Suspense fallback={<Skeleton/>}><PlannerPanel id={editingId} zones={pickedZones} startAt={form.startAt} endAt={form.endAt} capacity={form.capacity} lat={form.venueLat} lng={form.venueLng}
           onPick={(startAt, endAt) => setForm(f => { const dl = new Date(new Date(startAt).getTime() - 2 * 864e5); const keep = seatsLocked || (f.applyDeadline && f.applyDeadline < startAt);
-            return { ...f, startAt, endAt, applyDeadline: keep ? f.applyDeadline : localInput(dl > new Date() ? dl : new Date(Date.now() + 3600e3)) }; })}/></div>
+            return { ...f, startAt, endAt, applyDeadline: keep ? f.applyDeadline : localInput(dl > new Date() ? dl : new Date(Date.now() + 3600e3)) }; })}/></Suspense></div>
         <div className="field"><label>Starts</label><input type="datetime-local" value={form.startAt} onChange={set("startAt")} required/></div>
         <div className="field"><label>Ends</label><input type="datetime-local" value={form.endAt} onChange={set("endAt")} required/></div>
         <div className="field"><label>Apply deadline</label><input type="datetime-local" value={form.applyDeadline} onChange={set("applyDeadline")} disabled={seatsLocked} required/></div>
         <div className="field"><label>Capacity</label><input type="number" min="1" value={form.privateVisit ? 1 : form.capacity} onChange={set("capacity")} disabled={seatsLocked || form.privateVisit} required/>{form.privateVisit && <small className="muted">A home visit is one student. The waitlist covers drop-outs.</small>}</div>
         <div className="field"><label>Waitlist buffer</label><input type="number" min="0" value={form.buffer} onChange={set("buffer")} disabled={seatsLocked}/></div>
-        <div className="field"><label>Group link <small>(optional, the event page already works as the group)</small></label><input type="url" value={form.whatsappLink} onChange={set("whatsappLink")} placeholder="https://chat.whatsapp.com/..."/></div>
+        <div className="field"><label>Group link <small>(optional, the app already works as the group)</small></label><input type="url" value={form.whatsappLink} onChange={set("whatsappLink")} placeholder="https://chat.whatsapp.com/..."/></div>
       </div>
       {seatsLocked && <p className="muted">Seats and the apply deadline are fixed once applications have closed.</p>}
       <div className="evFormActions"><button type="button" className="btn" onClick={closeForm}>Cancel</button><button className="primaryButton">{editingId?"Save changes":"Create draft"}</button></div>
@@ -2069,17 +1450,17 @@ function OfficeEvents({ me }) {
 
     {events.length>0 && <div className="evViewTabs" role="tablist">
       <button type="button" role="tab" aria-selected={evView==="upcoming"} className={evView==="upcoming"?"on":""} onClick={()=>{setEvView("upcoming"); closePanels();}}>Upcoming <span className="countPill">{upcomingCount}</span></button>
-      <button type="button" role="tab" aria-selected={evView==="history"} className={evView==="history"?"on":""} onClick={()=>{setEvView("history"); setStatusFilter("ALL"); closePanels();}}>&#128340; Event history <span className="countPill">{historyCount}</span></button>
+      <button type="button" role="tab" aria-selected={evView==="history"} className={evView==="history"?"on":""} onClick={()=>{setEvView("history"); setStatusFilter("ALL"); closePanels();}}>&#128340; History <span className="countPill">{historyCount}</span></button>
     </div>}
     {events.length>0 && <div className="evFilter">
-      <input className="search" placeholder={evView==="history"?"Search past events by title, venue or zone":"Search events by title, venue or zone"} value={query} onChange={e=>setQuery(e.target.value)}/>
+      <input className="search" placeholder={evView==="history"?"Search finished ones by name, place or zone":"Search by name, place or zone"} value={query} onChange={e=>setQuery(e.target.value)}/>
       {evView==="upcoming" && <select value={statusFilter} onChange={e=>setStatusFilter(e.target.value)} aria-label="Filter by status">
         <option value="ALL">All upcoming</option>{Object.entries(STATUS_TEXT).filter(([k])=>k!=="COMPLETED").map(([k,v])=><option key={k} value={k}>{v}</option>)}</select>}
       {(query||statusFilter!=="ALL") && <button type="button" className="panelClose" onClick={()=>{setQuery("");setStatusFilter("ALL");}}>Clear &#10005;</button>}
     </div>}
 
-    {events.length === 0 && !showForm ? <div className="evEmpty"><div className="evEmptyArt" aria-hidden="true">&#128197;</div><strong>No events yet</strong><p>Press "+ New event" to create your first one.</p></div> :
-    shown.length===0 && events.length>0 ? <div className="evEmpty"><strong>{query||statusFilter!=="ALL" ? "No events match" : evView==="history" ? "No finished events yet" : "Nothing upcoming"}</strong><p>{query||statusFilter!=="ALL" ? "Try a different search or status." : evView==="history" ? "Completed volunteering shows up here." : "Press \"+ New volunteering\" to plan the next one. Finished events are under Event history."}</p></div> :
+    {events.length === 0 && !showForm ? <div className="evEmpty"><div className="evEmptyArt" aria-hidden="true">&#128197;</div><strong>Nothing planned yet</strong><p>Press "+ New volunteering" to plan the first one.</p></div> :
+    shown.length===0 && events.length>0 ? <div className="evEmpty"><strong>{query||statusFilter!=="ALL" ? "Nothing matches" : evView==="history" ? "Nothing finished yet" : "Nothing upcoming"}</strong><p>{query||statusFilter!=="ALL" ? "Try a different search or status." : evView==="history" ? "Completed volunteering shows up here." : "Press \"+ New volunteering\" to plan the next one. Finished ones are under History."}</p></div> :
     <div className="evGrid office">{shown.map(ev => <article className={`evCard office s-${ev.status.toLowerCase()}`} key={ev.id}>
       <div className="evTop">
         <div className="evDate"><b>{dayOf(ev.startAt)}</b><span>{monOf(ev.startAt)}</span></div>
@@ -2091,6 +1472,7 @@ function OfficeEvents({ me }) {
         <div><span>Seats</span><strong>{ev.capacity}<small> + {ev.buffer} waitlist</small></strong></div>
         <div><span>Apply by</span><strong>{fmt(ev.applyDeadline)}</strong></div>
       </div>
+      {free[ev.id] && <MoreStudents ev={ev} f={free[ev.id]} say={setNotice} onAsked={load}/>}
       {!["ONGOING","COMPLETED"].includes(ev.status) && <SeatPriority ev={ev} onSaved={load} say={setNotice}/>}
       <div className="evBtns">
         {ev.status==="DRAFT" && <button className="evBtn gold" disabled={busy} onClick={()=>act(ev.id,"publish")}>Publish</button>}
@@ -2099,19 +1481,18 @@ function OfficeEvents({ me }) {
           <button className="evBtn dark" disabled={busy} onClick={()=>act(ev.id,"run-allocation")}>{busy?"Working...":ev.status==="ALLOCATED"?"Re-run allocation":"Run allocation"}</button>}
         <button className={`evBtn ${apps?.id===ev.id?"on":""}`} onClick={()=>showApps(ev.id,true)}>Applications</button>
         <button className={`evBtn ${instr?.id===ev.id?"on":""}`} onClick={()=>showInstr(ev.id,true)}>Instructions</button>
-        {["ALLOCATED","ONGOING","COMPLETED"].includes(ev.status) && <button className={`evBtn ${att===ev.id?"on":""}`} onClick={()=>{ const open=att===ev.id; closePanels(); if(!open) setAtt(ev.id); }}>Attendance</button>}
+        {(["ALLOCATED","ONGOING"].includes(ev.status) || (ev.status==="COMPLETED" && Date.now()-new Date(ev.endAt)<13*864e5)) && <button className={`evBtn ${ev.status==="ONGOING"?"gold":""}`} onClick={()=>onAttendance(ev.id)}>Attendance</button>}
         {ev.status!=="DRAFT" && <button className={`evBtn ${announce?.id===ev.id?"on":""}`} onClick={()=>toggleAnnounce(ev.id)}>Announce</button>}
         {ev.privateVisit && <button className={`evBtn ${homesFor?.id===ev.id?"on":""}`} onClick={async()=>{ if(homesFor?.id===ev.id){ setHomesFor(null); return; } try{ setHomesFor({id:ev.id,rows:await api(`/api/office/events/${ev.id}/homes`)}); }catch(err){ setNotice(err.message); } }}>Homes</button>}
         {["ALLOCATED","ONGOING","COMPLETED"].includes(ev.status) && <ExcelButton className="evBtn" path={`/api/office/events/${ev.id}/roster.xlsx`} name={`maatram-${ev.id}-seats.xlsx`} label="Seat list"/>}
         {ev.status==="COMPLETED" && <button className={`evBtn ${hist===ev.id?"on":""}`} onClick={()=>{ const open=hist===ev.id; closePanels(); if(!open) setHist(ev.id); }}>History</button>}
-        {ev.status==="COMPLETED" && <ExcelButton className="evBtn gold" path={`/api/office/events/${ev.id}/report.xlsx`} name={`maatram-${ev.id}-report.xlsx`} label="Event report"/>}
+        {ev.status==="COMPLETED" && <ExcelButton className="evBtn gold" path={`/api/office/events/${ev.id}/report.xlsx`} name={`maatram-${ev.id}-report.xlsx`} label="Report"/>}
       </div>
       <div className="evBtns minor">
         {!["ONGOING","COMPLETED"].includes(ev.status) && <button className="evBtn ghost" onClick={()=>startEdit(ev)}>Edit</button>}
         <button className="evBtn ghost" onClick={()=>duplicate(ev.id)}>Duplicate</button>
         {!["ONGOING","COMPLETED"].includes(ev.status) && <button className="evBtn ghost danger" onClick={()=>remove(ev)}>Delete</button>}
       </div>
-      {att===ev.id && <AttendancePanel ev={ev} onChanged={load} onClose={()=>setAtt(null)} say={setNotice}/>}
       {hist===ev.id && <EventHistory ev={ev} onClose={()=>setHist(null)}/>}
       {homesFor?.id===ev.id && <div className="evPanel"><div className="panelTop"><strong>Homes ({homesFor.rows.length})</strong><button type="button" className="panelClose" onClick={()=>setHomesFor(null)}>Close &#10005;</button></div>
         {homesFor.rows.length===0 ? <small className="muted">No list of homes. This is a single home visit.</small> :
@@ -2133,7 +1514,7 @@ function OfficeEvents({ me }) {
           <button type="button" className="panelClose" onClick={()=>setApps(null)}>Close &#10005;</button></div></div>
         {apps.rows.length===0 ? <small>No applications yet.</small> :
           <ul>{apps.rows.map(a=><li key={a.id}>
-            <span><b>{a.name||shownEmail(a.email)||"Student"}</b>{a.college?` · ${a.college}`:""}<br/><small>{a.response==="ACCEPTED"?"Accepted":"Declined"}{a.eagerness?<> · <span className={`eagerTag e-${a.eagerness.toLowerCase()}`}>{(EAGER.find(x=>x[0]===a.eagerness)||["",a.eagerness])[1]} eagerness</span></>:""}{a.source==="MANUAL"?" · added manually":""}{a.credits!=null && ev.priority!=="MORE_POINTS"?<> · <span className={`credit ${creditTone(a.credits)}`}>{creditText(a.credits)} credits</span> {a.asked?`(fair share ${a.fairShare}, got ${a.seatsHad})`:"(first time)"}{a.noShows?` · did not come: ${a.noShows}`:""}</>:""}</small></span>
+            <span><b>{a.name||shownEmail(a.email)||"Student"}</b>{a.college?` · ${a.college}`:""}<br/><small>{a.response==="ACCEPTED"?"Accepted":"Declined"}{a.eagerness?<> · <span className={`eagerTag e-${a.eagerness.toLowerCase()}`}>{(EAGER.find(x=>x[0]===a.eagerness)||["",a.eagerness])[1]} eagerness</span></>:""}{a.source==="MANUAL"?" · added manually":""}{a.credits!=null && ev.priority!=="MORE_POINTS"?<> · <span className={`credit ${creditTone(a.credits)}`}>{creditText(a.credits)} credits</span> {a.asked?`(said yes ${a.asked} time${a.asked===1?"":"s"}, had ${a.seatsHad} seat${a.seatsHad===1?"":"s"})`:"(first time)"}{a.noShows?` · did not come: ${a.noShows}`:""}</>:""}</small></span>
             <span className="appRight">{a.spoc && <span className="spocMini">SPOC</span>}<span className={`evPill ap-${a.status.toLowerCase()}`}>{a.status.replace("_"," ")}</span>
               {a.status==="SELECTED" && ["ALLOCATED","ONGOING"].includes(ev.status) && <button className="miniBtn" onClick={()=>toggleSpoc(ev.id,a)}>{a.spoc?"Remove SPOC":"Make SPOC"}</button>}
               {a.status!=="REMOVED" && ["APPLICATIONS_CLOSED","ALLOCATED","ONGOING"].includes(ev.status) && <button className="danger" onClick={()=>removeApp(ev.id,a.id)}>Remove</button>}</span></li>)}</ul>}
@@ -2155,7 +1536,7 @@ function OfficeEvents({ me }) {
           <select value={newInstr.type} onChange={e=>setNewInstr({...newInstr,type:e.target.value})}><option value="NOTE">Note</option><option value="VIDEO">Video link</option></select>
           <input placeholder={newInstr.type==="VIDEO"?"https://youtube.com/...":"What should selected students know or bring?"} value={newInstr.text} onChange={e=>setNewInstr({...newInstr,text:e.target.value})}
             onKeyDown={e=>{ if(e.key==="Enter"){ e.preventDefault(); addInstr(ev.id); } }}/>
-          <button className="evBtn dark" type="button" onClick={()=>addInstr(ev.id)}>Add</button></div> : <small>This event is completed, so instructions can no longer be changed.</small>}
+          <button className="evBtn dark" type="button" onClick={()=>addInstr(ev.id)}>Add</button></div> : <small>This volunteering is over, so instructions can no longer be changed.</small>}
       </div>}
     </article>)}</div>}
   </section>;
@@ -2593,7 +1974,7 @@ function PhoneAlerts({ compact = false }) {
 }
 
 /* Announcements and seat messages pop up as soon as the student opens the app, so nobody misses them. */
-const POPUP_TYPES = /ANNOUNCE|CONFIRM|DAY_BEFORE|SELECTED|WAITLIST|RELEASED|PROMOTED/;
+const POPUP_TYPES = /ANNOUNCE|CONFIRM|DAY_BEFORE|SELECTED|WAITLIST|RELEASED|PROMOTED|OPEN_SEAT/;
 const ANN_ART = {
   ann: <svg viewBox="0 0 48 48" width="42" height="42"><rect x="7" y="18" width="8" height="12" rx="2" className="aiFill"/><path d="M15 18L33 9V39L15 30Z" className="aiFill"/><path d="M13 30L16 39H20L18 30Z" className="aiFill"/><path d="M37 19Q40.5 24 37 29" className="aiWave"/><path d="M40.5 15Q47 24 40.5 33" className="aiWave w2"/></svg>,
   cal: <svg viewBox="0 0 48 48" width="42" height="42"><rect x="8" y="11" width="32" height="29" rx="5" className="aiFill"/><rect x="8" y="11" width="32" height="8" rx="4" className="aiTop"/><rect x="15" y="7" width="3.4" height="8" rx="1.7" className="aiFill"/><rect x="29.6" y="7" width="3.4" height="8" rx="1.7" className="aiFill"/><path d="M17 28.5L22 33.5L31.5 23.5" className="aiCheck"/></svg>,
@@ -2601,7 +1982,7 @@ const ANN_ART = {
 };
 function AnnouncementPopup({ onOpenEvent }) {
   const [items, setItems] = useState([]); const [i, setI] = useState(0);
-  useEffect(() => { api("/api/notifications").then(r => setItems((r.items || []).filter(n => !n.readAt && POPUP_TYPES.test(n.type || "")).slice(0, 5))).catch(() => {}); }, []);
+  useEffect(() => { api("/api/notifications").then(r => setItems((r.items || []).filter(n => !n.readAt && POPUP_TYPES.test(n.type || "") && Date.now() - new Date(n.createdAt) < 7 * 864e5).slice(0, 5))).catch(() => {}); }, []);
   if (!items.length || i >= items.length) return null;
   const n = items[i];
   const done = () => { api(`/api/notifications/${n.id}/read`, { method: "POST" }).catch(() => {}); setI(i + 1); };
@@ -2612,15 +1993,16 @@ function AnnouncementPopup({ onOpenEvent }) {
       <div className="annIcon" aria-hidden="true"><span>{isAnn ? ANN_ART.ann : n.type === "DAY_BEFORE" ? ANN_ART.cal : ANN_ART.seat}</span><i/><i/><i/></div>
       <p className="annKicker">{isAnn ? "Announcement" : n.type === "DAY_BEFORE" ? "Reminder" : "About your seat"}{items.length > 1 ? ` · ${i + 1} of ${items.length}` : ""}</p>
       {isAnn && rest.length ? <><h3>{head}</h3><p className="annMsg">{rest.join(": ")}</p></> : <p className="annMsg big">{n.message}</p>}
-      <small className="muted">{new Date(n.createdAt).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</small>
+      <small className="muted">{new Date(n.createdAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</small>
       <PhoneAlerts compact/>
-      <div className="annBtns">{n.eventId && <button type="button" className="btn" onClick={() => { done(); onOpenEvent(n.eventId); }}>Open the event</button>}
+      <div className="annBtns">{n.eventId && <button type="button" className="btn" onClick={() => { done(); onOpenEvent(n.eventId); }}>Open it</button>}
         <button type="button" className="joinBtn" onClick={done}>{i + 1 < items.length ? "Got it · next" : "Got it"}</button></div>
     </div>
   </div>, document.body);
 }
 
-function StudentDashboard({me}) {
+function StudentDashboard({ me, onLogout, top }) {
+  const [today, loadToday, calm] = useToday(me, me.profileStatus === "VERIFIED");
   const [profile,setProfile]=useState(null); const [contributions,setContributions]=useState([]);
   const [stats,setStats]=useState({submittedCount:0,verifiedCount:0,currentContributionUnlocked:false});
   const [celebrate,setCelebrate]=useState(false);
@@ -2632,7 +2014,7 @@ function StudentDashboard({me}) {
     try { const dashboard=await api("/api/student/dashboard"); setProfile(dashboard.profile); setStats(dashboard); setLoadState("ready"); }
     catch(err) {
       if (err.status===404) { setProfile(null); setLoadState("none"); }      // the server says: no profile yet -> show the form
-      else if (err.status===401) { localStorage.removeItem("maatram_token"); window.location.href="/login"; }
+      else if (err.status===401) onLogout();
       else setLoadState("error");                                            // network / server problem: never show the sign-up form
     }
     try { setContributions(await api("/api/student/contributions")); } catch {}
@@ -2641,21 +2023,22 @@ function StudentDashboard({me}) {
   useEffect(()=>{load();},[]);
   const celebKey = `maatram_celebrated_${me?.id||me?.email||""}`;
   useEffect(()=>{ if (profile && profile.status==="VERIFIED" && !localStorage.getItem(celebKey)) setCelebrate(true); },[profile]);
-  if (loadState==="loading") return <section className="panel" style={{margin:24}}><p className="muted">Loading your profile...</p></section>;
-  if (loadState==="error") return <section className="panel" style={{margin:24}}><p className="formError">Could not reach the server. Your details are safe.</p><button className="btn primary" onClick={()=>{setLoadState("loading");load();}}>Try again</button></section>;
-  if (!profile) return <ProfileForm onCreated={load}/>;
+  const verified = (profile?.status || me.profileStatus)==="VERIFIED";
   const NAV=[["profile","profile","Profile"],["contribution","contribution","Contribution"],["events","events","Volunteering"],["availability","availability","Availability"],["settings","settings","Settings"]]
-    .filter(([k])=>!(k==="contribution" && profile.status==="VERIFIED"));   // once verified, contributions come from events
-  return <div className="plannerLayout">
-    {!celebrate && profile.status==="VERIFIED" && <AnnouncementPopup onOpenEvent={id => goTab("events", String(id))}/>}
+    .filter(([k])=>!(k==="contribution" && verified));   // once verified, contributions come from the volunteering itself
+  const frame = { top, onLogout, title: "Student planner", person: profile?.name || me.name, detail: profile?.college || me.college };
+  if (loadState==="none") return <Shell {...frame}><ProfileForm onCreated={load}/></Shell>;
+  if (!profile) return <Shell {...frame} items={NAV} tab={tab} go={goTab}>{loadState==="error"
+    ? <section className="panel"><p className="formError">Could not reach the server. Your details are safe.</p><button className="btn primary" onClick={()=>{setLoadState("loading");load();}}>Try again</button></section> : <section className="panel"><Skeleton rows={4}/></section>}</Shell>;
+  return <Shell {...frame} items={NAV} tab={tab} go={goTab} story={<GrowStory key={tab}/>} onNotice={n => goTab("events", String(n.eventId))}>
+    {!celebrate && calm && profile.status==="VERIFIED" && <AnnouncementPopup onOpenEvent={id => goTab("events", String(id))}/>}
     {celebrate && <Celebration name={(profile.name||"").split(" ")[0]} onDone={()=>{ localStorage.setItem(celebKey,"1"); setCelebrate(false); setTab("events"); window.scrollTo({top:0}); }}/>}
-    <SideNav items={NAV} tab={tab} setTab={setTab} label="Student navigation"/>
-    <div className="dashboardShell plannerContent">
+    {!celebrate && <TodayCards today={today} load={loadToday} onOpen={id => goTab("events", String(id))}/>}
     {tab==="settings" && <section className="panel settingsPanel">
       <p className="eyebrow">Settings</p><h2>Your details</h2>
       <AccountSettings profile={profile} me={me} onChanged={load}/>
       <DeleteAccount role="STUDENT"/>
-      <button className="btn" type="button" onClick={()=>{localStorage.removeItem("maatram_token");window.location.href="/login";}}>Log out</button>
+      <button className="btn" type="button" onClick={onLogout}>Log out</button>
     </section>}
     {tab==="profile" && <section className="profileCard fancy">
       <header className="pcBanner">
@@ -2704,8 +2087,8 @@ function StudentDashboard({me}) {
             <div><span>Branch</span><strong>{profile.branch}</strong></div>
             <div><span>Email</span><strong>{me.email}</strong></div>
             {profile.phone && <div><span>Phone</span><strong>{profile.phone}</strong></div>}
-            {contacts && contacts.memberSince && <div><span>Member since</span><strong>{new Date(contacts.memberSince).toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"})}</strong></div>}
-            {contacts && contacts.verifiedOn && <div><span>Verified on</span><strong>{new Date(contacts.verifiedOn).toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"})}</strong></div>}
+            {contacts && contacts.memberSince && <div><span>Member since</span><strong>{new Date(contacts.memberSince).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})}</strong></div>}
+            {contacts && contacts.verifiedOn && <div><span>Verified on</span><strong>{new Date(contacts.verifiedOn).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})}</strong></div>}
 
           </div>
         </section>
@@ -2788,33 +2171,10 @@ function StudentDashboard({me}) {
         </>}
     </div>}
     {tab==="profile" && <OutsideVolunteering locked={profile.status!=="VERIFIED"} list={contributions.filter(c=>c.kind==="OUTSIDE")} onAdded={load}/>}
-    {tab==="availability" && <StudentAvailability/>}
+    {tab==="availability" && <Suspense fallback={<Skeleton rows={4}/>}><Planner onOpen={id => goTab("events", String(id))}/></Suspense>}
     {tab==="events" && (profile.status==="VERIFIED" ? <StudentEvents spocFor={stats.spocFor||[]} onSetAvailability={()=>setTab("availability")} openId={sub} onOpen={id=>goTab("events", String(id))} onBack={()=>goTab("events")}/> :
       <WaitingForVerification status={profile.status}/>)}
-    
-    </div>
-  </div>;
-}
-
-const ICONS = {
-  profile: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0",
-  verify: "M9 12.5l2.2 2.2L15.5 10M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3Z",
-  students: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm-6.5 9a6.5 6.5 0 0 1 13 0M16 4.3a3.5 3.5 0 0 1 0 6.4M17.5 14.2A6.5 6.5 0 0 1 21.5 20",
-  staff: "M12 3l2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 15.3 7.2 17.9l.9-5.4L4.2 8.7l5.4-.8L12 3Z",
-  events: "M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7Zm0 4h16M8 3v4m8-4v4",
-  reports: "M4 20V10m6 10V4m6 16v-7m4 7H2",
-  contribution: "M12 21s-7-4.4-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.6-9 9-9 9Z",
-  availability: "M8 3v3M16 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm4 9.5 2 2 4-4",
-  settings: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Zm7.4-2a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V19a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H5a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3h0a1.6 1.6 0 0 0 1-1.5V5a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5h0a1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8v0a1.6 1.6 0 0 0 1.5 1H19a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1Z",
-};
-function Icon({ name }) {
-  return <svg className="navSvg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={ICONS[name]}/></svg>;
-}
-function SideNav({ items, tab, setTab, label }) {
-  return <nav className="sideNav" aria-label={label}>
-    {items.map(([k, icon, text]) => <button key={k} type="button" className={`sideNavItem ${tab === k ? "active" : ""}`} onClick={() => setTab(k)} aria-current={tab === k ? "page" : undefined}>
-      <span className="sideNavIcon"><Icon name={icon}/></span><span>{text}</span></button>)}
-  </nav>;
+  </Shell>;
 }
 
 const ROLE_LABEL = { MODERATOR: "Moderator", ANCHOR: "Anchor", ZONE_INCHARGE: "Zone in-charge", SITE_INCHARGE: "Site in-charge" };
@@ -2924,7 +2284,7 @@ function ModeratorProfile({ goTo }) {
   </section>;
   const initials = p.name.split(" ").map(n => n[0]).slice(0, 2).join("").toUpperCase();
   const g = p.glance || {};
-  const since = p.memberSince ? new Date(p.memberSince).toLocaleDateString(undefined, { month: "long", year: "numeric" }) : "";
+  const since = p.memberSince ? new Date(p.memberSince).toLocaleDateString("en-IN", { month: "long", year: "numeric" }) : "";
   const job = [p.jobTitle, p.company].filter(Boolean).join(" at ");
   const tiles = [["Events organised", p.eventsOrganised], ["Students", g.students], ["Waiting for verification", g.waiting], ["Colleges", g.colleges]];
   return <section className="profileCard fancy modProfile">
@@ -3008,7 +2368,7 @@ function OfficeMessages({ me }) {
     </section>
     <section className="panel"><h3 className="secTitle">Sent <span className="countPill">{(sent || []).length}</span></h3>
       {sent === null ? <Skeleton/> : sent.length === 0 ? <p className="muted">No messages yet.</p> :
-        <ul className="msgList">{sent.map(m => <li key={m.id}><p>{m.text}</p><small className="muted">{new Date(m.sentAt).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} · {m.audience} · {m.recipients} students</small></li>)}</ul>}
+        <ul className="msgList">{sent.map(m => <li key={m.id}><p>{m.text}</p><small className="muted">{new Date(m.sentAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} · {m.audience} · {m.recipients} students</small></li>)}</ul>}
     </section>
   </>;
 }
@@ -3016,10 +2376,9 @@ function OfficeMessages({ me }) {
 /* Students with a seat fill what they did, near the end of the volunteering. The form closes once it is completed. */
 function VolunteeringDetails({ ev }) {
   const [r, setR] = useState(null); const [f, setF] = useState({ text: "", count: "", link: "" }); const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [editing, setEditing] = useState(false);
-  useEffect(() => { api(`/api/student/events/${ev.id}/report`).then(x => { setR(x); if (x.filled) setF({ text: x.text || "", count: x.count ?? "", link: x.link || "" }); }).catch(() => setR({ filled: false })); }, [ev.id]);
+  useEffect(() => { api(`/api/student/events/${ev.id}/report`).then(x => { setR(x); if (x.filled) setF({ text: x.text || "", count: x.count ?? "", link: x.link || "" }); }).catch(() => setR({ filled: false, open: false })); }, [ev.id, ev.status]);
   if (!r) return null;
-  const open = ev.status === "ALLOCATED" || ev.status === "ONGOING";
-  if (!open) return <div className={`detailsCard ${r.filled ? "done" : "missing"}`}><b>{r.filled ? "✓ Volunteering details filled" : "Volunteering details: not filled"}</b>{r.filled && <p>{r.text}</p>}</div>;
+  if (!r.open) return <div className={`detailsCard ${r.filled ? "done" : "missing"}`}><b>{r.filled ? "✓ Volunteering details filled" : "Volunteering details: not filled"}</b>{r.filled && <p>{r.text}</p>}</div>;
   async function save() {
     if (!f.text.trim()) { setErr("Write what you did."); return; }
     if (f.link.trim() && !/^https:\/\//i.test(f.link.trim())) { setErr("The photos link must start with https://"); return; }
@@ -3029,7 +2388,7 @@ function VolunteeringDetails({ ev }) {
   }
   if (r.filled && !editing) return <div className="detailsCard done"><b>&#10003; Volunteering details filled</b><p>{r.text}</p>{r.count != null && <small>Count: {r.count}</small>}
     <button type="button" className="linkBtn" onClick={() => setEditing(true)}>Change</button></div>;
-  return <div className="detailsCard"><b>Volunteering details</b><p className="muted">Fill this at the end of the volunteering. You can change it until it is closed.</p>
+  return <div className="detailsCard"><b>Volunteering details</b><p className="muted">Write this at the end. You have 2 days after the volunteering, and you can change it until then.</p>
     <label>What did you do?<textarea rows={3} value={f.text} onChange={e => setF({ ...f, text: e.target.value })} maxLength={2000}/></label>
     <div className="detailsRow"><label>How many? <small>(homes, calls, seeds...)</small><input type="number" min="0" value={f.count} onChange={e => setF({ ...f, count: e.target.value })}/></label>
       <label>Photos link <small>(optional)</small><input type="url" value={f.link} onChange={e => setF({ ...f, link: e.target.value })} placeholder="https://drive.google.com/..."/></label></div>
@@ -3060,6 +2419,19 @@ function SeatPriority({ ev, onSaved, say }) {
   </div>;
 }
 
+/* Before the closing time, and when a seat is free: how many more students could come, and one tap to ask them. */
+function MoreStudents({ ev, f, say, onAsked }) {
+  const [busy, setBusy] = useState(false), rest = f.free - f.asked, seats = n => `${n} ${n === 1 ? "seat" : "seats"}`;
+  async function ask() {
+    setBusy(true);
+    try { const r = await api(`/api/office/events/${ev.id}/ask-free`, { method: "POST" }); say(r.asked ? `${r.asked} ${r.asked === 1 ? "student was" : "students were"} asked. You see their answers here.` : "Everyone who is free that day was asked already."); onAsked(); }
+    catch (e) { say(e.message); } finally { setBusy(false); }
+  }
+  return <div className="moreLine"><p><b>{ev.status === "ALLOCATED" ? `${seats(f.openSeats)} free` : `${f.yes} yes for ${seats(ev.capacity)}`}</b>
+    <span>{!f.free ? "Nobody else told us they are free that day." : `${f.free} more ${f.free === 1 ? "student is" : "students are"} free that day${f.asked ? rest ? `, ${f.asked} asked already` : ", all asked" : ""}.`}</span></p>
+    {rest > 0 && <button type="button" className="evBtn dark" disabled={busy} onClick={ask}>{busy ? "Asking..." : `Ask ${rest === f.free ? "them" : `the other ${rest}`}`}</button>}</div>;
+}
+
 /* After a volunteering is completed: who had a seat, who came, and what each one wrote in their volunteering details. */
 function EventHistory({ ev, onClose }) {
   const [rows, setRows] = useState(null); const [err, setErr] = useState(""); const [q, setQ] = useState("");
@@ -3080,77 +2452,83 @@ function EventHistory({ ev, onClose }) {
         return <li key={r.email}>
           <div className="histTop"><b>{r.name || r.email}</b>{!r.selected && <small className="muted"> · walk-in</small>}<span className={`evPill ${cls}`}>{label}</span></div>
           {r.selected && (d.filled
-            ? <div className="histDetails"><p>{d.text}</p><small className="muted">{d.count != null ? `Count: ${d.count} · ` : ""}{d.at ? `Filled ${new Date(d.at).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : ""}{safeUrl(d.link) ? <> · <a href={d.link} target="_blank" rel="noopener noreferrer">Photos</a></> : null}</small></div>
+            ? <div className="histDetails"><p>{d.text}</p><small className="muted">{d.count != null ? `Count: ${d.count} · ` : ""}{d.at ? `Filled ${new Date(d.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : ""}{safeUrl(d.link) ? <> · <a href={d.link} target="_blank" rel="noopener noreferrer">Photos</a></> : null}</small></div>
             : <p className="histMissing">Volunteering details: not filled</p>)}
         </li>; })}</ul>}
     </>}
   </div>;
 }
 
-function OfficeDashboard({ me }) {
-  const NAVS = {
-    MODERATOR: [["profile", "profile", "Profile"], ["students", "students", "Students"], ["staff", "staff", "Officials"], ["events", "events", "Volunteering"], ["reports", "reports", "Reports"], ["messages", "events", "Messages"], ["settings", "settings", "Settings"]],
-    ANCHOR: [["profile", "profile", "Home"], ["verification", "verify", "Verification"], ["students", "students", "Students"], ["messages", "events", "Messages"], ["settings", "settings", "Settings"]],
-    ZONE_INCHARGE: [["profile", "profile", "Home"], ["events", "events", "Volunteering"], ["attendance", "verify", "Attendance"], ["verification", "verify", "Verification"], ["students", "students", "Students"], ["messages", "events", "Messages"], ["settings", "settings", "Settings"]],
-  };
-  const items = NAVS[me.role] || [["profile", "profile", "Profile"], ["settings", "settings", "Settings"]];
-  const [tab, , goTab] = useHashTab("profile", ["profile", "students", "staff", "events", "reports", "settings", "verification", "attendance", "messages"]);
+function OfficeDashboard({ me, onLogout, top }) {
+  const home = me.role === "MODERATOR" ? ["profile", "profile", "Profile"] : ["profile", "home", "Home"], [events, attendance, verification, students, staff, reports, messages, settings] =
+    [["events", "events", "Volunteering"], ["attendance", "attendance", "Attendance"], ["verification", "verify", "Verification"], ["students", "students", "Students"], ["staff", "staff", "Officials"], ["reports", "reports", "Reports"], ["messages", "messages", "Messages"], ["settings", "settings", "Settings"]];
+  const NAVS = { MODERATOR: [home, events, attendance, students, staff, reports, messages, settings], ANCHOR: [home, verification, students, messages, settings], ZONE_INCHARGE: [home, events, attendance, verification, students, messages, settings] };
+  const items = NAVS[me.role] || [home, settings];
+  const [tab, sub, goTab] = useHashTab("profile", ["profile", "students", "staff", "events", "reports", "settings", "verification", "attendance", "messages"]);
   const setTab = t => goTab(t);
-  return <div className="plannerLayout">
-    <SideNav items={items} tab={tab} setTab={setTab} label="Official navigation"/>
-    <div className="plannerContent stackGap">
+  const role = ROLE_LABEL[me.role] || me.role;
+  return <Shell top={top} onLogout={onLogout} title="Maatram official" person={me.name || role} detail={[me.name && role, me.zone || me.college].filter(Boolean).join(" · ")} items={items} tab={tab} go={goTab}
+    onNotice={n => goTab(items.includes(attendance) && /REPORT|ATTENDANCE/.test(n.type || "") ? "attendance" : items.includes(events) ? "events" : "profile")}>
       {tab === "profile" && (me.role === "MODERATOR" ? <ModeratorProfile goTo={setTab}/> : <OfficeHome me={me} goTo={setTab}/>)}
       {tab === "verification" && (me.role === "ANCHOR" || me.role === "ZONE_INCHARGE") && <ReviewQueue me={me}/>}
       {tab === "students" && <StudentDirectory me={me}/>}
-      {tab === "attendance" && <ZoneAttendance me={me}/>}
+      {tab === "attendance" && items.includes(attendance) && <Suspense fallback={<Skeleton/>}><Attendance me={me} sub={sub} go={goTab}/></Suspense>}
       {tab === "messages" && <OfficeMessages me={me}/>}
       {tab === "staff" && me.role === "MODERATOR" && <StaffAdmin/>}
       {tab === "reports" && me.role === "MODERATOR" && <Reports/>}
-      {tab === "events" && (me.role === "MODERATOR" || me.role === "ZONE_INCHARGE") && <OfficeEvents me={me}/>}
+      {tab === "events" && (me.role === "MODERATOR" || me.role === "ZONE_INCHARGE") && <OfficeEvents me={me} onAttendance={id => goTab("attendance", String(id))}/>}
       {tab === "settings" && <section className="panel"><p className="eyebrow">Settings</p><h2>Account</h2>
         <div className="kv"><div><span>Email</span><strong>{me.email}</strong></div><div><span>Role</span><strong>{ROLE_LABEL[me.role] || me.role}</strong></div></div>
         {me.role === "MODERATOR" && <><h3 className="subhead">Edit profile</h3><EditOfficialProfile/></>}
         {me.role !== "MODERATOR" && <MyContact/>}
         <h3 className="subhead">Change password</h3><ChangePassword/>
         <DeleteAccount role={me.role}/>
-        <button className="btn" type="button" onClick={() => { localStorage.removeItem("maatram_token"); window.location.href = "/admin"; }}>Log out</button></section>}
-    </div>
-  </div>;
+        <button className="btn" type="button" onClick={onLogout}>Log out</button></section>}
+  </Shell>;
 }
 
 function Dashboard() {
-  const navigate=useNavigate(); const [me,setMe]=useState(null); const [error,setError]=useState("");
-  function logout(){localStorage.removeItem("maatram_token");navigate(loginPath(),{replace:true});}
-  function load(){
-    if(!localStorage.getItem("maatram_token")){logout();return;}          // not signed in: no need to ask the server
+  const navigate = useNavigate(); const [me, setMe] = useState(null); const [error, setError] = useState(""); const [arrived, setArrived] = useState(null);
+  function logout() { signOut(); navigate(loginPath(), { replace: true }); }
+  async function load() {
+    if (!localStorage.getItem("maatram_token")) { logout(); return; }          // not signed in: no need to ask the server
     setError("");
-    api("/api/me").then(m=>{
-      if(!isDemoEmail(m.email)) localStorage.setItem("maatram_portal",m.role==="STUDENT"?"STUDENT":"ADMIN");
+    try {
+      const m = await api("/api/me");
+      if (!isDemoEmail(m.email)) localStorage.setItem("maatram_portal", m.role === "STUDENT" ? "STUDENT" : "ADMIN");
+      if (m.role === "STUDENT" && savedHold()) setArrived(await finishHold());
       setMe(m);
-    }).catch(err=>{
-      if(err.status===401 || err.status===403) logout();                  // the server says this sign-in is no longer good
-      else setError(err.message);                                         // the server is slow or away: keep the sign-in
-    });
+    } catch (err) {
+      if (err.status === 401 || err.status === 403) logout();                  // the server says this sign-in is no longer good
+      else setError(err.message);                                              // the server is slow or away: keep the sign-in
+    }
   }
-  useEffect(load,[]);
-  if(error && !me)return <main className="auth"><div className="card"><p>{error}</p><p className="muted">You are still signed in.</p><button onClick={load}>Try again</button> <button className="linkBtn" onClick={logout}>Log out</button></div></main>;
-  if(!me)return <main className="auth"><p>Loading...</p></main>;
-  const office=["MODERATOR","ANCHOR","ZONE_INCHARGE","SITE_INCHARGE"].includes(me.role);
-  return <main>
-    {isDemoEmail(me.email) && <div className="demoBanner"><span><b>Demo mode</b> · look around freely, nothing is saved</span><button type="button" onClick={logout}>Leave demo</button></div>}
-    {!office && <header className="plannerHeader studentBar"><h1 title="Home" onClick={()=>window.location.assign("/")}><img src={logo} alt="Maatram Foundation"/><span>Student planner</span></h1><GrowStory/><div className="headerRight"><Bell/><button className="plannerLogout" onClick={logout}>Logout</button></div></header>}
-    {office && <header className="plannerHeader studentBar"><h1 role="link" tabIndex={0} title="Home" onClick={()=>window.location.assign("/")} onKeyDown={e=>e.key==="Enter"&&window.location.assign("/")}><img src={logo} alt="Maatram Foundation"/><span>Maatram Official</span></h1><div className="headerRight"><Bell/><button className="plannerLogout" onClick={logout}>Logout</button></div></header>}
-    {office?<OfficeDashboard me={me}/>:<StudentDashboard me={me}/>}
-  </main>;
+  useEffect(() => { load(); }, []);
+  if (error && !me) return <main className="auth"><div className="card"><p>{error}</p><p className="muted">You are still signed in.</p><button onClick={load}>Try again</button> <button className="linkBtn" onClick={logout}>Log out</button></div></main>;
+  if (!me) return <Shell wait title="Maatram"><section className="panel"><Skeleton rows={4}/></section></Shell>;
+  if (arrived) return <Arrived r={arrived} onDone={() => setArrived(null)} done="Open my planner"/>;
+  const demo = isDemoEmail(me.email) && <div className="demoBanner"><span><b>Demo mode</b> · look around freely, nothing is saved</span><button type="button" onClick={logout}>Leave demo</button></div>;
+  return me.role === "STUDENT" ? <StudentDashboard me={me} onLogout={logout} top={demo}/> : <OfficeDashboard me={me} onLogout={logout} top={demo}/>;
+}
+
+/* One broken screen must never leave an empty page. */
+class Safe extends React.Component {
+  state = { error: null };
+  static getDerivedStateFromError(error) { return { error }; }
+  render() {
+    return !this.state.error ? this.props.children : <main className="auth"><div className="card"><h2>Something went wrong on this page</h2><p className="muted">Nothing is lost. Open the page again.</p>
+      <button type="button" className="btn primary" onClick={() => window.location.reload()}>Open again</button></div></main>;
+  }
 }
 
 function App() {
-  return <BrowserRouter><DialogHost/><TickHost/><Routes>
+  return <Safe><BrowserRouter><DialogHost/><TickHost/><SnackHost/><Routes>
     <Route path="/login" element={<AuthPage portal="STUDENT"/>}/>
     <Route path="/admin" element={<AuthPage portal="ADMIN"/>}/>
+    <Route path="/c/:code" element={<CheckInPage/>}/>
     <Route path="/" element={<Dashboard/>}/>
     <Route path="*" element={<Navigate to="/login" replace/>}/>
-  </Routes></BrowserRouter>;
+  </Routes></BrowserRouter></Safe>;
 }
 
 createRoot(document.getElementById("root")).render(<App/>);

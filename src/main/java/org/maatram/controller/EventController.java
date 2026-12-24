@@ -109,6 +109,22 @@ public class EventController {
     @PreAuthorize(RUNNERS)
     public List<Map<String, Object>> templates() { return org.maatram.service.EventTemplates.ALL; }
 
+    @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.SeatFiller filler;
+    /** For each volunteering that still needs students: how many said yes and how many more are free that day. */
+    @GetMapping("/api/office/events/free")
+    @PreAuthorize(RUNNERS)
+    public Map<Long, Map<String, Object>> free(Authentication auth) {
+        User me = current(auth);
+        return filler.overview(events.findAll().stream().filter(e -> inScope(e, me)).toList());
+    }
+    /** Asks the students who are free that day and have not answered. Each student is asked once. */
+    @PostMapping("/api/office/events/{id}/ask-free")
+    @PreAuthorize(RUNNERS)
+    public Map<String, Object> askFree(Authentication auth, @PathVariable Long id) {
+        Event e = scoped(auth, id);
+        return Map.of("asked", e.getStatus() == org.maatram.model.EventStatus.ALLOCATED ? filler.fill(id, true, true) : filler.askFree(e, false));
+    }
+
     public record AnnounceRequest(String audience, String message) {}
     @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.SpocService spocs;
 

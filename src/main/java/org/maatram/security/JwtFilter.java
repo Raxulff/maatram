@@ -25,8 +25,8 @@ public class JwtFilter extends OncePerRequestFilter {
             throws ServletException, IOException {
         String header = request.getHeader("Authorization");
         if (header != null && header.startsWith("Bearer ")) {
-            Long uid = null;
-            try { uid = jwtService.verify(header.substring(7)).getClaim("uid").asLong(); }
+            Long uid = null; java.time.Instant issued = null;
+            try { var token = jwtService.verify(header.substring(7)); uid = token.getClaim("uid").asLong(); issued = token.getIssuedAtAsInstant(); }
             catch (Exception ignored) { /* Invalid tokens are unauthenticated; protected endpoints remain denied. */ }
             User user = null;
             if (uid != null) {
@@ -37,6 +37,8 @@ public class JwtFilter extends OncePerRequestFilter {
                     return;
                 }
             }
+            // a new password ends every older sign-in (a lost phone, for example); sign-in times are kept in whole seconds
+            if (user != null && user.getSignInsFrom() != null && (issued == null || issued.plusSeconds(1).isBefore(user.getSignInsFrom()))) user = null;
             if (user != null && user.getStaffStatus() == null) {          // disabled officials are signed out immediately
                 UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
                         user.getEmail(), null,
