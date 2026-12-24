@@ -76,7 +76,12 @@ class OfficeFeaturesTest {
         mvc.perform(as(post("/api/office/events/" + id + "/close-applications"), mod)).andExpect(status().isOk());
         mvc.perform(as(post("/api/office/events/" + id + "/run-allocation"), mod)).andExpect(status().isOk());
 
-        Event e = events.findById(id).orElseThrow();
+        // the form opens when the volunteering starts, not days before it
+        for (User s : new User[]{a, b}) {
+            mvc.perform(as(get("/api/student/events/" + id + "/report"), s)).andExpect(jsonPath("$.open").value(false));
+            mvc.perform(as(json(post("/api/student/events/" + id + "/report"), "{\"text\":\"too early\"}"), s)).andExpect(status().is4xxClientError());
+        }
+        Event e = events.findById(id).orElseThrow(); e.setStatus(EventStatus.ONGOING); e.setStartAt(Instant.now().minus(1, ChronoUnit.HOURS)); e.setEndAt(Instant.now().plus(2, ChronoUnit.HOURS)); events.save(e);
         User seated = null, waiting = null;
         for (User s : new User[]{a, b}) {
             String r = mvc.perform(as(get("/api/student/events/" + id + "/report"), s)).andReturn().getResponse().getContentAsString();

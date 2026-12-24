@@ -38,7 +38,7 @@ public class EventController {
     public java.util.List<java.util.Map<String, Object>> board(Authentication auth, @PathVariable Long id) {
         User me = current(auth);
         boolean ok = service.listForStudent(me).stream().anyMatch(v -> v.id().equals(id));     // also checks the student is verified
-        if (!ok) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Event not found");
+        if (!ok) throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "This volunteering does not exist any more");
         return allocationService.board(events.findById(id).orElseThrow(), me);
     }
     @GetMapping("/api/office/events/{id}/board")
@@ -49,7 +49,7 @@ public class EventController {
         if (me.getRole() != org.maatram.model.Role.MODERATOR) {
             String zone = me.getRole() == org.maatram.model.Role.ZONE_INCHARGE ? me.getZone() : collegeIndex.zoneOf(me.getCollege());
             if (zone == null || !org.maatram.service.EventZones.forZone(e.getZone(), zone))
-                throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Event not found");
+                throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "This volunteering does not exist any more");
         }
         return allocationService.board(e, null);
     }
@@ -72,21 +72,19 @@ public class EventController {
     /** The event if this official may run it, otherwise 404 (other zones' events are not revealed). */
     private Event scoped(Authentication auth, Long id) {
         Event e = service.get(id);
-        if (!inScope(e, current(auth))) throw notFound("Event");
+        if (!inScope(e, current(auth))) throw notFound("Volunteering");
         return e;
     }
-    /** The event fields plus seat confirmation counts. */
-    private Map<String, Object> withCounts(Event e) {
-        @SuppressWarnings("unchecked") Map<String, Object> m = new java.util.LinkedHashMap<>(mapper.convertValue(e, Map.class));
-        m.putAll(service.confirmCounts(e));
-        return m;
-    }
-
     @GetMapping("/api/office/events")
     @PreAuthorize(RUNNERS)
     public List<Map<String, Object>> list(Authentication auth) {
         User me = current(auth);
-        return events.findAll().stream().filter(e -> inScope(e, me)).map(this::withCounts).toList();
+        List<Event> mine = events.findAll().stream().filter(e -> inScope(e, me)).toList();
+        var numbers = service.numbers(mine);
+        return mine.stream().map(e -> {
+            @SuppressWarnings("unchecked") Map<String, Object> m = new java.util.LinkedHashMap<>(mapper.convertValue(e, Map.class));
+            m.putAll(numbers.get(e.getId()));
+            return m; }).toList();
     }
 
     @GetMapping("/api/office/events/{id}")

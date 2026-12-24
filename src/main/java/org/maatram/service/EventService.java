@@ -44,7 +44,7 @@ public class EventService {
 
     private static ResponseStatusException err(HttpStatus s, String m) { return new ResponseStatusException(s, m); }
 
-    public Event get(Long id) { return events.findById(id).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Event not found")); }
+    public Event get(Long id) { return events.findById(id).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "This volunteering does not exist any more")); }
 
     private void validate(EventRequest r) {
         if (!r.endAt().isAfter(r.startAt())) throw err(HttpStatus.BAD_REQUEST, "endAt must be after startAt");
@@ -62,7 +62,7 @@ public class EventService {
         if (deadline == null) {
             deadline = r.startAt().minus(java.time.Duration.ofHours(48));
             if (!deadline.isAfter(now)) deadline = r.startAt().minus(java.time.Duration.ofHours(6));
-            if (!deadline.isAfter(now)) throw err(HttpStatus.BAD_REQUEST, "This event starts too soon to take applications. Choose a start at least 6 hours from now, or set the closing time yourself.");
+            if (!deadline.isAfter(now)) throw err(HttpStatus.BAD_REQUEST, "This volunteering starts too soon to take applications. Choose a start at least 6 hours from now, or set the closing time yourself.");
         }
         boolean visit = Boolean.TRUE.equals(r.privateVisit());
         Integer capacity = visit ? Integer.valueOf(1) : r.capacity();                 // a home visit is done by one student
@@ -81,7 +81,7 @@ public class EventService {
     private static String zoneFor(User actor, String zone) {
         if (actor.getRole() != Role.ZONE_INCHARGE) return zone;
         if (zone == null || zone.isBlank()) return actor.getZone();
-        if (!EventZones.forZone(zone, actor.getZone())) throw err(HttpStatus.BAD_REQUEST, "Your events must include your zone (" + actor.getZone() + ")");
+        if (!EventZones.forZone(zone, actor.getZone())) throw err(HttpStatus.BAD_REQUEST, "Your volunteering must include your zone (" + actor.getZone() + ")");
         return zone;
     }
 
@@ -125,7 +125,7 @@ public class EventService {
     public Event update(User actor, Long id, EventRequest r) {
         Event e = get(id);
         EventStatus st = e.getStatus();
-        if (st == EventStatus.ONGOING || st == EventStatus.COMPLETED) throw err(HttpStatus.CONFLICT, "A running or completed event can no longer be edited");
+        if (st == EventStatus.ONGOING || st == EventStatus.COMPLETED) throw err(HttpStatus.CONFLICT, "A running or finished volunteering can no longer be changed");
         if (actor.getRole() != Role.MODERATOR && r.title() != null && !r.title().trim().equals(e.getTitle()))
             throw err(HttpStatus.FORBIDDEN, "Only the Maatram office can rename a volunteering");
         r = keepTimes(r, e, zoneFor(actor, r.zone()));
@@ -134,6 +134,8 @@ public class EventService {
         Integer cap = e.getCapacity(), buf = e.getBuffer(); Instant deadline = e.getApplyDeadline();
         Instant oldStart = e.getStartAt(); String oldVenue = e.getVenue();
         apply(e, r);
+        int homes = e.homeVisit() && homeVisitRepo != null ? homeVisitRepo.findByEventOrderByIdAsc(e).size() : 0;
+        if (homes > 0) e.setCapacity(homes);                                   // one seat for each home, whatever else was changed
         if (st != EventStatus.DRAFT && st != EventStatus.PUBLISHED) {          // seats and deadline are fixed once applications have closed
             e.setCapacity(cap); e.setBuffer(buf); e.setApplyDeadline(deadline);
         }
@@ -157,7 +159,7 @@ public class EventService {
     public void delete(User actor, Long id) {
         Event e = get(id);
         if (e.getStatus() == EventStatus.ONGOING || e.getStatus() == EventStatus.COMPLETED)
-            throw err(HttpStatus.CONFLICT, "A running or completed event keeps its history and cannot be deleted");
+            throw err(HttpStatus.CONFLICT, "A running or finished volunteering keeps its history and cannot be deleted");
         if (e.getStatus() != EventStatus.DRAFT)
             notifyApplicants(e, EnumSet.of(ApplicationStatus.APPLIED, ApplicationStatus.SELECTED, ApplicationStatus.WAITLISTED),
                     "EVENT_CANCELLED", e.getTitle() + " has been cancelled.");
@@ -212,7 +214,7 @@ public class EventService {
     @Transactional
     public Event publish(User actor, Long id) {
         Event e = get(id);
-        if (e.getStatus() != EventStatus.DRAFT) throw err(HttpStatus.CONFLICT, "Only DRAFT events can be published");
+        if (e.getStatus() != EventStatus.DRAFT) throw err(HttpStatus.CONFLICT, "Only a draft can be published");
         if (!e.getApplyDeadline().isAfter(Instant.now())) throw err(HttpStatus.BAD_REQUEST, "applyDeadline is already in the past");
         String before = snap(e);
         e.setStatus(EventStatus.PUBLISHED);
@@ -232,7 +234,7 @@ public class EventService {
     @Transactional
     public Event closeApplications(User actor, Long id) {
         Event e = get(id);
-        if (e.getStatus() != EventStatus.PUBLISHED) throw err(HttpStatus.CONFLICT, "Only PUBLISHED events can be closed");
+        if (e.getStatus() != EventStatus.PUBLISHED) throw err(HttpStatus.CONFLICT, "Only an open volunteering can be closed");
         return close(e, actor == null ? null : actor.getId());
     }
 
@@ -248,9 +250,12 @@ public class EventService {
         Event e = get(eventId);
         Set<Long> spocs = spocService.spocUserIds(e);
         List<Map<String, Object>> out = new ArrayList<>();
-        var shares = e.morePointsFirst() ? Map.<Long, AllocationService.Share>of() : allocation.sharesFor(e, applications.findByEvent(e));
-        for (EventApplication a : applications.findByEvent(e)) {
-            var p = profiles.findByUser(a.getStudent()).orElse(null);
+        List<EventApplication> all = applications.findByEvent(e);
+        Map<Long, StudentProfile> profileOf = new HashMap<>();
+        for (StudentProfile p : profiles.findByUserIn(all.stream().map(EventApplication::getStudent).toList())) profileOf.put(p.getUser().getId(), p);
+        var shares = e.morePointsFirst() ? Map.<Long, AllocationService.Share>of() : allocation.sharesFor(e, all);
+        for (EventApplication a : all) {
+            var p = profileOf.get(a.getStudent().getId());
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", a.getId()); m.put("studentId", a.getStudent().getId()); m.put("email", a.getStudent().getEmail());
             m.put("name", p == null ? null : p.getName()); m.put("college", p == null ? null : p.getCollege());
@@ -269,7 +274,7 @@ public class EventService {
 
     private void requireVerified(User student) {
         var p = profiles.findByUser(student).orElseThrow(() -> err(HttpStatus.FORBIDDEN, "Complete onboarding first"));
-        if (p.getStatus() != ProfileStatus.VERIFIED) throw err(HttpStatus.FORBIDDEN, "Your profile must be verified to view events");
+        if (p.getStatus() != ProfileStatus.VERIFIED) throw err(HttpStatus.FORBIDDEN, "Your profile must be verified first");
     }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false) private HomeVisitService homeVisits;
@@ -302,11 +307,19 @@ public class EventService {
                 e.homeVisit(), within, e.getPriority(), mine ? 0 : allocation.openSeats(e), clash);
     }
 
-    /** Seat counts for the office event list: confirmed and still waiting for confirmation. */
-    public Map<String, Long> confirmCounts(Event e) {
-        long confirmed = 0, awaiting = 0;
-        for (EventApplication a : applications.findByEvent(e)) { if (a.isConfirmed()) confirmed++; if (a.isAwaitingConfirm()) awaiting++; }
-        return Map.of("confirmed", confirmed, "awaitingConfirm", awaiting, "openSeats", (long) allocation.openSeats(e));
+    /** The numbers of the office list, for every volunteering: who said yes, who has a seat, who confirmed it, who is waiting, and on the day who is present. */
+    public Map<Long, Map<String, Long>> numbers(Collection<Event> list) {
+        Map<Long, EventApplicationRepository.Numbers> byEvent = new HashMap<>(); Map<Long, Long> present = new HashMap<>();
+        for (var n : applications.numbers()) byEvent.put(n.eventId(), n);
+        for (var n : attendanceRepo.perEvent(AttendanceStatus.PRESENT)) present.put(n.id(), n.n());
+        var none = new EventApplicationRepository.Numbers(null, 0L, 0L, 0L, 0L, 0L);
+        Map<Long, Map<String, Long>> out = new HashMap<>();
+        for (Event e : list) {
+            var n = byEvent.getOrDefault(e.getId(), none);
+            out.put(e.getId(), Map.of("yes", n.yes(), "seated", n.seated(), "waiting", n.waiting(), "confirmed", n.confirmed(), "awaitingConfirm", n.awaiting(), "present", present.getOrDefault(e.getId(), 0L),
+                    "openSeats", AllocationService.seatsStillMove(e) ? Math.max(0, e.getCapacity() - n.seated()) : 0L));
+        }
+        return out;
     }
 
     /** "I'm coming": the selected student confirms their seat. */
@@ -321,7 +334,7 @@ public class EventService {
     /** The details can still be written this long after the end: nobody has to type while they are planting. */
     public static final java.time.Duration DETAILS_AFTER = java.time.Duration.ofHours(48);
     static boolean detailsOpen(Event e) {
-        return e.getStatus() == EventStatus.ALLOCATED || e.getStatus() == EventStatus.ONGOING
+        return e.getStatus() == EventStatus.ONGOING || (e.getStatus() == EventStatus.ALLOCATED && !e.getStartAt().isAfter(Instant.now()))
                 || (e.getStatus() == EventStatus.COMPLETED && e.getEndAt().isAfter(Instant.now().minus(DETAILS_AFTER)));
     }
     /** A seated student fills what they did: during the volunteering or up to two days after it. */
@@ -331,7 +344,9 @@ public class EventService {
         Event e = get(eventId);
         EventApplication a = applications.findByEventAndStudent(e, student).orElseThrow(() -> err(HttpStatus.FORBIDDEN, "You do not have a seat at this volunteering"));
         if (a.getStatus() != ApplicationStatus.SELECTED) throw err(HttpStatus.FORBIDDEN, "Only students with a seat fill the details");
-        if (!detailsOpen(e)) throw err(HttpStatus.CONFLICT, "The details form closed two days after the volunteering");
+        if (!detailsOpen(e)) throw err(HttpStatus.CONFLICT, e.getStatus() == EventStatus.COMPLETED ? "The details form closed two days after the volunteering" : "You can write this when the volunteering has started");
+        if (attendanceRepo.findByEventAndStudent(e, student).map(x -> x.getStatus() == AttendanceStatus.ABSENT).orElse(false))
+            throw err(HttpStatus.CONFLICT, "You are marked absent. If you were there, tell your in-charge first.");
         String text = r == null || r.text() == null ? "" : r.text().trim();
         if (text.isEmpty()) throw err(HttpStatus.BAD_REQUEST, "Write what you did");
         if (text.length() > 2000) throw err(HttpStatus.BAD_REQUEST, "Please keep it under 2000 characters");
@@ -350,7 +365,8 @@ public class EventService {
     public Map<String, Object> myReport(User student, Long eventId) {
         Event e = get(eventId);
         Map<String, Object> m = new LinkedHashMap<>(applications.findByEventAndStudent(e, student).map(EventService::reportOf).orElse(Map.of("filled", false)));
-        m.put("open", detailsOpen(e));
+        boolean absent = attendanceRepo.findByEventAndStudent(e, student).map(x -> x.getStatus() == AttendanceStatus.ABSENT).orElse(false);
+        m.put("absent", absent); m.put("open", detailsOpen(e) && !absent);
         return m;
     }
 
@@ -445,7 +461,7 @@ public class EventService {
     @Transactional
     public EventInstruction addInstruction(User actor, Long eventId, InstructionRequest r) {
         Event e = get(eventId);
-        if (e.getStatus() == EventStatus.COMPLETED) throw err(HttpStatus.CONFLICT, "This event is completed, so instructions can no longer be changed");
+        if (e.getStatus() == EventStatus.COMPLETED) throw err(HttpStatus.CONFLICT, "This volunteering is finished, so instructions can no longer be changed");
         String v = r.urlOrText().trim();
         if (r.type() == EventInstruction.Type.NOTE && v.length() > 2000) throw err(HttpStatus.BAD_REQUEST, "A note can be at most 2000 characters");
         if (r.type() == EventInstruction.Type.VIDEO && !v.matches("(?i)^https?://\\S+$"))
@@ -461,7 +477,7 @@ public class EventService {
     public void deleteInstruction(User actor, Long eventId, Long instructionId) {
         EventInstruction i = instructions.findById(instructionId).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Instruction not found"));
         if (!i.getEvent().getId().equals(eventId)) throw err(HttpStatus.NOT_FOUND, "Instruction not found");
-        if (i.getEvent().getStatus() == EventStatus.COMPLETED) throw err(HttpStatus.CONFLICT, "This event is completed, so instructions can no longer be changed");
+        if (i.getEvent().getStatus() == EventStatus.COMPLETED) throw err(HttpStatus.CONFLICT, "This volunteering is finished, so instructions can no longer be changed");
         instructions.delete(i);
         audit.save(new AuditLog(actor.getId(), "INSTRUCTION_DELETED", "event", eventId, "#" + instructionId, null, null));
     }

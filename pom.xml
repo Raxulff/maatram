@@ -35,5 +35,5 @@
     </dependencies>
     <build><plugins><plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId></plugin>
       <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId>
-        <configuration><systemPropertyVariables><maatram.otp-dev-echo>true</maatram.otp-dev-echo><maatram.automation.enabled>false</maatram.automation.enabled><maatram.push.enabled>false</maatram.push.enabled><spring.datasource.url>jdbc:h2:mem:maatramtest;DB_CLOSE_DELAY=-1</spring.datasource.url></systemPropertyVariables></configuration></plugin></plugins></build>
+        <configuration><systemPropertyVariables><maatram.otp-dev-echo>true</maatram.otp-dev-echo><maatram.automation.enabled>false</maatram.automation.enabled><maatram.deadline-scan-ms>86400000</maatram.deadline-scan-ms><maatram.push.enabled>false</maatram.push.enabled><spring.datasource.url>jdbc:h2:mem:maatramtest;DB_CLOSE_DELAY=-1</spring.datasource.url></systemPropertyVariables></configuration></plugin></plugins></build>
 </project>

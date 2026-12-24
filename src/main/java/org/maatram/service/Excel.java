@@ -171,7 +171,7 @@ public final class Excel implements AutoCloseable {
     /** A filename-safe slug of a title, e.g. "Palm seed drive" -> "palm-seed-drive". */
     public static String slug(String v) {
         String s = v == null ? "" : v.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("(^-|-$)", "");
-        return s.isEmpty() ? "event" : s.length() > 40 ? s.substring(0, 40) : s;
+        return s.isEmpty() ? "volunteering" : s.length() > 40 ? s.substring(0, 40) : s;
     }
 
     @Override public void close() { try { wb.close(); } catch (IOException ignored) { } }

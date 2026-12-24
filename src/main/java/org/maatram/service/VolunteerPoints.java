@@ -12,9 +12,12 @@ import java.util.Collection;
 public final class VolunteerPoints {
     private VolunteerPoints() {}
     public static int of(Contribution c) {
-        if (c.getStatus() != ContributionStatus.VERIFIED) return 0;
-        if (c.getKind() == ContributionKind.CURRENT || c.getSource() == ContributionSource.APP_ATTENDANCE) return 0;   // Maatram volunteering attended
-        return forCategory(c.getCategory());
+        return c.getStatus() != ContributionStatus.VERIFIED ? 0 : of(c.getKind(), c.getSource(), c.getCategory());
+    }
+    /** The points of one accepted entry. */
+    public static int of(ContributionKind kind, ContributionSource source, ContributionCategory category) {
+        if (kind == ContributionKind.CURRENT || source == ContributionSource.APP_ATTENDANCE) return 0;   // Maatram volunteering attended
+        return forCategory(category);
     }
     /** The points one accepted entry of this type is worth. */
     public static int forCategory(ContributionCategory cat) {

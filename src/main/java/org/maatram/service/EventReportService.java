@@ -127,8 +127,8 @@ public class EventReportService {
     public ResponseEntity<byte[]> reportXlsx(Event e) {
         Map<String, Object> s = summary(e);
         Excel x = new Excel();
-        Excel.Pairs p = x.pairs("Summary", e.getTitle() + " - event report");
-        p.add("Event", e.getTitle()).add("Venue", e.getVenue()).add("Zone", e.getZone() == null || e.getZone().isBlank() ? "All zones" : e.getZone())
+        Excel.Pairs p = x.pairs("Summary", e.getTitle() + " - volunteering report");
+        p.add("Volunteering", e.getTitle()).add("Venue", e.getVenue()).add("Zone", e.getZone() == null || e.getZone().isBlank() ? "All zones" : e.getZone())
                 .add("Starts", e.getStartAt()).add("Ends", e.getEndAt()).add("Status", e.getStatus().name())
                 .add("Seats", e.getCapacity()).add("Waitlist buffer", e.getBuffer()).gap()
                 .add("Selected", s.get("selected")).add("Confirmed", s.get("confirmed")).add("Late drops", s.get("lateDrops"))

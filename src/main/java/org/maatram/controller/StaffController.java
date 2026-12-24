@@ -47,7 +47,7 @@ public class StaffController {
     @PreAuthorize("hasRole('MODERATOR')")
     public List<Map<String, Object>> staff() {
         List<Map<String, Object>> out = new ArrayList<>();
-        for (User u : users.findAll()) if (u.getRole() != Role.STUDENT) {
+        for (User u : users.officials()) if (u.getRole() != Role.STUDENT) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", u.getId()); m.put("email", u.getEmail()); m.put("role", u.getRole());
             m.put("college", u.getCollege()); m.put("zone", u.getZone()); m.put("active", u.getStaffStatus() == null);
@@ -76,12 +76,12 @@ public class StaffController {
         User u = new User(email);
         if (role == Role.ANCHOR) {
             if (r.college() == null || r.college().isBlank()) throw err(HttpStatus.BAD_REQUEST, "Enter the college this anchor manages");
-            for (User x : users.findAll()) if (x.getRole() == Role.ANCHOR && !"DELETED".equals(x.getStaffStatus()) && !org.maatram.service.DemoService.isDemo(x.getEmail()) && slug(x.getCollege()).equals(slug(r.college())))
+            for (User x : users.officials()) if (x.getRole() == Role.ANCHOR && !"DELETED".equals(x.getStaffStatus()) && !org.maatram.service.DemoService.isDemo(x.getEmail()) && slug(x.getCollege()).equals(slug(r.college())))
                 throw err(HttpStatus.CONFLICT, "This college already has an anchor");
             u.setCollege(r.college().trim());
         } else if (role == Role.ZONE_INCHARGE) {
             if (r.zone() == null || r.zone().isBlank()) throw err(HttpStatus.BAD_REQUEST, "Enter the zone (for example Zone 1)");
-            for (User x : users.findAll()) if (x.getRole() == Role.ZONE_INCHARGE && !"DELETED".equals(x.getStaffStatus()) && !org.maatram.service.DemoService.isDemo(x.getEmail()) && slug(x.getZone()).equals(slug(r.zone())))
+            for (User x : users.officials()) if (x.getRole() == Role.ZONE_INCHARGE && !"DELETED".equals(x.getStaffStatus()) && !org.maatram.service.DemoService.isDemo(x.getEmail()) && slug(x.getZone()).equals(slug(r.zone())))
                 throw err(HttpStatus.CONFLICT, "This zone already has an in-charge");
             u.setZone(org.maatram.service.Names.zone(r.zone()));
         }
@@ -242,13 +242,13 @@ public class StaffController {
         String zone = me.getRole() == Role.ANCHOR ? zoneOfCollege(me.getCollege()) : me.getZone();
         out.put("zone", zone); out.put("college", me.getCollege());
         List<Map<String, Object>> contacts = new ArrayList<>();
-        for (User u : users.findAll()) {
+        for (User u : users.officials()) {
             if (u.getStaffStatus() != null || u.getId().equals(me.getId()) || org.maatram.service.DemoService.isDemo(u.getEmail())) continue;
             boolean show = (me.getRole() == Role.ANCHOR && u.getRole() == Role.ZONE_INCHARGE && norm(u.getZone()).equals(norm(zone)))
                     || (me.getRole() == Role.ZONE_INCHARGE && u.getRole() == Role.ANCHOR && norm(zoneOfCollege(u.getCollege())).equals(norm(zone)));
             if (!show) continue;
             Map<String, Object> c = new LinkedHashMap<>();
-            c.put("role", u.getRole()); c.put("name", u.getOfficialName()); c.put("email", u.getEmail()); c.put("college", u.getCollege()); c.put("zone", u.getZone());
+            c.put("role", u.getRole()); c.put("name", u.getOfficialName()); c.put("phone", u.getOfficialPhone()); c.put("email", u.getEmail()); c.put("college", u.getCollege()); c.put("zone", u.getZone());
             contacts.add(c);
         }
         contacts.sort(Comparator.comparing(c -> String.valueOf(c.get("college"))));
@@ -425,7 +425,7 @@ public class StaffController {
         };
         org.maatram.service.Excel x = new org.maatram.service.Excel();
         org.maatram.service.Excel.Table t = x.table("Students", "Maatram students - " + scope,
-                "Name", "Email", "Phone", "College", "Degree", "Branch", "Batch", "Status", "Points", "Events attended",
+                "Name", "Email", "Phone", "College", "Degree", "Branch", "Batch", "Status", "Points", "Volunteering attended",
                 "No-shows", "Late drops", "Free days next 30", "Repeat days", "Travel range km (0 = any distance)");
         List<StudentProfile> mine = new ArrayList<>();
         for (StudentProfile p : profiles.findAll()) if (visible(me, p)) mine.add(p);

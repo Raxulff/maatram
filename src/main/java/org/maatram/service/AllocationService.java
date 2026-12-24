@@ -43,7 +43,7 @@ public class AllocationService {
     }
 
     private static ResponseStatusException err(HttpStatus s, String m) { return new ResponseStatusException(s, m); }
-    private Event event(Long id) { return events.findById(id).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Event not found")); }
+    private Event event(Long id) { return events.findById(id).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "This volunteering does not exist any more")); }
     private static String requireReason(String reason) {
         if (reason == null || reason.isBlank()) throw err(HttpStatus.BAD_REQUEST, "A reason is required for every override");
         return reason.trim();
@@ -127,7 +127,7 @@ public class AllocationService {
     /** Accepted-volunteering points of every student (see VolunteerPoints). */
     public Map<Long, Integer> pointsByStudent() {
         Map<Long, Integer> m = new HashMap<>();
-        for (Contribution c : contributions.findByStatus(ContributionStatus.VERIFIED)) m.merge(c.getStudent().getId(), VolunteerPoints.of(c), Integer::sum);
+        for (var c : contributions.accepted()) m.merge(c.studentId(), VolunteerPoints.of(c.kind(), c.source(), c.category()), Integer::sum);
         return m;
     }
 
@@ -227,11 +227,12 @@ public class AllocationService {
             }
         }
         Instant windowStart = Instant.now().minus(NO_SHOW_WINDOW_DAYS, ChronoUnit.DAYS);
-        Map<Long, Share> out = new HashMap<>();
+        Map<Long, Share> out = new HashMap<>(); Map<Long, Integer> missed = new HashMap<>();
+        for (var x : attendance.perStudent(AttendanceStatus.ABSENT, windowStart)) missed.put(x.id(), x.n().intValue());
         for (EventApplication a : apps) {
             if (a.getResponse() != ApplicationResponse.ACCEPTED) continue;
             Long id = a.getStudent().getId();
-            int noShows = (int) attendance.countByStudentAndStatusAndMarkedAtAfter(a.getStudent(), AttendanceStatus.ABSENT, windowStart);
+            int noShows = missed.getOrDefault(id, 0);
             out.put(id, new Share(asked.getOrDefault(id, 0), earned.getOrDefault(id, 0.0), seats.getOrDefault(id, 0), noShows, points.getOrDefault(id, 0)));
         }
         return out;
@@ -299,12 +300,14 @@ public class AllocationService {
         return runInternal(event(eventId), actor.getId());
     }
 
-    /** At apply_deadline: close, allocate, mark ALLOCATED. */
+    /** At the closing time the seats are given by themselves, also when somebody closed the applications earlier and forgot the rest. */
     @Scheduled(fixedDelayString = "${maatram.deadline-scan-ms:30000}")
     @Transactional
     public void closeExpiredAndAllocate() {
         for (Event e : events.findByStatusAndApplyDeadlineLessThanEqual(EventStatus.PUBLISHED, Instant.now()))
             runInternal(e, null);
+        for (Event e : events.findByStatusAndApplyDeadlineLessThanEqual(EventStatus.APPLICATIONS_CLOSED, Instant.now()))
+            if (e.getStartAt().isAfter(Instant.now())) runInternal(e, null);
     }
 
     private Map<String, Object> runInternal(Event e, Long actorId) {
@@ -316,7 +319,7 @@ public class AllocationService {
             log(actorId, actorId == null ? "APPLICATIONS_CLOSED_AUTO" : "APPLICATIONS_CLOSED", e, "PUBLISHED", "APPLICATIONS_CLOSED", null);
         }
         if (e.getStatus() != EventStatus.APPLICATIONS_CLOSED && e.getStatus() != EventStatus.ALLOCATED)
-            throw err(HttpStatus.CONFLICT, "Allocation cannot run while the event is " + e.getStatus());
+            throw err(HttpStatus.CONFLICT, "Seats cannot be given while the volunteering is " + e.getStatus());
 
         List<EventApplication> all = applications.findByEvent(e);
         // Manual entries are never overwritten; manual SELECTED consume capacity.
@@ -327,12 +330,13 @@ public class AllocationService {
         int ineligible = 0, kept = 0;
         Map<Long, Integer> points = pointsByStudent();
         Map<Long, SeatTime> busy = clash.at(e);
+        Set<Long> checked = new HashSet<>();                         // students whose anchor has verified them
+        for (StudentProfile p : profiles.findByUserIn(all.stream().map(EventApplication::getStudent).toList())) if (p.getStatus() == ProfileStatus.VERIFIED) checked.add(p.getUser().getId());
         for (EventApplication a : all) {
             if (a.getSource() != ApplicationSource.ALGORITHM || a.getResponse() != ApplicationResponse.ACCEPTED) continue;
             if (!EnumSet.of(ApplicationStatus.APPLIED, ApplicationStatus.SELECTED, ApplicationStatus.WAITLISTED,
                     ApplicationStatus.NOT_SELECTED).contains(a.getStatus())) continue;
-            boolean verified = profiles.findByUser(a.getStudent()).map(p -> p.getStatus() == ProfileStatus.VERIFIED).orElse(false);
-            if (!verified) { // only verified students are eligible
+            if (!checked.contains(a.getStudent().getId())) { // only verified students are eligible
                 if (setStatus(a, ApplicationStatus.NOT_SELECTED, null, e, null)) changes++;
                 ineligible++;
                 continue;
@@ -426,7 +430,7 @@ public class AllocationService {
         EventApplication a = applications.findById(applicationId).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Application not found"));
         Event e = a.getEvent();
         if (a.getStatus() == ApplicationStatus.REMOVED) throw err(HttpStatus.CONFLICT, "Already removed");
-        if (e.getStatus() == EventStatus.COMPLETED) throw err(HttpStatus.CONFLICT, "Event is completed");
+        if (e.getStatus() == EventStatus.COMPLETED) throw err(HttpStatus.CONFLICT, "This volunteering is finished");
         boolean wasSelected = a.getStatus() == ApplicationStatus.SELECTED;
         String before = a.getStatus().name();
         a.setStatus(ApplicationStatus.REMOVED); a.setSource(ApplicationSource.MANUAL);
@@ -444,7 +448,7 @@ public class AllocationService {
     @Transactional
     public void declineAfterAllocation(User student, EventApplication a) {
         Event e = a.getEvent();
-        if (e.getStatus() != EventStatus.ALLOCATED) throw err(HttpStatus.CONFLICT, "Applications are closed for this event");
+        if (e.getStatus() != EventStatus.ALLOCATED) throw err(HttpStatus.CONFLICT, "Applications are closed for this volunteering");
         ApplicationStatus before = a.getStatus();
         if (before != ApplicationStatus.SELECTED && before != ApplicationStatus.WAITLISTED)
             throw err(HttpStatus.CONFLICT, "Your application can no longer be changed");
@@ -494,7 +498,7 @@ public class AllocationService {
     /** Nobody is waiting and a seat is free: the first student who says yes has it. */
     @Transactional
     public EventApplication takeOpenSeat(User student, Long eventId) {
-        Event e = events.hold(eventId).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Event not found"));
+        Event e = events.hold(eventId).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "This volunteering does not exist any more"));
         EventApplication a = applications.findByEventAndStudent(e, student).orElse(null);
         if (a != null && a.getStatus() == ApplicationStatus.SELECTED) return a;
         if (a != null && a.getStatus() == ApplicationStatus.REMOVED) throw err(HttpStatus.CONFLICT, "Ask your zone in-charge if you want to come after all");

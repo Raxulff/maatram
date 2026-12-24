@@ -23,8 +23,8 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-/** What the availability planner decides: free days with exceptions, one place at a time, and no seat left empty. */
-@SpringBootTest
+/** What the availability planner decides: free days with exceptions, one place at a time, and no seat left empty. It counts students, so it has a database of its own. */
+@SpringBootTest(properties = "spring.datasource.url=jdbc:h2:mem:planner;DB_CLOSE_DELAY=-1")
 @AutoConfigureMockMvc
 class PlannerLogicTest {
     @Autowired MockMvc mvc;
@@ -161,6 +161,18 @@ class PlannerLogicTest {
         answer(e, s, "DECLINED").andExpect(status().isOk());
         assertEquals(ApplicationStatus.WITHDRAWN, app(e, s).getStatus());
         answer(e, s, "ACCEPTED").andExpect(status().isConflict());
+    }
+
+    @Test
+    void theSeatsAreGivenEvenWhenSomebodyClosedByHandAndForgot() {
+        User s = student("Waiting for an answer", day(8));
+        Event e = event("Closed early", EventStatus.APPLICATIONS_CLOSED, at(day(8), 9), 1, 0), later = event("Closed, still time", EventStatus.APPLICATIONS_CLOSED, at(day(9), 9), 1, 0);
+        yes(e, s, ApplicationStatus.APPLIED, null); yes(later, s, ApplicationStatus.APPLIED, null);
+        later.setApplyDeadline(Instant.now().plus(5, ChronoUnit.HOURS)); events.save(later);
+        allocation.closeExpiredAndAllocate();
+        assertEquals(ApplicationStatus.SELECTED, app(e, s).getStatus());
+        assertEquals(EventStatus.ALLOCATED, events.findById(e.getId()).orElseThrow().getStatus());
+        assertEquals(EventStatus.APPLICATIONS_CLOSED, events.findById(later.getId()).orElseThrow().getStatus());        // the closing time everybody was told still counts
     }
 
     @Test

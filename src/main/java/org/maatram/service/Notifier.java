@@ -23,7 +23,7 @@ public class Notifier {
 
     /** Tells the active anchor(s) of a college that something is waiting for them. */
     public void anchorsOfCollege(String college, String type, String message) {
-        for (User u : users.findAll())
+        for (User u : users.officials())
             if (u.getRole() == Role.ANCHOR && u.getStaffStatus() == null && norm(u.getCollege()).equals(norm(college)))
                 to(u, type, null, message);
     }
@@ -33,7 +33,7 @@ public class Notifier {
     public void zoneInchargesOfCollege(String college, String type, String message) {
         String zone = collegeIndex.zoneOf(college);
         if (zone == null) return;
-        for (User u : users.findAll())
+        for (User u : users.officials())
             if (u.getRole() == Role.ZONE_INCHARGE && u.getStaffStatus() == null && norm(u.getZone()).equals(norm(zone)))
                 to(u, type, null, message);
     }
@@ -44,7 +44,7 @@ public class Notifier {
      */
     public List<User> eventOfficials(Event event) {
         List<User> out = new java.util.ArrayList<>();
-        for (User u : users.findAll()) {
+        for (User u : users.officials()) {
             if (u.getStaffStatus() != null) continue;
             if (u.getRole() == Role.MODERATOR) out.add(u);
             else if (u.getRole() == Role.ZONE_INCHARGE && u.getZone() != null && !u.getZone().isBlank() && EventZones.forZone(event.getZone(), u.getZone())) out.add(u);

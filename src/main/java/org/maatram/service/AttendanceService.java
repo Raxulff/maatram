@@ -39,7 +39,7 @@ public class AttendanceService {
     }
 
     private static ResponseStatusException err(HttpStatus s, String m) { return new ResponseStatusException(s, m); }
-    private Event event(Long id) { return events.findById(id).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Event not found")); }
+    private Event event(Long id) { return events.findById(id).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "This volunteering does not exist any more")); }
     private void log(User actor, String action, Event e, String before, String after, String reason) {
         log(actor == null ? null : actor.getId(), action, e, before, after, reason);
     }
@@ -51,7 +51,7 @@ public class AttendanceService {
     private void requireOfficial(Event e, User u) {
         if (u.getRole() == Role.MODERATOR) return;
         if (u.getRole() == Role.ZONE_INCHARGE && u.getZone() != null && EventZones.forZone(e.getZone(), u.getZone())) return;
-        throw err(HttpStatus.FORBIDDEN, "Only the zone in-charge of this event or the office can do this");
+        throw err(HttpStatus.FORBIDDEN, "Only the zone in-charge of this volunteering or the office can do this");
     }
     private void requireRole(Event e, User u, EventRoleType... any) {
         if (u.getRole() == Role.MODERATOR) return;                      // the office can always take attendance
@@ -59,16 +59,16 @@ public class AttendanceService {
         if (u.getRole() == Role.ZONE_INCHARGE && u.getZone() != null && EventZones.forZone(e.getZone(), u.getZone())) return;
         boolean stillSelected = applications.findByEventAndStudent(e, u).map(a -> a.getStatus() == ApplicationStatus.SELECTED).orElse(false);
         if (stillSelected) for (EventRoleType t : any) if (roles.existsByEventAndUserAndRole(e, u, t)) return;
-        throw err(HttpStatus.FORBIDDEN, "You do not hold the required role for this event");
+        throw err(HttpStatus.FORBIDDEN, "You do not have the role for this volunteering");
     }
     @org.springframework.beans.factory.annotation.Autowired private CollegeIndex collegeIndex;
     /** Who may hand out roles at this event: the office, the zone in-charge of its zone, or an anchor whose college is in its zone. */
     private void requireAssigner(Event e, User actor) {
-        if (!ASSIGNERS.contains(actor.getRole())) throw err(HttpStatus.FORBIDDEN, "Not allowed to assign event roles");
+        if (!ASSIGNERS.contains(actor.getRole())) throw err(HttpStatus.FORBIDDEN, "You cannot give roles for a volunteering");
         if (actor.getRole() == Role.MODERATOR) return;
         String zone = actor.getRole() == Role.ZONE_INCHARGE ? actor.getZone() : collegeIndex.zoneOf(actor.getCollege());
         if (zone != null && EventZones.forZone(e.getZone(), zone)) return;
-        throw err(HttpStatus.FORBIDDEN, "This event is outside your zone");
+        throw err(HttpStatus.FORBIDDEN, "This volunteering is outside your zone");
     }
     private static final java.time.ZoneId IST = java.time.ZoneId.of("Asia/Kolkata");
 
@@ -78,11 +78,11 @@ public class AttendanceService {
     public EventRoleAssignment assign(User actor, Long eventId, String email, EventRoleType type) {
         if (type == null) throw err(HttpStatus.BAD_REQUEST, "Role must be SPOC or SPEAKER");
         Event e = event(eventId); requireAssigner(e, actor);
-        if (e.getStatus() == EventStatus.COMPLETED) throw err(HttpStatus.CONFLICT, "Event is completed");
+        if (e.getStatus() == EventStatus.COMPLETED) throw err(HttpStatus.CONFLICT, "This volunteering is finished");
         User u = users.findByEmail(email == null ? "" : email.trim().toLowerCase())
                 .orElseThrow(() -> err(HttpStatus.NOT_FOUND, "No user with that email. They must sign in once first."));
         boolean selected = applications.findByEventAndStudent(e, u).map(a -> a.getStatus() == ApplicationStatus.SELECTED).orElse(false);
-        if (u.getRole() != Role.STUDENT || !selected) throw err(HttpStatus.BAD_REQUEST, "Only a student selected for this event can be its " + type);
+        if (u.getRole() != Role.STUDENT || !selected) throw err(HttpStatus.BAD_REQUEST, "Only a student with a seat here can be its " + type);
         if (roles.existsByEventAndUserAndRole(e, u, type)) throw err(HttpStatus.CONFLICT, "Already assigned");
         var a = roles.save(new EventRoleAssignment(e, u, type, actor.getId()));
         log(actor, "ROLE_ASSIGNED", e, null, type + ":" + u.getEmail(), null);
@@ -136,9 +136,9 @@ public class AttendanceService {
     public Event open(User actor, Long eventId) {
         Event e = event(eventId); requireOfficial(e, actor);
         if (e.getStatus() == EventStatus.ONGOING) return e;
-        if (e.getStatus() != EventStatus.ALLOCATED) throw err(HttpStatus.CONFLICT, "Attendance can open only after allocation");
+        if (e.getStatus() != EventStatus.ALLOCATED) throw err(HttpStatus.CONFLICT, "Attendance can open only after the seats are given");
         if (e.getStartAt() != null && Instant.now().isBefore(e.getStartAt().minus(Duration.ofHours(12))))
-            throw err(HttpStatus.CONFLICT, "Attendance opens on the day of the event (up to 12 hours before it starts)");
+            throw err(HttpStatus.CONFLICT, "Attendance opens on the day itself (up to 12 hours before it starts)");
         e.setStatus(EventStatus.ONGOING); events.save(e);
         log(actor, "ATTENDANCE_OPENED", e, "ALLOCATED", "ONGOING", null);
         return e;
@@ -158,8 +158,8 @@ public class AttendanceService {
     @Transactional
     public Map<String, Object> complete(User actor, Long eventId) {
         Event e = event(eventId); requireOfficial(e, actor);
-        if (e.getStatus() != EventStatus.ONGOING) throw err(HttpStatus.CONFLICT, "Event is not ongoing");
-        if (e.getStartAt() != null && Instant.now().isBefore(e.getStartAt())) throw err(HttpStatus.CONFLICT, "The event has not started yet");
+        if (e.getStatus() != EventStatus.ONGOING) throw err(HttpStatus.CONFLICT, "This volunteering is not running now");
+        if (e.getStartAt() != null && Instant.now().isBefore(e.getStartAt())) throw err(HttpStatus.CONFLICT, "The volunteering has not started yet");
         return finish(e, actor.getId());
     }
 
@@ -172,7 +172,7 @@ public class AttendanceService {
      */
     @Transactional
     public Map<String, Object> finish(Event e, Long actorId) {
-        if (e.getStatus() != EventStatus.ONGOING) throw err(HttpStatus.CONFLICT, "Event is not ongoing");
+        if (e.getStatus() != EventStatus.ONGOING) throw err(HttpStatus.CONFLICT, "This volunteering is not running now");
         boolean notTaken = actorId == null && attendance.findByEvent(e).isEmpty();
         int absent = 0, created = 0;
         if (!notTaken) for (var app : applications.findByEvent(e)) {

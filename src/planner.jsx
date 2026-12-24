@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { api, askConfirm, addDays, clock, dayOf, daysBetween, dowOf, localDate, localInput, monOf, niceDay, showTick, Skeleton, snack, starPath, useMedia } from "./shared.jsx";
+import { api, askConfirm, addDays, fresh, keep, last as seen, localDate, clock, dayOf, daysBetween, dowOf, localInput, monOf, niceDay, showTick, Skeleton, snack, starPath, useMedia } from "./shared.jsx";
 import { PLACES, coordsFromLink, kmText } from "./places.js";
 import "./planner.css";
 
@@ -118,19 +118,21 @@ function AvScene({ free }) {
 }
 
 export default function Planner({ onOpen }) {
-  const [data, setData] = useState(null), [plan, setPlan] = useState(null), [events, setEvents] = useState([]), [fail, setFail] = useState("");
+  const before = useRef((v => v?.from === localDate() ? v : null)(seen("/api/student/availability"))).current, edits = useRef(0);          // yesterday's calendar would start on the wrong day
+  const [data, setData] = useState(before), [plan, setPlan] = useState(() => before && readPlan(before)), [events, setEvents] = useState(() => seen("/api/student/events") || []), [fail, setFail] = useState("");
   const [away, setAway] = useState(null);                 // null, "first" or the first day away
   const wide = useMedia("(min-width: 1000px)"), loadedAt = useRef(0), rangeRef = useRef(null);
-  const loadEvents = () => api("/api/student/events", { quiet: true }).then(setEvents).catch(() => {});
+  const loadEvents = () => fresh("/api/student/events", { quiet: true }).then(setEvents).catch(() => {});
   /** What the server did by itself after a change. */
   const tell = v => {
     if (v.joined?.length) { showTick(v.joined.length === 1 ? `We said yes to ${v.joined[0]}` : `We said yes to ${v.joined.length} for you`); }
     if (v.takenBack?.length) snack(`You are not free then, so we took back our yes to ${v.takenBack.join(", ")}.`);
     if (v.joined?.length || v.takenBack?.length) loadEvents();
   };
-  const [state, save, waiting] = useAutoSave("/api/student/availability", (v, newest) => { setData(d => ({ ...d, ...v })); if (newest) setPlan(readPlan(v)); tell(v); });
+  const [state, save, waiting] = useAutoSave("/api/student/availability", (v, newest) => { setData(d => keep("/api/student/availability", { ...d, ...v, joined: null, takenBack: null })); if (newest) setPlan(readPlan(v)); tell(v); });
   async function load() {
-    try { const v = await api("/api/student/availability"); setData(v); setPlan(readPlan(v)); setFail(""); loadedAt.current = Date.now(); } catch (e) { setFail(e.message); }
+    const n = edits.current;
+    try { const v = await fresh("/api/student/availability", { quiet: !!data }); setData(v); if (n === edits.current) setPlan(readPlan(v)); setFail(""); loadedAt.current = Date.now(); } catch (e) { setFail(e.message); }        // a day tapped meanwhile is newer
     loadEvents();
   }
   useEffect(() => {
@@ -143,9 +145,9 @@ export default function Planner({ onOpen }) {
   const today = data.from, days = Array.from({ length: data.days }, (_, i) => addDays(today, i)), last = days[days.length - 1];
   const free = days.filter(d => isFree(plan, d)), km = data.travelKm;
   function change(fn, say) {
-    const before = plan, next = copy(plan); fn(next);
+    const was = plan, next = copy(plan); fn(next); edits.current++;
     setPlan(next); save(body(next));
-    if (say) snack(say, () => { setPlan(before); save(body(before)); });
+    if (say) snack(say, () => { edits.current++; setPlan(was); save(body(was)); });
   }
   const seatOn = d => events.find(e => hasSeat(e) && evDays(e).includes(d));
   const openOn = d => events.some(e => canSayYes(e) && reaches(e, km) && evDays(e).includes(d));

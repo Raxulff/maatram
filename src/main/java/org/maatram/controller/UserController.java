@@ -81,7 +81,7 @@ public class UserController {
         glance.put("students",profiles.count());
         glance.put("waiting",profiles.findByStatus(org.maatram.model.ProfileStatus.PENDING).size());
         glance.put("colleges",collegeRepo.count());
-        glance.put("officials",users.findAll().stream().filter(x->x.getRole()!=org.maatram.model.Role.STUDENT).count());
+        glance.put("officials",users.officials().size());
         glance.put("events",events.count());
         glance.put("acceptedContributions",contributionRepo.findByStatus(org.maatram.model.ContributionStatus.VERIFIED).size());
         m.put("glance",glance);

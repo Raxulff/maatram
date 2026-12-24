@@ -1,26 +1,26 @@
 # Maatram Volunteer Planner
 
-Maatram Foundation's scholars volunteer at physical verifications, tele-verifications, palm seed drives and school visits. Before this planner, every event meant WhatsApp groups, spreadsheets and phone calls to find out who could come, and students still dropped out at the last minute.
+Maatram Foundation's scholars volunteer at physical verifications, tele-verifications, palm seed drives and school visits. Before this planner, every volunteering meant WhatsApp groups, spreadsheets and phone calls to find out who could come, and students still dropped out at the last minute.
 
 The planner does that coordination for them. **Each person has one short job; the website does the rest.**
 
 | Who | Their job | What the website does for them |
 |---|---|---|
-| **Student** | Tick free days once (or "every Saturday"), set how far they can travel, tap *I'm coming* | Shows only events they can reach; joins them automatically if they want; fair seat; QR check-in; reminders the day before |
+| **Student** | Tap free days once (or "every Saturday"), choose how far they can go, tap *I can come* | Shows what fits their days and their distance; says yes for them if they want; a fair seat; one scan to check in; a reminder the day before |
 | **Anchor** (one per college) | Verify new students, one at a time, with a checklist | Weekly reminders to students who haven't shared free days; Excel of the college's students any time |
-| **Zone in-charge** | Create an event from a template on the best day; scan QR codes at the venue | Seats filled fairly; unconfirmed seats passed to the waitlist; attendance opens and closes by itself; Excel report when it ends |
-| **Office (moderator)** | Oversee | Reports, exports, officials, every event |
+| **Zone in-charge** | Plan a volunteering from a template on the best day; show one QR at the venue | Seats given fairly; free seats offered to students who are free that day; attendance opens and closes by itself; Excel report when it ends |
+| **Office (moderator)** | Oversee | Reports, exports, officials, all volunteering |
 
 **Live:** https://maatram-ecru.vercel.app (officials: `/admin`) · API on Render · details in [DEPLOY.md](DEPLOY.md).
 
-## How an event flows
+## How a volunteering flows
 
-1. **Plan:** the zone in-charge picks a template (e.g. *Palm seed plantation*). The planner shows how many verified students are free and within reach on each of the next 30 days; they pick the best day and publish.
-2. **Join:** students in the zone see it. Too-far events are labelled, not hidden. Students who switched on *Join automatically* are added when the day is free and the venue is in range.
-3. **Fair seats:** every student who says yes earns a part of a seat (10 seats for 40 students = 0.25 credit). **Volunteering points make credits grow faster**, up to double at 50 points, so volunteering pays off while everyone still gets a turn. A seat uses 1 credit; a no-show uses 1 more. Most credits go first, then more points, then a random draw. For work that needs experience the zone in-charge can choose *More points first* instead. Everyone sees a "Who's going" board (name and college only; points are private).
-4. **No silent drop-outs:** a seat must be confirmed with *I'm coming* before a deadline (normally 48 hours, never later than a day before). Unconfirmed seats go to the next student on the waitlist automatically, with notifications to both. *Can't come* frees the seat instantly. The day before, confirmed students get a reminder and can add the event to their calendar.
-5. **At the venue:** attendance opens by itself an hour before the start. The zone in-charge scans each student's rotating QR code (30-second signed tokens, single use) at **entry and again at exit**. Only both count.
-6. **After:** the event completes by itself 3 hours after the end. Attended students get a verified contribution and points; absences are recorded. The zone in-charge and office get a notification and an Excel report (summary, attendance, college-wise).
+1. **Plan:** the zone in-charge picks a template (e.g. *Palm seed plantation*). The planner shows how many verified students can come on each of the next 30 days (free, near enough, and without another seat then). They pick the best day, add the place and publish.
+2. **Say yes:** the students it suits are told, first of all those who are free that day. What is too far is labelled, not hidden. Students who switched on *Say yes for me* are added when the day is free and the place is in range, and they can still say no. If too few say yes, the app asks other students who are free that day, once.
+3. **Fair seats:** everybody who says yes earns credits (10 seats for 40 students = 25 credits each). A seat uses 100 credits, not coming uses 100 more, and those who wait keep theirs and go first next time. **Volunteering points make credits grow faster**, up to double at 50 points, so volunteering pays off while everyone still gets a turn. With the same credits more points go first, then a random draw. For work that needs experience the zone in-charge can choose *More points first* instead. Everyone sees who said yes and their own place in the order (names and colleges only).
+4. **No silent drop-outs, no empty seats:** a seat is confirmed with *I'm coming* before a deadline (normally 48 hours). A seat nobody confirms goes to the next student by itself. When nobody is waiting, a free seat is offered to students who are free that day, and the first yes has it. Nobody ever holds two seats at the same time. The day before, students get a reminder.
+5. **At the venue:** attendance opens by itself an hour before the start. The in-charge shows **one QR**; students scan it with the phone's own camera and are present. **One scan is enough.** No camera: type the 4 digits under the QR. No internet: show *My QR* to the in-charge, it is made on the phone itself. The in-charge can also tap *Present*, and marks made without internet are sent later by themselves.
+6. **After:** it finishes by itself 3 hours after the end. Students write what they did (up to two days after). The zone in-charge and the office get a notification and an Excel report (summary, attendance, college by college).
 
 ## Reaching students without WhatsApp groups
 
@@ -34,7 +34,7 @@ Anchors and zone in-charges download, any time: their students; all volunteering
 
 ## Points
 
-Physical verification 10 · tele-verification 10 · school visit 10 · palm seeds in one area 10 · other or outside volunteering 15 · a Maatram event attended (entry + exit) 10.
+Physical verification 10 · tele-verification 3 · school visit 10 · palm seed plantation 10 · other volunteering 15. Points come from volunteering that was claimed and checked; a Maatram volunteering attended through this planner gives no points.
 
 ## Joining and verification
 
@@ -45,9 +45,9 @@ Physical verification 10 · tele-verification 10 · school visit 10 · palm seed
 
 ## Security
 
-- Passwordless OTP / Google sign-in for students, password + bcrypt for officials, JWT sessions; disabled officials are signed out immediately.
+- Email code or Google sign-in for students, password + bcrypt for officials, JWT sessions (30 days on a student's own phone, 8 hours everywhere else; a password reset ends them all); disabled officials are signed out immediately.
 - Every office endpoint is scoped: anchors see their college, zone in-charges their zone.
-- Only officials open, mark or complete attendance; student helpers can scan others but never themselves, and lose that power when they are no longer selected.
+- Only officials open, mark or finish attendance. The QR changes every few seconds and is signed, so an old picture of it does not work; a student helper (SPOC) can show it to the others, but never mark themselves.
 - Database errors never reach the browser; spreadsheet exports neutralise formula injection.
 
 ## Run it with one command (Docker)
@@ -76,13 +76,17 @@ npm run dev            # website on http://localhost:5173
 mvn test               # backend tests
 ```
 
-Copy `.env.example` to `.env` and set `JWT_SECRET` (and mail settings for OTP emails). `SEED_DEMO=true` creates demo students and events for a presentation.
+Copy `.env.example` to `.env` and set `JWT_SECRET` (and mail settings for OTP emails). `SEED_DEMO=true` creates made-up students and volunteering for a presentation.
 
 ## Code map
 
 - `src/main/java/org/maatram/`
   - `controller/`: REST endpoints (`/api/student/**`, `/api/office/**`, `/api/auth/**`)
-  - `service/`: `AllocationService` (fair seats, waitlist), `AttendanceService` (QR, entry/exit), `AvailabilityService` (free days, travel range), `AutoJoinService`, `EventService`, `StudentService`, `VolunteerPoints`
+  - `service/`: `AllocationService` (fair seats, waiting list), `SeatFiller` (no empty seats), `SeatClash` (nobody in two places), `AttendanceService` and `AttendanceCodes` (QR), `AvailabilityService` (free days, distance), `AutoJoinService`, `EventAutomation` (what happens by itself), `EventService`, `StudentService`, `VolunteerPoints`
   - `config/`: seeds, schema clean-up for old databases, safe error handling
-- `src/main.jsx` + `src/styles.css`: the React website (student planner and the office)
+- `src/`: the React website
+  - `main.jsx` (sign-in and start), `shell.jsx` (the frame with the menu), `shared.jsx` and `parts.jsx` (used everywhere)
+  - students: `student.jsx`, `volunteering.jsx`, `planner.jsx` (free days), `checkin.jsx` (attendance)
+  - officials, loaded only for them: `office.jsx`, `office-events.jsx`, `attendance.jsx`
+  - `public/sw.js`: phone alerts, and the files kept on the phone so the site opens without internet
 - `deploy/`, `Dockerfile`, `render.yaml`, `vercel.json`: hosting

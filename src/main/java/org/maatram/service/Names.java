@@ -6,8 +6,18 @@ package org.maatram.service;
  */
 public final class Names {
     private Names() {}
+    /** The same few hundred names come again and again (every student of every list), so the answer is remembered. */
+    private static final java.util.Map<String, String> KNOWN = new java.util.concurrent.ConcurrentHashMap<>();
     public static String key(String v) {
         if (v == null) return "";
+        String k = KNOWN.get(v);
+        if (k != null) return k;
+        k = make(v);
+        if (KNOWN.size() > 5000) KNOWN.clear();
+        if (v.length() <= 250) KNOWN.put(v, k);
+        return k;
+    }
+    private static String make(String v) {
         return v.toLowerCase(java.util.Locale.ROOT)
                 .replace("&", " and ")
                 .replaceAll("['’`]", "")            // St Joseph's -> st josephs

@@ -389,8 +389,8 @@ class AutomationTest {
             }
             assertTrue(found);
         }
-        try (Workbook wb = xlsx(get("/api/office/reports/events.xlsx"), mod, "maatram-events-")) {
-            assertEquals("Event", wb.getSheet("Events").getRow(3).getCell(0).getStringCellValue());
+        try (Workbook wb = xlsx(get("/api/office/reports/events.xlsx"), mod, "maatram-volunteering-")) {
+            assertEquals("Volunteering", wb.getSheet("Volunteering").getRow(3).getCell(0).getStringCellValue());
         }
         mvc.perform(as(get("/api/office/reports/events.xlsx"), zic)).andExpect(status().isForbidden());
     }

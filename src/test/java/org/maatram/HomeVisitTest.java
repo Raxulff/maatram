@@ -54,6 +54,10 @@ class HomeVisitTest {
                 + "{\"family\":\"Rahim\",\"address\":\"9 Main Rd, Poonamallee\",\"mapLink\":\"https://maps.google.com/?q=13.05,80.10\"}]}"), mod))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(3));
         mvc.perform(as(get("/api/office/events/" + id), mod)).andExpect(jsonPath("$.capacity").value(3));
+        // changing something else later keeps a seat for every home
+        mvc.perform(as(put("/api/office/events/" + id).contentType(MediaType.APPLICATION_JSON).content(
+                "{\"title\":\"Physical verification\",\"description\":\"Bring your college ID\",\"venue\":\"Avadi area\",\"locationLink\":\"https://maps.app.goo.gl/x\",\"startAt\":\"" + start + "\",\"capacity\":1,\"privateVisit\":true}"), mod))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.capacity").value(3));
         mvc.perform(as(post("/api/office/events/" + id + "/publish"), mod)).andExpect(status().isOk());
 
         List<User> students = new ArrayList<>();

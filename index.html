@@ -1,4 +1,6 @@
 <!doctype html>
-<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><title>Maatram</title>
-<link rel="manifest" href="/manifest.webmanifest"/><link rel="apple-touch-icon" href="/maatram-icon-512.png"/><meta name="theme-color" content="#ffb800"/><meta name="apple-mobile-web-app-capable" content="yes"/><meta name="apple-mobile-web-app-title" content="Maatram"/></head>
-<body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body></html>
+<html lang="en"><head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/><title>Maatram</title>
+<meta name="description" content="Maatram volunteer planner: free days, volunteering, seats and attendance"/>
+<link rel="manifest" href="/manifest.webmanifest"/><link rel="icon" href="/maatram-icon.png"/><link rel="apple-touch-icon" href="/maatram-icon-512.png"/><meta name="theme-color" content="#faf6ec"/><meta name="mobile-web-app-capable" content="yes"/><meta name="apple-mobile-web-app-capable" content="yes"/><meta name="apple-mobile-web-app-title" content="Maatram"/>
+<style>/* shown while the program loads */html{background:#faf6ec}#boot{position:fixed;inset:0;display:grid;place-items:center}#boot i{width:44px;height:44px;border-radius:50%;border:4px solid #eadfc2;border-top-color:#ffb800;animation:boot .8s linear infinite}@keyframes boot{to{transform:rotate(1turn)}}</style></head>
+<body><div id="root"><div id="boot" role="status" aria-label="Loading"><i></i></div></div><script type="module" src="/src/main.jsx"></script></body></html>

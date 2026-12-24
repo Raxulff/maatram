@@ -29,7 +29,7 @@ public class SpocService {
     private static ResponseStatusException err(HttpStatus s, String m) { return new ResponseStatusException(s, m); }
     private static String norm(String v) { return org.maatram.service.Names.key(v); }
     private String collegeOf(User u) { return profiles.findByUser(u).map(p -> norm(p.getCollege())).orElse(""); }
-    private Event event(Long id) { return events.findById(id).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Event not found")); }
+    private Event event(Long id) { return events.findById(id).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "This volunteering does not exist any more")); }
 
     /** Students who are SPOC for this event right now (they must still be SELECTED). */
     public Set<Long> spocUserIds(Event e) {
@@ -57,7 +57,7 @@ public class SpocService {
     public Map<String, Object> autoAssign(User actor, Long eventId, Random rnd) {
         Event e = event(eventId);
         if (e.getStatus() != EventStatus.ALLOCATED && e.getStatus() != EventStatus.ONGOING)
-            throw err(HttpStatus.CONFLICT, "Run the allocation first: SPOCs are chosen from the selected students");
+            throw err(HttpStatus.CONFLICT, "Give the seats first: SPOCs are chosen from the students who have one");
         Map<String, List<User>> byCollege = new TreeMap<>();
         for (EventApplication a : applications.findByEvent(e))
             if (a.getStatus() == ApplicationStatus.SELECTED) byCollege.computeIfAbsent(collegeOf(a.getStudent()), k -> new ArrayList<>()).add(a.getStudent());
@@ -83,7 +83,7 @@ public class SpocService {
     @Transactional
     public Map<String, Object> toggle(User actor, Long eventId, Long applicationId) {
         Event e = event(eventId);
-        if (!ACTIVE.contains(e.getStatus())) throw err(HttpStatus.CONFLICT, "SPOCs can only be changed before the event is completed");
+        if (!ACTIVE.contains(e.getStatus())) throw err(HttpStatus.CONFLICT, "SPOCs can only be changed before the volunteering is finished");
         EventApplication a = applications.findById(applicationId).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "Application not found"));
         if (!a.getEvent().getId().equals(e.getId())) throw err(HttpStatus.NOT_FOUND, "Application not found");
         if (a.getStatus() != ApplicationStatus.SELECTED) throw err(HttpStatus.CONFLICT, "Only selected students can be the SPOC");

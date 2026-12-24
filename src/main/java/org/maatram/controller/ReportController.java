@@ -178,7 +178,7 @@ public class ReportController {
 
     @GetMapping("/events/{id}")
     public Map<String, Object> eventDetail(@PathVariable Long id) {
-        Event e = events.findById(id).orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Event not found"));
+        Event e = events.findById(id).orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "This volunteering does not exist any more"));
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("id", e.getId()); out.put("title", e.getTitle()); out.put("status", e.getStatus()); out.put("startAt", e.getStartAt());
         out.put("capacity", e.getCapacity()); out.put("buffer", e.getBuffer()); out.put("zone", e.getZone()); out.put("venue", e.getVenue());
@@ -188,15 +188,15 @@ public class ReportController {
 
     @GetMapping("/events/{id}.csv")
     public ResponseEntity<byte[]> eventCsv(@PathVariable Long id) {
-        Event e = events.findById(id).orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "Event not found"));
-        StringBuilder sb = new StringBuilder(line("Event", e.getTitle()) + line("Status", e.getStatus()) + line()
+        Event e = events.findById(id).orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "This volunteering does not exist any more"));
+        StringBuilder sb = new StringBuilder(line("Volunteering", e.getTitle()) + line("Status", e.getStatus()) + line()
                 + line("List", "Rank", "Name", "College", "Zone", "Batch", "Eagerness", "SPOC", "Attendance", "Added by"));
-        Map<String, String> label = Map.of("SELECTED", "Selected", "WAITLISTED", "Buffer (waitlist)", "APPLIED", "Applied", "NOT_SELECTED", "Not selected",
+        Map<String, String> label = Map.of("SELECTED", "Selected", "WAITLISTED", "Waiting list", "APPLIED", "Applied", "NOT_SELECTED", "Not selected",
                 "DECLINED", "Declined", "WITHDRAWN", "Withdrawn", "REMOVED", "Removed");
         for (Map<String, Object> r : roster(e))
             sb.append(line(label.getOrDefault((String) r.get("group"), (String) r.get("group")), r.get("rank"), r.get("name"), r.get("college"), r.get("zone"), r.get("batch"),
                     r.get("eagerness"), Boolean.TRUE.equals(r.get("spoc")) ? "SPOC" : "", r.get("attendance"), r.get("source")));
-        return csv("maatram-event-" + e.getId() + ".csv", sb.toString());
+        return csv("maatram-volunteering-" + e.getId() + ".csv", sb.toString());
     }
 
     // ---------- CSV ----------
@@ -220,31 +220,31 @@ public class ReportController {
 
     @GetMapping("/events.csv")
     public ResponseEntity<byte[]> eventsCsv() {
-        StringBuilder sb = new StringBuilder(line("Event", "Venue", "Status", "Start", "Capacity", "Buffer", "Accepted", "Selected",
+        StringBuilder sb = new StringBuilder(line("Volunteering", "Venue", "Status", "Start", "Seats", "Extra on the waiting list", "Said yes", "Selected",
                 "Waitlisted", "Not selected", "Present", "Absent", "Late", "Excused", "Attendance %"));
         for (Map<String, Object> r : eventRows())
             sb.append(line(r.get("title"), r.get("venue"), r.get("status"), r.get("startAt"), r.get("capacity"), r.get("buffer"), r.get("accepted"),
                     r.get("selected"), r.get("waitlisted"), r.get("notSelected"), r.get("present"), r.get("absent"), r.get("late"), r.get("excused"), r.get("attendanceRate")));
-        return csv("maatram-events.csv", sb.toString());
+        return csv("maatram-volunteering.csv", sb.toString());
     }
 
     /** One row per event, the same columns as events.csv, as an Excel sheet. */
     @GetMapping("/events.xlsx")
     public ResponseEntity<byte[]> eventsXlsx() {
         org.maatram.service.Excel x = new org.maatram.service.Excel();
-        org.maatram.service.Excel.Table t = x.table("Events", "Maatram events", "Event", "Venue", "Status", "Start", "Capacity", "Buffer", "Accepted", "Selected",
+        org.maatram.service.Excel.Table t = x.table("Volunteering", "Maatram volunteering", "Volunteering", "Venue", "Status", "Start", "Seats", "Extra on the waiting list", "Said yes", "Selected",
                 "Waitlisted", "Not selected", "Present", "Absent", "Late", "Excused", "Attendance %");
         for (Map<String, Object> r : eventRows())
             t.row(r.get("title"), r.get("venue"), String.valueOf(r.get("status")), r.get("startAt"), r.get("capacity"), r.get("buffer"), r.get("accepted"),
                     r.get("selected"), r.get("waitlisted"), r.get("notSelected"), r.get("present"), r.get("absent"), r.get("late"), r.get("excused"), r.get("attendanceRate"));
-        return x.download("maatram-events-" + org.maatram.service.Ist.today() + ".xlsx");
+        return x.download("maatram-volunteering-" + org.maatram.service.Ist.today() + ".xlsx");
     }
 
     @GetMapping("/students.csv")
     public ResponseEntity<byte[]> studentsCsv() {
         Instant sixMonths = Instant.now().minus(180, ChronoUnit.DAYS);
         StringBuilder sb = new StringBuilder(line("Name", "Email", "College", "Branch", "Degree", "Volunteering", "Profile status",
-                "Verified contributions", "Events attended", "No-shows (6 months)"));
+                "Verified contributions", "Volunteering attended", "No-shows (6 months)"));
         for (StudentProfile p : profiles.findAll()) {
             long verified = contributions.findByStudent(p.getUser()).stream().filter(c -> c.getStatus() == ContributionStatus.VERIFIED).count();
             long attended = attendance.findAll().stream().filter(a -> a.getStudent().getId().equals(p.getUser().getId()) && a.completed()).count();

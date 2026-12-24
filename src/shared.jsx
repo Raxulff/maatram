@@ -14,6 +14,20 @@ export async function api(path, { quiet, ...options } = {}) {
   busyStart();
   try { return await apiCall(path, options); } finally { busyEnd(); }
 }
+/* What the server said last time is shown at once; the newest replaces it as soon as it is here. A student's own data also stays on the phone,
+   so the planner opens even without internet. Lists of the office stay in memory only. */
+const OWN = ["/api/me", "/api/student/dashboard", "/api/student/events", "/api/student/availability"], kept = new Map(), shelf = path => "maatram_kept_" + path;
+const who = () => (localStorage.getItem("maatram_token") || "").slice(-16);
+export function last(path) {
+  if (!kept.has(path) && OWN.includes(path)) try { const x = JSON.parse(localStorage.getItem(shelf(path))); if (x && Date.now() - x.at < 3 * 864e5) kept.set(path, x); } catch {}
+  const x = kept.get(path); return x && x.who === who() ? x.v : null;
+}
+export function keep(path, v) {
+  const x = { who: who(), at: Date.now(), v }; kept.set(path, x);
+  if (OWN.includes(path)) try { localStorage.setItem(shelf(path), JSON.stringify(x)); } catch {}
+  return v;
+}
+export const fresh = async (path, options) => keep(path, await api(path, options));
 export const post = (path, body, options) => api(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body), ...options });
 /* The free server may be asleep: keep asking until it is awake (up to 3 minutes) instead of failing. Only for requests that are safe to repeat. */
 /* within: how long to wait and try again (milliseconds) before the caller hears about it. */
@@ -35,8 +49,8 @@ export const loginPath = () => localStorage.getItem("maatram_portal") === "ADMIN
 /* A student's own phone stays signed in for 30 days, so the QR at the venue works at once. Computers are often shared: they do not. */
 const ownPhone = () => window.matchMedia("(pointer: coarse)").matches && Math.min(window.screen.width, window.screen.height) < 600;
 export function signOut() {
-  localStorage.removeItem("maatram_token");
-  for (const k of Object.keys(localStorage)) if (k.startsWith("maatram_today_")) localStorage.removeItem(k);
+  localStorage.removeItem("maatram_token"); kept.clear();
+  for (const k of Object.keys(localStorage)) if (/^maatram_(today|kept)_/.test(k)) localStorage.removeItem(k);
 }
 async function apiCall(path, { stay, ...options } = {}) {
   const token = localStorage.getItem("maatram_token");
@@ -60,7 +74,7 @@ async function apiCall(path, { stay, ...options } = {}) {
     error.status = response.status;
     // an expired or invalid login: go back to sign-in instead of leaving a half-working page
     if (response.status === 401 && token && !stay && !path.startsWith("/api/auth/") && !path.startsWith("/api/me/password")) {
-      localStorage.removeItem("maatram_token");
+      signOut();
       if (!window.location.pathname.startsWith("/login") && !window.location.pathname.startsWith("/admin")) window.location.href = loginPath();
     }
     throw error;
@@ -197,7 +211,7 @@ export async function downloadFile(path, name) {
     if (!r.ok) { let m = "Could not make the file. Please try again."; try { m = (await r.json()).message || m; } catch { /* not json */ } throw new Error(m); }
     const blob = await r.blob(); const a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 3000);
-    showTick("Excel file downloaded");
+    showTick("File downloaded");
   } finally { busyEnd(); }
 }
 export function ExcelButton({ path, name, label, className = "btn" }) {

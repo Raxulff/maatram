@@ -3,15 +3,19 @@ package org.maatram.repository;
 import org.maatram.model.Event;
 import org.maatram.model.EventApplication;
 import org.maatram.model.User;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.List;
 import java.util.Optional;
 
 public interface EventApplicationRepository extends JpaRepository<EventApplication, Long> {
     Optional<EventApplication> findByEventAndStudent(Event event, User student);
+    @EntityGraph(attributePaths = {"student", "event"}, type = EntityGraph.EntityGraphType.LOAD)
     List<EventApplication> findByEvent(Event event);
+    @EntityGraph(attributePaths = {"event", "student"}, type = EntityGraph.EntityGraphType.LOAD)
     List<EventApplication> findByStudent(User student);
     /** Selected seats still waiting for the student's confirmation. */
+    @EntityGraph(attributePaths = {"student", "event"}, type = EntityGraph.EntityGraphType.LOAD)
     List<EventApplication> findByStatusAndConfirmedAtIsNullAndConfirmByIsNotNull(org.maatram.model.ApplicationStatus status);
     long countByStudentAndLateDropTrueAndEvent_StartAtAfter(User student, java.time.Instant after);
     List<EventApplication> findByLateDropTrue();
@@ -21,6 +25,12 @@ public interface EventApplicationRepository extends JpaRepository<EventApplicati
             + " from EventApplication a where a.event.id <> ?1 and a.event.status in ?2")
     List<SeatHistory> seatHistory(Long exceptEventId, java.util.Collection<org.maatram.model.EventStatus> statuses);
     List<EventApplication> findByCreditEarnedIsNullAndEvent_StatusIn(java.util.Collection<org.maatram.model.EventStatus> statuses);
+    /** The numbers of every volunteering in one question: who said yes, has a seat, confirmed it, still has to, and is waiting. */
+    record Numbers(Long eventId, Long yes, Long seated, Long confirmed, Long awaiting, Long waiting) {}
+    @org.springframework.data.jpa.repository.Query("select new org.maatram.repository.EventApplicationRepository$Numbers(a.event.id, sum(case when a.response = org.maatram.model.ApplicationResponse.ACCEPTED then 1L else 0L end),"
+            + " sum(case when a.status = org.maatram.model.ApplicationStatus.SELECTED then 1L else 0L end), sum(case when a.status = org.maatram.model.ApplicationStatus.SELECTED and (a.confirmedAt is not null or a.confirmBy is null) then 1L else 0L end),"
+            + " sum(case when a.status = org.maatram.model.ApplicationStatus.SELECTED and a.confirmedAt is null and a.confirmBy is not null then 1L else 0L end), sum(case when a.status = org.maatram.model.ApplicationStatus.WAITLISTED then 1L else 0L end)) from EventApplication a group by a.event.id")
+    List<Numbers> numbers();
     long countByEventAndStatus(Event event, org.maatram.model.ApplicationStatus status);
     long countByEventAndResponse(Event event, org.maatram.model.ApplicationResponse response);
     /** A seat somebody has, with its time: used so that nobody gets two seats at the same time. */
