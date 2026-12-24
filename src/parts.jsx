@@ -73,6 +73,8 @@ export const DateTile = ({ iso }) => { const d = new Date(iso);
   return <span className="dt"><small>{d.toLocaleDateString("en-IN", { weekday: "short" })}</small><b>{d.getDate()}</b><small>{d.toLocaleDateString("en-IN", { month: "short" })}</small></span>; };
 /** Where something stands, in one word or two. tone: gold, green, amber, red, grey, live. */
 export const Pill = ({ tone, children }) => <span className={`pill p-${tone}`}>{tone === "live" && <i aria-hidden="true"/>}{children}</span>;
+/** Its day is over and nobody ever got a seat. */
+export const notHeld = ev => ["DRAFT", "PUBLISHED", "APPLICATIONS_CLOSED"].includes(ev.status) && new Date(ev.endAt || ev.startAt) < new Date();
 export const seats = n => `${n} ${n === 1 ? "seat" : "seats"}`;
 /** "in 2 days", "in 5 hours", "in 12 minutes". */
 export function inTime(iso) {

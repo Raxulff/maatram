@@ -307,7 +307,7 @@ public class AllocationService {
         for (Event e : events.findByStatusAndApplyDeadlineLessThanEqual(EventStatus.PUBLISHED, Instant.now()))
             runInternal(e, null);
         for (Event e : events.findByStatusAndApplyDeadlineLessThanEqual(EventStatus.APPLICATIONS_CLOSED, Instant.now()))
-            if (e.getStartAt().isAfter(Instant.now())) runInternal(e, null);
+            if (e.getStartAt().isAfter(Instant.now()) && applications.countByEventAndResponse(e, ApplicationResponse.ACCEPTED) > 0) runInternal(e, null);      // nobody is waiting for an answer: it stays closed
     }
 
     private Map<String, Object> runInternal(Event e, Long actorId) {

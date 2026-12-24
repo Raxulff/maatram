@@ -169,10 +169,12 @@ class PlannerLogicTest {
         Event e = event("Closed early", EventStatus.APPLICATIONS_CLOSED, at(day(8), 9), 1, 0), later = event("Closed, still time", EventStatus.APPLICATIONS_CLOSED, at(day(9), 9), 1, 0);
         yes(e, s, ApplicationStatus.APPLIED, null); yes(later, s, ApplicationStatus.APPLIED, null);
         later.setApplyDeadline(Instant.now().plus(5, ChronoUnit.HOURS)); events.save(later);
+        Event nobody = event("Closed, nobody said yes", EventStatus.APPLICATIONS_CLOSED, at(day(8), 14), 1, 0);
         allocation.closeExpiredAndAllocate();
         assertEquals(ApplicationStatus.SELECTED, app(e, s).getStatus());
         assertEquals(EventStatus.ALLOCATED, events.findById(e.getId()).orElseThrow().getStatus());
         assertEquals(EventStatus.APPLICATIONS_CLOSED, events.findById(later.getId()).orElseThrow().getStatus());        // the closing time everybody was told still counts
+        assertEquals(EventStatus.APPLICATIONS_CLOSED, events.findById(nobody.getId()).orElseThrow().getStatus());       // nobody waits for an answer: no invitations by itself
     }
 
     @Test

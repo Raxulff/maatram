@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { api, askConfirm, clock, fresh, keep, last, dueText, longDay, Notice, safeUrl, showTick, Skeleton, snack, useMedia } from "./shared.jsx";
-import { creditText, creditTone, DateTile, EAGER, HeroArt, Ico, inTime, Pill, seats, signed, whole } from "./parts.jsx";
+import { creditText, creditTone, DateTile, EAGER, HeroArt, Ico, inTime, notHeld, Pill, seats, signed, whole } from "./parts.jsx";
 import { kmText } from "./places.js";
 
 /* Volunteering for students: the list, and one page for each volunteering. Every page says first what the student can do now. */
@@ -18,6 +18,7 @@ const fromWhere = ev => ev.distanceFrom === "where you are now" ? "you" : `your 
 
 function stateOf(ev) {
   if (ev.status === "COMPLETED") return ["grey", "Finished"];
+  if (notHeld(ev)) return ["grey", "Not held"];
   if (mySeat(ev)) return ev.status === "ONGOING" ? ["live", "Happening now"] : mustConfirm(ev) ? ["amber", "Confirm your seat"] : ["green", "You have a seat"];
   if (seatLeft(ev)) return ["gold", `${seats(ev.openSeats)} left`];
   if (ev.status === "PUBLISHED") return ev.myResponse === "ACCEPTED" ? ["green", "You said yes"] : isFar(ev) ? ["red", "Too far for you"] : ev.myResponse === "DECLINED" ? ["grey", "You said no"] : isOpen(ev) ? ["gold", "Open"] : ["grey", "Closed"];
@@ -40,8 +41,8 @@ export function StudentEvents({ spocFor = [], onSetAvailability, openId = null, 
     try { const v = await api(`/api/student/events/${id}/${path}`, { method: "POST", body: body && JSON.stringify(body) }); turn.current++; setEvents(list => keep(LIST, list.map(e => e.id === id ? { ...e, ...v } : e))); return null; }
     catch (err) { load(); return err.message; }
   }
-  const all = events || [], going = all.filter(e => mySeat(e) || (e.myResponse === "ACCEPTED" && (["PUBLISHED", "APPLICATIONS_CLOSED"].includes(e.status) || (e.status === "ALLOCATED" && e.myStatus === "WAITLISTED"))));
-  const left = all.filter(e => seatLeft(e) && !going.includes(e)), now = all.filter(e => e.status === "PUBLISHED" && !going.includes(e));
+  const all = events || [], going = all.filter(e => !notHeld(e) && (mySeat(e) || (e.myResponse === "ACCEPTED" && (["PUBLISHED", "APPLICATIONS_CLOSED"].includes(e.status) || (e.status === "ALLOCATED" && e.myStatus === "WAITLISTED")))));
+  const left = all.filter(e => seatLeft(e) && !going.includes(e)), now = all.filter(e => e.status === "PUBLISHED" && !notHeld(e) && !going.includes(e));
   const open = now.filter(e => !isFar(e)), far = now.filter(isFar).sort((a, b) => a.distanceKm - b.distanceKm);
   const past = all.filter(e => !going.includes(e) && !left.includes(e) && !now.includes(e)).reverse();
   const current = events && openId && events.find(e => String(e.id) === String(openId)), spoc = e => spocFor.includes(e.title) && e.myStatus === "SELECTED";
@@ -109,7 +110,7 @@ function One({ ev, spoc, onBack, send, onSetAvailability }) {
       </ul></section>
       {ev.description && <section className="card"><h2>What you will do</h2><p className="about">{ev.description}</p></section>}
       {seat && given(ev) && <ForYou ev={ev}/>}
-      <Who ev={ev}/>
+      {!notHeld(ev) && <Who ev={ev}/>}
     </div>
   </div>;
 }
@@ -135,6 +136,7 @@ function Answer({ ev, send, onSetAvailability }) {
   const bad = msg && <p className="bad" role="status">{msg}</p>;
   const out = (text, act) => <button type="button" className="b light" disabled={busy} onClick={act}>{text}</button>;
 
+  if (notHeld(ev)) return <section className="card act"><h2>It did not take place</h2><p>No seats were given. It does not touch your credits.</p></section>;
   if (mySeat(ev)) return ev.status !== "ALLOCATED" ? null : mustConfirm(ev)
     ? <section className="card act must"><h2>You got a seat!</h2><p>Tell us by <b>{dueText(ev.confirmBy)}</b> that you are coming. After that the seat goes to the next student.</p>
       <div className="do"><button type="button" className="b gold big" disabled={busy} onClick={() => go("confirm", null, () => showTick("Seat confirmed!"))}>I'm coming</button>{out("I can't come", giveBack)}</div>{bad}</section>

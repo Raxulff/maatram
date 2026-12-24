@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { api, fresh, last, post, askConfirm, askText, clock, dueText, ExcelButton, localInput, longDay, Notice, safeUrl, showTick, shownEmail, Skeleton, snack } from "./shared.jsx";
-import { creditText, creditTone, DateTile, eagerName, Ico, inTime, Pill, seats, STATUS_TEXT } from "./parts.jsx";
+import { creditText, creditTone, DateTile, eagerName, Ico, inTime, notHeld, Pill, seats, STATUS_TEXT } from "./parts.jsx";
 import { coordsFromLink } from "./places.js";
 
 /* Volunteering for the office and the zone in-charges: a short list, and one page for each. The page says first what to do next. */
@@ -8,8 +8,10 @@ const PlannerPanel = lazy(() => import("./planner.jsx").then(m => ({ default: m.
 const TONE = { DRAFT: "grey", PUBLISHED: "gold", APPLICATIONS_CLOSED: "amber", ALLOCATED: "green", ONGOING: "live", COMPLETED: "grey" };
 const over = ev => ev.status === "COMPLETED", running = ev => ev.status === "ONGOING" || over(ev), given = ev => ev.status === "ALLOCATED" || running(ev);
 const students = n => `${n} ${n === 1 ? "student" : "students"}`;
+const Where = ({ ev }) => notHeld(ev) ? <Pill tone="grey">Not held</Pill> : <Pill tone={TONE[ev.status]}>{STATUS_TEXT[ev.status]}</Pill>;
 /** The one number that matters now. */
 function sum(ev) {
+  if (notHeld(ev)) return ev.yes ? `${ev.yes} said yes, but no seats were given` : "Nobody had said yes";
   if (ev.status === "DRAFT") return "Not published yet";
   if (ev.status === "PUBLISHED") return `${ev.yes} yes for ${seats(ev.capacity)}, closes ${inTime(ev.applyDeadline)}`;
   if (ev.status === "APPLICATIONS_CLOSED") return `${ev.yes} yes for ${seats(ev.capacity)}`;
@@ -31,8 +33,8 @@ export default function OfficeVolunteering({ me, sub, go }) {
   if (ev && page === "edit" && !running(ev)) return <EventForm key={ev.id} me={me} ev={ev} onBack={() => go("events", id)} onSaved={async (e, text) => { await load(); go("events", id, true); snack(text); }}/>;
   if (ev) return <One key={ev.id} ev={ev} more={free[ev.id]} reload={load} go={go}/>;
 
-  const word = q.trim().toLowerCase(), all = events || [], done = all.filter(over).length, at = e => new Date(e.startAt).getTime() || 0;
-  const shown = all.filter(e => over(e) === past && (!word || `${e.title} ${e.venue} ${e.zone || ""} ${STATUS_TEXT[e.status]}`.toLowerCase().includes(word))).sort((a, b) => past ? at(b) - at(a) : at(a) - at(b));
+  const word = q.trim().toLowerCase(), all = events || [], old = e => over(e) || notHeld(e), done = all.filter(old).length, at = e => new Date(e.startAt).getTime() || 0;
+  const shown = all.filter(e => old(e) === past && (!word || `${e.title} ${e.venue} ${e.zone || ""} ${STATUS_TEXT[e.status]}`.toLowerCase().includes(word))).sort((a, b) => past ? at(b) - at(a) : at(a) - at(b));
   return <div className="nu ofList">
     <header className="ph"><div><h1>Volunteering</h1><p>Plan it and publish it. Seats, reminders and the report follow by themselves.</p></div><button type="button" className="b gold big" onClick={() => go("events", "new")}>+ New volunteering</button></header>
     <Notice text={notice} onClose={() => setNotice("")}/>
@@ -41,7 +43,7 @@ export default function OfficeVolunteering({ me, sub, go }) {
         {all.length > 6 && <input className="in" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Find by name, place or zone" aria-label="Find by name, place or zone"/>}</div>
       {!shown.length ? <section className="card empty"><h2>{word ? "Nothing matches" : past ? "Nothing finished yet" : "Nothing planned yet"}</h2><p>{word ? "Try a shorter word." : past ? "Finished volunteering shows up here with who came." : "Press “New volunteering” to plan the next one."}</p></section>
         : <ul className="vtList">{shown.map(e => <li key={e.id}><button type="button" className={`vt o-${TONE[e.status]}`} onClick={() => go("events", String(e.id))}><DateTile iso={e.startAt}/>
-          <span className="vtMain"><span className="vtTop"><b>{e.title}</b><Pill tone={TONE[e.status]}>{STATUS_TEXT[e.status]}</Pill></span>
+          <span className="vtMain"><span className="vtTop"><b>{e.title}</b><Where ev={e}/></span>
             <span className="vtFacts"><span><Ico n="clock"/>{clock(e.startAt)}</span><span><Ico n="pin"/>{e.venue}</span>{e.zone && <span><Ico n="people"/>{e.zone}</span>}</span>
             <span className="vtSum">{sum(e)}{free[e.id]?.free > 0 && free[e.id].yes < e.capacity && <em>{free[e.id].free} more are free that day</em>}</span></span><i className="go" aria-hidden="true">&rsaquo;</i></button></li>)}</ul>}</>}
   </div>;
@@ -68,11 +70,12 @@ function One({ ev, more, reload, go }) {
   const tabs = [...(over(ev) ? [["came", "Who came"]] : []), ["students", "Students"], ...(ev.privateVisit ? [["homes", "Homes"]] : []), ["notes", "Instructions"], ...(ev.status === "DRAFT" ? [] : [["message", "Message"]])];
   return <div className="nu vol one of">
     <div className="backBar"><button type="button" className="back" onClick={() => go("events")}>&larr; All volunteering</button></div>
-    <header className="oneTop"><DateTile iso={ev.startAt}/><div><Pill tone={TONE[ev.status]}>{STATUS_TEXT[ev.status]}</Pill><h1>{ev.title}</h1><p>{longDay(ev.startAt)}, {clock(ev.startAt)} to {clock(ev.endAt)}</p></div></header>
+    <header className="oneTop"><DateTile iso={ev.startAt}/><div><Where ev={ev}/><h1>{ev.title}</h1><p>{longDay(ev.startAt)}, {clock(ev.startAt)} to {clock(ev.endAt)}</p></div></header>
 
     <div className="oneAct">
       <section className={`card act next ${ev.status === "ONGOING" ? "live" : ""}`}>
-        {ev.status === "DRAFT" ? <><h2>{late ? "This day is too close or over" : "Not published yet"}</h2><p>{late ? "The closing time has passed. Choose a new day, then publish it." : "When you publish it, the students who can come hear about it."}</p>
+        {notHeld(ev) ? <><h2>It did not take place</h2><p>The day is over and no seats were given. Copy it to plan it again on a new day.</p><div className="do"><button type="button" className="b gold big" disabled={busy} onClick={copy}>Copy it</button></div></>
+          : ev.status === "DRAFT" ? <><h2>{late ? "This day is too close or over" : "Not published yet"}</h2><p>{late ? "The closing time has passed. Choose a new day, then publish it." : "When you publish it, the students who can come hear about it."}</p>
             <div className="do">{late ? <button type="button" className="b gold big" onClick={() => go("events", `${ev.id}/edit`)}>Choose a new day</button> : <button type="button" className="b gold big" disabled={busy} onClick={publish}>Publish</button>}</div></>
           : ev.status === "PUBLISHED" ? <><h2>{ev.yes} yes for {seats(ev.capacity)}</h2><p>Students can say yes until <b>{dueText(ev.applyDeadline)}</b>. Then the seats are given by themselves.</p><MoreStudents ev={ev} f={more} onAsked={reload}/>
             <div className="do"><button type="button" className="b light" disabled={busy} onClick={giveSeats}>Give the seats now</button></div></>
@@ -84,7 +87,7 @@ function One({ ev, more, reload, go }) {
           : <><h2>{ev.present} of {ev.seated} came</h2><p>The report has everybody who came, who did not, and the count for every college.</p><div className="do"><ExcelButton className="b gold big" path={url + "/report.xlsx"} name={`maatram-${ev.id}-report.xlsx`} label="Download the report"/>
               {Date.now() - new Date(ev.endAt) < 13 * 864e5 && <button type="button" className="b light" onClick={attend}>Correct attendance</button>}</div></>}
       </section>
-      {!running(ev) && <SeatOrder ev={ev} onSaved={reload}/>}
+      {!running(ev) && !notHeld(ev) && <SeatOrder ev={ev} onSaved={reload}/>}
       <section className="card"><ul className="facts">
         <li><Ico n="pin"/><div><b>{ev.venue}</b>{map && <a href={map} target="_blank" rel="noopener noreferrer">Open the map</a>}</div></li>
         <li><Ico n="people"/><div><b>{ev.zone || "All zones"}</b><small>{seats(ev.capacity)}, and {ev.buffer} on the waiting list</small></div></li>
