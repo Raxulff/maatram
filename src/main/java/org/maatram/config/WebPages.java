@@ -12,5 +12,8 @@ public class WebPages implements WebMvcConfigurer {
         r.addViewController("/login").setViewName("forward:/index.html");
         r.addViewController("/admin").setViewName("forward:/index.html");
         r.addViewController("/c/*").setViewName("forward:/index.html");            // the QR at the venue opens /c/<code>
+        r.addViewController("/p/*").setViewName("forward:/index.html");            // the QR of a practice run
+        r.addViewController("/v/*").setViewName("forward:/index.html");            // the QR on a certificate
+        r.addViewController("/impact").setViewName("forward:/index.html");
     }
 }

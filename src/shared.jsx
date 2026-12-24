@@ -52,6 +52,14 @@ export function signOut() {
   localStorage.removeItem("maatram_token"); kept.clear();
   for (const k of Object.keys(localStorage)) if (/^maatram_(today|kept)_/.test(k)) localStorage.removeItem(k);
 }
+/** A guest of a practice run leaves: whoever was signed in on this phone before is signed in again. Returns where to go. */
+export function leaveGuest(over) {
+  let was = null; try { was = JSON.parse(localStorage.getItem("maatram_before")); } catch {}
+  signOut(); localStorage.removeItem("maatram_before");
+  if (!was?.token) return over ? "/p/over" : "/login";
+  localStorage.setItem("maatram_token", was.token); if (was.portal) localStorage.setItem("maatram_portal", was.portal);
+  return "/";
+}
 async function apiCall(path, { stay, ...options } = {}) {
   const token = localStorage.getItem("maatram_token");
   let response;
@@ -74,6 +82,7 @@ async function apiCall(path, { stay, ...options } = {}) {
     error.status = response.status;
     // an expired or invalid login: go back to sign-in instead of leaving a half-working page
     if (response.status === 401 && token && !stay && !path.startsWith("/api/auth/") && !path.startsWith("/api/me/password")) {
+      if (localStorage.getItem("maatram_before")) { window.location.href = leaveGuest(true); throw error; }
       signOut();
       if (!window.location.pathname.startsWith("/login") && !window.location.pathname.startsWith("/admin")) window.location.href = loginPath();
     }
@@ -168,9 +177,9 @@ export function useWhileVisible(fn, ms, on = true) {
   const ref = useRef(fn); ref.current = fn;
   useEffect(() => {
     if (!on) return;
-    let t; const run = () => { clearTimeout(t); if (document.visibilityState !== "visible") return; Promise.resolve(ref.current()).finally(() => { t = setTimeout(run, ms); }); };
+    let t, gone = false; const run = () => { clearTimeout(t); if (gone || document.visibilityState !== "visible") return; Promise.resolve(ref.current()).finally(() => { clearTimeout(t); if (!gone) t = setTimeout(run, ms); }); };       // a page that was left meanwhile never asks again
     run(); document.addEventListener("visibilitychange", run); window.addEventListener("online", run);
-    return () => { clearTimeout(t); document.removeEventListener("visibilitychange", run); window.removeEventListener("online", run); };
+    return () => { gone = true; clearTimeout(t); document.removeEventListener("visibilitychange", run); window.removeEventListener("online", run); };
   }, [ms, on]);
 }
 

@@ -215,6 +215,12 @@ public class AuthService {
         return new AuthResponse(jwt.createToken(user.getId(),user.getEmail()),2*60*60,me);
     }
 
+    /** Somebody who tries a practice run on their own phone, without an account (see PracticeService). */
+    public AuthResponse guestResponse(User user, String name) {
+        return new AuthResponse(jwt.createToken(user.getId(),user.getEmail(),java.time.Duration.ofHours(4)),4*60*60,
+                new MeResponse(user.getId(),user.getEmail(),user.getRole().name(),true,"VERIFIED",null,null,name));
+    }
+
     private AuthResponse login(String email) {
         User user=users.findByEmail(email).orElseGet(() -> users.save(new User(email)));
         if ("PENDING".equals(user.getStaffStatus()))

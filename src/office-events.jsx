@@ -1,9 +1,10 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { api, Failed, fresh, last, post, askConfirm, askText, clock, dueText, ExcelButton, localInput, longDay, Notice, safeUrl, showTick, shownEmail, Skeleton, snack, useWhileVisible } from "./shared.jsx";
-import { creditText, creditTone, DateTile, eagerName, Ico, inTime, notHeld, Pill, seats, STATUS_TEXT } from "./parts.jsx";
+import { creditText, creditTone, DateTile, eagerName, Ico, inTime, notHeld, Pill, seats, STATUS_TEXT, whyThem } from "./parts.jsx";
 import { coordsFromLink } from "./places.js";
 
 /* Volunteering for the office and the zone in-charges: a short list, and one page for each. The page says first what to do next. */
+const AllCertificates = lazy(() => import("./certificate.jsx").then(m => ({ default: m.AllCertificates })));
 const PlannerPanel = lazy(() => import("./planner.jsx").then(m => ({ default: m.PlannerPanel })));
 const TONE = { DRAFT: "grey", PUBLISHED: "gold", APPLICATIONS_CLOSED: "amber", ALLOCATED: "green", ONGOING: "live", COMPLETED: "grey" };
 const over = ev => ev.status === "COMPLETED", running = ev => ev.status === "ONGOING" || over(ev), given = ev => ev.status === "ALLOCATED" || running(ev);
@@ -38,7 +39,7 @@ export default function OfficeVolunteering({ me, sub, go }) {
   const word = q.trim().toLowerCase(), all = events || [], old = e => over(e) || notHeld(e), done = all.filter(old).length, at = e => new Date(e.startAt).getTime() || 0;
   const shown = all.filter(e => old(e) === past && (!word || `${e.title} ${e.venue} ${e.zone || ""} ${STATUS_TEXT[e.status]}`.toLowerCase().includes(word))).sort((a, b) => past ? at(b) - at(a) : at(a) - at(b));
   return <div className="nu ofList">
-    <header className="ph"><div><h1>Volunteering</h1><p>Plan it and publish it. Seats, reminders and the report follow by themselves.</p></div><button type="button" className="b gold big" onClick={() => go("events", "new")}>+ New volunteering</button></header>
+    <header className="ph"><div><h1>Volunteering</h1><p>Plan it and publish it. Seats, reminders and the report follow by themselves.</p></div><div className="do"><button type="button" className="b light big" onClick={() => go("practice")}>Show how it works</button><button type="button" className="b gold big" onClick={() => go("events", "new")}>+ New volunteering</button></div></header>
     <Notice text={notice} onClose={() => setNotice("")}/>
     {failed && events && <p className="note" role="status">This is what we knew last time. It updates by itself when the internet is back.</p>}
     {events === null ? (failed ? <Failed onRetry={load}/> : <Skeleton rows={5}/>) : <>
@@ -93,7 +94,7 @@ function One({ ev, more, reload, go }) {
             <p>{ev.confirmed} confirmed{ev.awaitingConfirm > 0 ? `, ${ev.awaitingConfirm} still to confirm` : ""}{ev.waiting > 0 ? `, ${ev.waiting} waiting` : ""}. A seat nobody confirms goes to the next student by itself.</p><MoreStudents ev={ev} f={more} onAsked={reload}/>
             <div className="do">{soon && <button type="button" className="b gold big" onClick={attend}>Attendance</button>}<button type="button" className="b light" disabled={busy} onClick={giveSeats}>Give the seats again</button></div></>
           : ev.status === "ONGOING" ? <><h2>{ev.present} of {ev.seated} present</h2><p>Show one QR at the venue. It finishes by itself 3 hours after the end.</p><div className="do"><button type="button" className="b gold big" onClick={attend}>Open attendance</button></div></>
-          : <><h2>{ev.present} of {ev.seated} came</h2><p>The report has everybody who came, who did not, and the count for every college.</p><div className="do"><ExcelButton className="b gold big" path={url + "/report.xlsx"} name={`maatram-${ev.id}-report.xlsx`} label="Download the report"/>
+          : <><h2>{ev.present} of {ev.seated} came</h2><p>The report has everybody who came, who did not, and the count for every college.</p><div className="do"><ExcelButton className="b gold big" path={url + "/report.xlsx"} name={`maatram-${ev.id}-report.xlsx`} label="Download the report"/>{ev.present > 0 && <Suspense fallback={null}><AllCertificates ev={ev}/></Suspense>}
               {Date.now() - new Date(ev.endAt) < 13 * 864e5 && <button type="button" className="b light" onClick={attend}>Correct attendance</button>}</div></>}
       </section>
       {!running(ev) && !notHeld(ev) && <SeatOrder ev={ev} onSaved={reload}/>}
@@ -166,6 +167,7 @@ function Applicants({ ev, onChanged }) {
         return <li key={a.id} className={open ? "open" : ""}><button type="button" className="who" aria-expanded={open} onClick={() => setOpenId(open ? null : a.id)}><b>{nameOf(a)}</b><small>{a.college}</small>
             <span className="tags">{word && <em>{LISTS.find(l => l[0] === kind(a))[1]}</em>}{a.spoc && <em className="gold">SPOC</em>}{a.status === "SELECTED" && ev.status === "ALLOCATED" && <em className={a.confirmed ? "ok" : "warn"}>{a.confirmed ? "Confirmed" : "Not confirmed yet"}</em>}{a.status === "REMOVED" && <em>Taken out</em>}{a.source === "MANUAL" && a.status !== "REMOVED" && <em>Added by hand</em>}{a.lateDrop && <em className="warn">Gave the seat back late</em>}</span></button>
           {a.credits != null && ev.priority !== "MORE_POINTS" && kind(a) !== "NO" && <span className={`credit ${creditTone(a.credits)}`} title="Credits">{creditText(a.credits)}</span>}
+          {a.why && a.response === "ACCEPTED" && ["SELECTED", "WAITLISTED", "NOT_SELECTED"].includes(a.status) && <p className="whyLine">{whyThem(a.why, a.status === "SELECTED")}</p>}
           {open && <div className="moreOf"><p className="dim">{[a.eagerness && `Wants it: ${eagerName(a.eagerness).toLowerCase()}`, a.credits != null && ev.priority !== "MORE_POINTS" && (a.asked ? `said yes ${a.asked} time${a.asked === 1 ? "" : "s"} before, had ${seats(a.seatsHad)}${a.noShows ? `, did not come ${a.noShows} time${a.noShows === 1 ? "" : "s"}` : ""}` : "first time")].filter(Boolean).join(", ") || "Said no."}</p>
             <div className="do">{a.status === "SELECTED" && seatsOut && <button type="button" className="b light" onClick={() => spoc(a)}>{a.spoc ? "No SPOC any more" : "Make SPOC"}</button>}{can && !["REMOVED", "WITHDRAWN"].includes(a.status) && <button type="button" className="b light del" onClick={() => takeOut(a)}>Take out</button>}</div></div>}
         </li>; })}</ul>}</>}

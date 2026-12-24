@@ -72,6 +72,15 @@ public class AttendanceCodes {
         catch (NumberFormatException ex) { return null; }
     }
 
+    // ---------------- joining a practice run ----------------
+    public String practice(long eventId) { return n(eventId) + "-" + letters(mac(secret, "practice." + eventId), 10); }
+    /** The practice run this code belongs to, or null when it is not a genuine one. */
+    public Long readPractice(String code) {
+        String c = code == null ? "" : code.trim().toLowerCase(); String[] p = c.split("-");
+        if (p.length != 2) return null;
+        try { long e = n(p[0]); return same(practice(e), c) ? e : null; } catch (NumberFormatException ex) { return null; }
+    }
+
     // ---------------- 4 digits ----------------
     public String digits(long eventId, long slot) {
         byte[] m = mac(secret, "digits." + eventId + "." + slot);

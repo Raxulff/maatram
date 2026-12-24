@@ -12,14 +12,18 @@ import java.util.List;
 import java.util.Optional;
 
 public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
+    @org.springframework.data.jpa.repository.Query("select count(a) from Attendance a where a.student = ?1 and a.status = ?2 and a.markedAt > ?3 and a.event.practiceFrom is null")
     long countByStudentAndStatusAndMarkedAtAfter(User student, AttendanceStatus status, Instant after);
+    Optional<Attendance> findByCertificate(String number);
+    @EntityGraph(attributePaths = {"student", "event"}, type = EntityGraph.EntityGraphType.LOAD)
+    List<Attendance> findByStatus(AttendanceStatus status);
     Optional<Attendance> findFirstByStudentAndStatusInOrderByMarkedAtDesc(User student, Collection<AttendanceStatus> statuses);
     Optional<Attendance> findByEventAndStudent(Event event, User student);
     @EntityGraph(attributePaths = {"student", "event"}, type = EntityGraph.EntityGraphType.LOAD)
     List<Attendance> findByEvent(Event event);
     /** How often each student or volunteering has this mark, all in one question. */
     record Count(Long id, Long n) {}
-    @org.springframework.data.jpa.repository.Query("select new org.maatram.repository.AttendanceRepository$Count(a.student.id, count(a)) from Attendance a where a.status = ?1 and a.markedAt > ?2 group by a.student.id")
+    @org.springframework.data.jpa.repository.Query("select new org.maatram.repository.AttendanceRepository$Count(a.student.id, count(a)) from Attendance a where a.status = ?1 and a.markedAt > ?2 and a.event.practiceFrom is null group by a.student.id")
     List<Count> perStudent(AttendanceStatus status, Instant after);
     @org.springframework.data.jpa.repository.Query("select new org.maatram.repository.AttendanceRepository$Count(a.event.id, count(a)) from Attendance a where a.status = ?1 group by a.event.id")
     List<Count> perEvent(AttendanceStatus status);

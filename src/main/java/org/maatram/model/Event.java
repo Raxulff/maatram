@@ -29,11 +29,15 @@ public class Event {
     @Enumerated(EnumType.STRING) @Column(nullable = false)
     private EventStatus status = EventStatus.DRAFT;
     private Long createdBy;
+    /** Set for a practice run (see PracticeService): sample students go through the whole way in a few minutes. It is left out of everything that counts. */
+    private Instant practiceFrom;
 
     public Long getId() { return id; }
     @com.fasterxml.jackson.annotation.JsonIgnore public boolean homeVisit() { return Boolean.TRUE.equals(privateVisit); } public void setPrivateVisit(Boolean v) { privateVisit = v; }
     public Boolean getPrivateVisit() { return privateVisit; }
     public String getPriority() { return "MORE_POINTS".equals(priority) ? "MORE_POINTS" : "EQUAL"; } public void setPriority(String v) { priority = v; }
+    public Instant getPracticeFrom() { return practiceFrom; } public void setPracticeFrom(Instant v) { practiceFrom = v; }
+    public boolean practice() { return practiceFrom != null; }
     /** Its day is over and nobody ever got a seat. */
     @com.fasterxml.jackson.annotation.JsonIgnore public boolean notHeld() { return (status == EventStatus.DRAFT || status == EventStatus.PUBLISHED || status == EventStatus.APPLICATIONS_CLOSED) && endAt.isBefore(Instant.now()); }
     @com.fasterxml.jackson.annotation.JsonIgnore public boolean morePointsFirst() { return "MORE_POINTS".equals(priority); }

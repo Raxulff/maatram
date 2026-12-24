@@ -72,7 +72,7 @@ public class ReportController {
 
         Map<String, Long> ev = new LinkedHashMap<>();
         for (EventStatus s : EventStatus.values()) ev.put(s.name(), 0L);
-        for (Event e : events.findAll()) ev.merge(e.getStatus().name(), 1L, Long::sum);
+        for (Event e : events.real()) ev.merge(e.getStatus().name(), 1L, Long::sum);
         out.put("events", ev);
         return out;
     }
@@ -80,7 +80,7 @@ public class ReportController {
     // ---------- per event ----------
     private List<Map<String, Object>> eventRows() {
         List<Map<String, Object>> rows = new ArrayList<>();
-        for (Event e : events.findAll()) {
+        for (Event e : events.real()) {
             Map<ApplicationStatus, Long> byStatus = new EnumMap<>(ApplicationStatus.class);
             long accepted = 0;
             for (EventApplication a : applications.findByEvent(e)) {
@@ -250,7 +250,7 @@ public class ReportController {
                 "Verified contributions", "Volunteering attended", "No-shows (6 months)"));
         for (StudentProfile p : students()) {
             long verified = contributions.findByStudent(p.getUser()).stream().filter(c -> c.getStatus() == ContributionStatus.VERIFIED).count();
-            long attended = attendance.findAll().stream().filter(a -> a.getStudent().getId().equals(p.getUser().getId()) && a.completed()).count();
+            long attended = attendance.findAll().stream().filter(a -> a.getStudent().getId().equals(p.getUser().getId()) && a.completed() && !a.getEvent().practice()).count();
             long noShows = attendance.countByStudentAndStatusAndMarkedAtAfter(p.getUser(), AttendanceStatus.ABSENT, sixMonths);
             sb.append(line(p.getName(), p.getUser().getEmail(), p.getCollege(), p.getBranch(), p.getDegree(), p.getVolunteeringType(), p.getStatus(),
                     verified, attended, noShows));

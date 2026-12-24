@@ -79,7 +79,7 @@ public class EventController {
     @PreAuthorize(RUNNERS)
     public List<Map<String, Object>> list(Authentication auth) {
         User me = current(auth);
-        List<Event> mine = events.findAll().stream().filter(e -> inScope(e, me)).toList();
+        List<Event> mine = events.real().stream().filter(e -> inScope(e, me)).toList();
         var numbers = service.numbers(mine);
         return mine.stream().map(e -> {
             @SuppressWarnings("unchecked") Map<String, Object> m = new java.util.LinkedHashMap<>(mapper.convertValue(e, Map.class));
@@ -113,7 +113,7 @@ public class EventController {
     @PreAuthorize(RUNNERS)
     public Map<Long, Map<String, Object>> free(Authentication auth) {
         User me = current(auth);
-        return filler.overview(events.findAll().stream().filter(e -> inScope(e, me)).toList());
+        return filler.overview(events.real().stream().filter(e -> inScope(e, me)).toList());
     }
     /** Asks the students who are free that day and have not answered. Each student is asked once. */
     @PostMapping("/api/office/events/{id}/ask-free")

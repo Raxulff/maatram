@@ -25,6 +25,8 @@ public class Attendance {
     private Instant checkOutAt;
     /** The phone was this far from the venue when it scanned the QR. Only kept when far, for the in-charge to look at. */
     private Integer farKm;
+    /** The number on the student's certificate; made when it is opened for the first time. Anybody can check it. */
+    @Column(length = 16, unique = true) private String certificate;
 
     public Long getId() { return id; }
     public Event getEvent() { return event; } public void setEvent(Event v) { event = v; }
@@ -37,6 +39,7 @@ public class Attendance {
     public Instant getCheckInAt() { return checkInAt; } public void setCheckInAt(Instant v) { checkInAt = v; }
     public Instant getCheckOutAt() { return checkOutAt; } public void setCheckOutAt(Instant v) { checkOutAt = v; }
     public Integer getFarKm() { return farKm; } public void setFarKm(Integer v) { farKm = v; }
+    @com.fasterxml.jackson.annotation.JsonIgnore public String getCertificate() { return certificate; } public void setCertificate(String v) { certificate = v; }
     /** Counted as volunteering. One scan is enough. */
     public boolean completed() { return status == AttendanceStatus.PRESENT; }
 }

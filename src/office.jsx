@@ -6,7 +6,7 @@ import { Badge, CAT_ICONS, contribMeta, DateTile, Ico, CountUp, DeleteAccount, E
 import OfficeVolunteering from "./office-events.jsx";
 
 /* Everything for officials: anchors, zone in-charges and the Maatram office. Loaded only when an official signs in. */
-const Attendance = lazy(() => import("./attendance.jsx"));
+const Attendance = lazy(() => import("./attendance.jsx")), Practice = lazy(() => import("./practice.jsx"));
 
 /* ---------- anchor / zone in-charge home ---------- */
 /* What each role does, and what the website does for them. */
@@ -20,9 +20,9 @@ const ROLE_FLOW = {
     ["you", "Show one QR at the venue", "Attendance opens by itself an hour before. Students scan your QR and are present."],
     ["auto", "Report arrives", "It finishes by itself and the Excel report is ready for you."]],
 };
-function RoleFlow({ role }) {
+function RoleFlow({ role, goTo }) {
   const steps = ROLE_FLOW[role]; if (!steps) return null;
-  return <section className="panel flowPanel"><h3 className="secTitle">How it works for you</h3>
+  return <section className="panel flowPanel"><div className="panelTop"><h3 className="secTitle">How it works for you</h3>{role === "ZONE_INCHARGE" && <button type="button" className="btn" onClick={() => goTo("practice")}>See it with sample students</button>}</div>
     <ol className="flowSteps">{steps.map(([who, t, d], i) => <li key={t} className={who} style={{ animationDelay: `${i * 120}ms` }}>
       <span className="flowNum">{who === "auto" ? "⚡" : i + 1}</span><b>{t}</b><p>{d}</p><em>{who === "auto" ? "Automatic" : "You"}</em></li>)}</ol></section>;
 }
@@ -55,7 +55,7 @@ function OfficeHome({ me, goTo }) {
       <Kpi label="Coming up" value={evs.length} hint="volunteering"/>
     </div>
     {h.samples > 0 && <p className="sampleNote"><b>{h.samples} of these {h.students} students are samples</b> the app made for presentations. {h.students - h.samples} are real.</p>}
-    <RoleFlow role={me.role}/>
+    <RoleFlow role={me.role} goTo={goTo}/>
     <div className="homeGrid">
       <section className="panel">
         <h3 className="secTitle">Coming up</h3>
@@ -596,6 +596,8 @@ function ModeratorProfile({ goTo }) {
           <button type="button" className="quick" onClick={() => goTo("staff")}><b>+</b><span>Add an official</span></button>
           <button type="button" className="quick" onClick={() => goTo("students")}><b>&#8981;</b><span>Find a student</span></button>
           <button type="button" className="quick" onClick={() => goTo("reports")}><b>&#9638;</b><span>View reports</span></button>
+          <button type="button" className="quick" onClick={() => goTo("practice")}><b>&#9654;</b><span>Show how it works</span></button>
+          <a className="quick" href="/impact"><b>&#9829;</b><span>Impact page</span></a>
         </div>
       </section>
 
@@ -652,7 +654,7 @@ export default function OfficeDashboard({ me, onLogout, top }) {
     [["events", "events", "Volunteering"], ["attendance", "attendance", "Attendance"], ["verification", "verify", "Verification"], ["students", "students", "Students"], ["staff", "staff", "Officials"], ["reports", "reports", "Reports"], ["messages", "messages", "Messages"], ["settings", "settings", "Settings"]];
   const NAVS = { MODERATOR: [home, events, attendance, students, staff, reports, messages, settings], ANCHOR: [home, verification, students, messages, settings], ZONE_INCHARGE: [home, events, attendance, verification, students, messages, settings] };
   const items = NAVS[me.role] || [home, settings];
-  const [tab, sub, goTab] = useHashTab("profile", ["profile", "students", "staff", "events", "reports", "settings", "verification", "attendance", "messages"]);
+  const [tab, sub, goTab] = useHashTab("profile", ["profile", "students", "staff", "events", "reports", "settings", "verification", "attendance", "messages", "practice"]);
   const role = ROLE_LABEL[me.role] || me.role;
   return <Shell top={top} onLogout={onLogout} title="Maatram official" person={me.name || role} detail={[me.name && role, me.zone || me.college].filter(Boolean).join(" · ")} items={items} tab={tab} go={goTab}
     onNotice={n => items.includes(events) ? goTab(/REPORT|ATTENDANCE/.test(n.type || "") ? "attendance" : "events", String(n.eventId)) : goTab("profile")}>
@@ -660,6 +662,7 @@ export default function OfficeDashboard({ me, onLogout, top }) {
       {tab === "verification" && (me.role === "ANCHOR" || me.role === "ZONE_INCHARGE") && <ReviewQueue me={me}/>}
       {tab === "students" && <StudentDirectory me={me}/>}
       {tab === "attendance" && items.includes(attendance) && <Suspense fallback={<Skeleton/>}><Attendance me={me} sub={sub} go={goTab}/></Suspense>}
+      {tab === "practice" && items.includes(events) && <Suspense fallback={<Skeleton/>}><Practice go={goTab}/></Suspense>}
       {tab === "messages" && <OfficeMessages me={me}/>}
       {tab === "staff" && me.role === "MODERATOR" && <StaffAdmin me={me}/>}
       {tab === "reports" && me.role === "MODERATOR" && <Reports/>}

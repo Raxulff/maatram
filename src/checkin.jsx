@@ -164,6 +164,7 @@ export function TodayCards({ today, load, onOpen }) {
       </div>
       <div className="tcDo">
         {s === "open" && <button type="button" className="b gold big" onClick={() => { setFirst(null); setOpenId(i.id); }}><QrIcon/>Check in</button>}
+        {s === "present" && i.status === "COMPLETED" && <button type="button" className="b gold" onClick={() => onOpen(i.id)}>See my certificate</button>}
         {s === "present" && i.hasSeat && !i.detailsFilled && <button type="button" className="b dark" onClick={() => onOpen(i.id)}>Fill in the details</button>}
         {s === "missed" && !said && <button type="button" className="b dark" disabled={busy} onClick={() => wasThere(i)}>I was there</button>}
         {s === "later" && i.confirm && <button type="button" className="b gold" onClick={() => onOpen(i.id)}>Confirm your seat</button>}
@@ -193,5 +194,5 @@ export function CheckInPage({ code }) {
   useEffect(() => { run(); }, [code]);
   if (!r) return <div className="nu full arrived busy" role="status"><span className="askDots" aria-hidden="true"><i/><i/><i/></span><h1>Checking you in…</h1></div>;
   return <Arrived key={r.result} r={r} other={r.mine && <button type="button" className="b dark" onClick={() => { sessionStorage.setItem(MINE, "1"); go("/", { replace: true }); }}>Show my QR</button>}
-    done={r.again ? "Try again" : r.official ? "Open attendance" : "Open my planner"} onDone={() => r.again ? run() : go(r.official ? "/#/attendance" : "/", { replace: true })}/>;
+    done={r.again ? "Try again" : r.official ? "Open attendance" : "Open my planner"} onDone={() => r.again ? run() : go(r.official ? "/#/attendance" : r.eventId && r.result !== "NO" ? `/#/events/${r.eventId}` : "/", { replace: true })}/>;
 }

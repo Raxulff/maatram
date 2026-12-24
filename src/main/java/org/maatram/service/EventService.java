@@ -297,7 +297,7 @@ public class EventService {
             m.put("rank", a.getPriorityRank()); m.put("spoc", spocs.contains(a.getStudent().getId()));
             m.put("confirmed", a.isConfirmed()); m.put("confirmBy", a.getConfirmBy());
             m.put("confirmedAt", a.getConfirmedAt()); m.put("lateDrop", a.isLateDrop()); m.put("releasedAt", a.getReleasedAt());
-            AllocationService.putShare(m, shares.get(a.getStudent().getId()));
+            AllocationService.putShare(m, shares.get(a.getStudent().getId())); m.put("why", SeatReason.read(a));
             out.add(m);
         }
         return out;
@@ -312,8 +312,8 @@ public class EventService {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false) private HomeVisitService homeVisits;
     @org.springframework.beans.factory.annotation.Autowired(required = false) private HomeVisitRepository homeVisitRepo;
-    private StudentEventView view(Event e, EventApplication a, User student) { return view(e, a, student, availability.planOf(student)); }
-    private StudentEventView view(Event e, EventApplication a, User student, AvailabilityService.Plan plan) {
+    private StudentEventView view(Event e, EventApplication a, User student) { return view(e, a, student, availability.planOf(student), attendanceRepo.findByEventAndStudent(e, student).map(Attendance::completed).orElse(false)); }
+    private StudentEventView view(Event e, EventApplication a, User student, AvailabilityService.Plan plan, boolean present) {
         String fit = AvailabilityService.fit(plan.days(), AvailabilityService.days(e.getStartAt(), e.getEndAt()));
         var reach = AvailabilityService.reach(plan.days(), plan.college(), e);
         boolean mine = a != null && a.getStatus() == ApplicationStatus.SELECTED;
@@ -337,7 +337,7 @@ public class EventService {
                 e.getCapacity(), applications.countByEventAndResponse(e, ApplicationResponse.ACCEPTED),
                 a != null && a.isAutoJoined(),
                 a == null || a.getConfirmedAt() != null ? null : a.getConfirmBy(), a != null && a.isConfirmed(), a != null && a.isLateDrop(),
-                e.homeVisit(), within, e.getPriority(), mine ? 0 : allocation.openSeats(e), clash);
+                e.homeVisit(), within, e.getPriority(), mine ? 0 : allocation.openSeats(e), clash, SeatReason.read(a), e.practice(), present);
     }
 
     /** The numbers of the office list, for every volunteering: who said yes, who has a seat, who confirmed it, who is waiting, and on the day who is present. */
@@ -411,34 +411,46 @@ public class EventService {
         requireVerified(student);
         Map<Long, EventApplication> mine = new HashMap<>();
         for (EventApplication a : applications.findByStudent(student)) mine.put(a.getEvent().getId(), a);
-        String zone = zoneOf(student);
-        List<Event> visible = new ArrayList<>(events.findByStatusOrderByStartAtAsc(EventStatus.PUBLISHED).stream().filter(e -> forZone(e, zone)).toList());
+        String zone = zoneOf(student); boolean guest = Who.guest(student);
+        List<Event> visible = new ArrayList<>(guest ? List.of() : events.findByStatusOrderByStartAtAsc(EventStatus.PUBLISHED).stream().filter(e -> forZone(e, zone)).toList());
+        for (Event e : events.practices()) if (e.getStatus() != EventStatus.DRAFT && (mine.containsKey(e.getId()) || inPractice(e, student))) visible.add(e);
         // After closing, a student keeps seeing events they applied to so they can read their result.
         for (EventApplication a : mine.values())
-            if (a.getEvent().getStatus() != EventStatus.PUBLISHED && a.getEvent().getStatus() != EventStatus.DRAFT) visible.add(a.getEvent());
+            if (!a.getEvent().practice() && a.getEvent().getStatus() != EventStatus.PUBLISHED && a.getEvent().getStatus() != EventStatus.DRAFT) visible.add(a.getEvent());
         // seats nobody has: anybody of these zones can still take one
-        for (Event e : events.findByStatusOrderByStartAtAsc(EventStatus.ALLOCATED))
+        if (!guest) for (Event e : events.findByStatusOrderByStartAtAsc(EventStatus.ALLOCATED))
             if (!mine.containsKey(e.getId()) && forZone(e, zone) && allocation.openSeats(e) > 0) visible.add(e);
+        Set<Long> there = new HashSet<>(), listed = new HashSet<>();
+        for (Event e : visible) listed.add(e.getId());
+        for (Attendance a : attendanceRepo.findByStudent(student)) if (a.completed()) { there.add(a.getEvent().getId()); if (listed.add(a.getEvent().getId())) visible.add(a.getEvent()); }        // came without a seat and was added at the venue
         visible.sort(Comparator.comparing(Event::getStartAt));
         List<StudentEventView> out = new ArrayList<>();
         var plan = availability.planOf(student);
-        for (Event e : visible) out.add(view(e, mine.get(e.getId()), student, plan));
+        for (Event e : visible) out.add(view(e, mine.get(e.getId()), student, plan, there.contains(e.getId())));
         return out;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired private NotificationRepository notificationRepo;
+    /** A practice run is only there for its sample students and for whoever joined it with its QR. */
+    private boolean inPractice(Event e, User student) {
+        return Who.sample(student) || (Who.guest(student) ? student.getEmail().startsWith(e.getId() + "-") : notificationRepo.existsByUserIdAndEventIdAndType(student.getId(), e.getId(), PracticeService.INVITE));
     }
 
     @Transactional
     public StudentEventView respond(User student, Long eventId, ApplicationResponse response, Eagerness eagerness) {
         requireVerified(student);
         Event e = get(eventId);
-        if (e.getStatus() == EventStatus.PUBLISHED && !forZone(e, zoneOf(student)))
+        if (e.practice() ? !inPractice(e, student) : Who.guest(student)) throw err(HttpStatus.NOT_FOUND, "This volunteering does not exist any more");
+        if (e.getStatus() == EventStatus.PUBLISHED && !e.practice() && !forZone(e, zoneOf(student)))
             throw err(HttpStatus.FORBIDDEN, "This volunteering is for students of other zones");
         if (e.getStatus() == EventStatus.ALLOCATED && response == ApplicationResponse.ACCEPTED) {
             if (!AllocationService.seatsStillMove(e)) throw err(HttpStatus.CONFLICT, "The seats are fixed now. Come to the venue and ask the in-charge if somebody is missing.");
-            if (!forZone(e, zoneOf(student))) throw err(HttpStatus.FORBIDDEN, "This volunteering is for students of other zones");
-            var plan = availability.planOf(student);
-            requirePossible(e, plan);
+            if (!e.practice()) {
+                if (!forZone(e, zoneOf(student))) throw err(HttpStatus.FORBIDDEN, "This volunteering is for students of other zones");
+                requirePossible(e, availability.planOf(student));
+            }
             EventApplication a = allocation.takeOpenSeat(student, e.getId());
-            availability.tick(student, e);
+            if (!e.practice()) availability.tick(student, e);
             return view(a.getEvent(), a, student);
         }
         if (e.getStatus() == EventStatus.ALLOCATED) {
@@ -458,7 +470,7 @@ public class EventService {
         } else if (a.getStatus() != ApplicationStatus.APPLIED && a.getStatus() != ApplicationStatus.WITHDRAWN) {
             throw err(HttpStatus.CONFLICT, "Your application can no longer be changed");
         }
-        if (response == ApplicationResponse.ACCEPTED) requirePossible(e, availability.planOf(student));
+        if (response == ApplicationResponse.ACCEPTED && !e.practice()) requirePossible(e, availability.planOf(student));
         Eagerness newEagerness = response == ApplicationResponse.ACCEPTED ? (eagerness == null ? Eagerness.MEDIUM : eagerness) : null;
         if (a.getId() != null) {
             if (a.getResponse() == response && a.getEagerness() == newEagerness) return view(e, a, student);   // nothing changed
@@ -473,7 +485,7 @@ public class EventService {
         if (!onlyEagernessChanged) a.setAppliedAt(Instant.now());          // changing only how eager you are keeps your place in the queue
         a = applications.save(a);
         allocation.settled(student, e);
-        if (response == ApplicationResponse.ACCEPTED) availability.tick(student, e);
+        if (response == ApplicationResponse.ACCEPTED && !e.practice()) availability.tick(student, e);
         return view(e, a, student);
     }
     /** Nobody can say yes to a place out of reach, or to two places at the same time. */

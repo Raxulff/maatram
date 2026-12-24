@@ -59,10 +59,12 @@ public class EventAutomation {
     @Scheduled(fixedDelayString = "${maatram.nudge-scan-ms:3600000}", initialDelayString = "${maatram.nudge-initial-ms:120000}")
     public void hourly() {
         if (!enabled) return;
+        run("practice", practice::clearOld);
         if (daytime()) run("ask", this::askFree);
         run("nudge", this::nudgeFreeDays);
     }
 
+    @org.springframework.beans.factory.annotation.Autowired private PracticeService practice;
     private interface Job { int run(); }
     private void run(String name, Job job) {
         try { int n = job.run(); if (n > 0) log.info("Automation {}: {}", name, n); }

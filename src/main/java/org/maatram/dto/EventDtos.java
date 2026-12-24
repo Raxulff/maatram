@@ -30,5 +30,7 @@ public class EventDtos {
                                    Instant confirmBy, boolean confirmed, boolean lateDrop,
                                    boolean privateVisit, Boolean withinRange, String priority,
                                    /** Seats nobody has: the first student who says yes has one. */ int openSeats,
-                                   /** Another volunteering at that time where the student has a seat. */ String clash) {}
+                                   /** Another volunteering at that time where the student has a seat. */ String clash,
+                                   /** Why the student has a seat or not (see SeatReason). */ java.util.Map<String, Object> why, /** A practice run: nothing here counts. */ boolean practice,
+                                   /** Marked present, with or without a seat: this student has a certificate. */ boolean present) {}
 }

@@ -5,6 +5,9 @@ let lib = null;
 const load = () => lib || (lib = import("qrcode").then(m => m.default || m).catch(e => { lib = null; throw e; }));
 export const warmQr = () => load().catch(() => {});
 
+/** The black squares of a QR, for drawing it somewhere else. */
+export async function qrModules(text) { const { size, data } = (await load()).create(text, { errorCorrectionLevel: "M" }).modules; return { size, at: (x, y) => !!data[y * size + x] }; }
+
 /** One sharp shape at any size; when the code changes, nothing flickers. */
 export function QrImage({ text, label = "QR code", className = "", quiet = 4 }) {
   const [q, setQ] = useState(null);

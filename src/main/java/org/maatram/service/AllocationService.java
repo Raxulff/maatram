@@ -42,6 +42,9 @@ public class AllocationService {
         this.config = new Allocator.Config(contributionWeight, noShowWeight);
     }
 
+    /** Student id -> a seat somewhere else at that time. A practice run takes nobody's time. */
+    private Map<Long, SeatTime> busyAt(Event e) { return e.practice() ? Map.of() : clash.at(e); }
+    private Optional<SeatTime> elsewhere(User student, Event e) { return e.practice() ? Optional.empty() : clash.of(student, e); }
     private static ResponseStatusException err(HttpStatus s, String m) { return new ResponseStatusException(s, m); }
     private Event event(Long id) { return events.findById(id).orElseThrow(() -> err(HttpStatus.NOT_FOUND, "This volunteering does not exist any more")); }
     private static String requireReason(String reason) {
@@ -85,7 +88,7 @@ public class AllocationService {
         Event e = event(eventId);
         EventApplication a = applications.findByEventAndStudent(e, student).orElse(null);
         if (a == null || a.getStatus() != ApplicationStatus.SELECTED) throw err(HttpStatus.CONFLICT, "You do not have a seat at this volunteering");
-        clash.of(student, e).ifPresent(o -> { throw err(HttpStatus.CONFLICT, "You also have a seat at " + o.title() + " at that time. Tap Can't come at the one you will miss."); });
+        elsewhere(student, e).ifPresent(o -> { throw err(HttpStatus.CONFLICT, "You also have a seat at " + o.title() + " at that time. Tap Can't come at the one you will miss."); });
         if (a.getConfirmedAt() == null) {
             a.setConfirmedAt(Instant.now());
             applications.save(a);
@@ -160,7 +163,7 @@ public class AllocationService {
                     .thenComparing(r -> r.get("rank") == null ? Integer.MAX_VALUE : (Integer) r.get("rank")));
         } else {
             Map<Long, EventApplication> byId = new LinkedHashMap<>();
-            Map<Long, SeatTime> busy = clash.at(e);
+            Map<Long, SeatTime> busy = busyAt(e);
             for (EventApplication a : all) {
                 if (a.getResponse() != ApplicationResponse.ACCEPTED) continue;
                 StudentProfile p = profileOf.get(a.getStudent().getId());
@@ -213,6 +216,10 @@ public class AllocationService {
     /** The accounts of the students who said yes to this volunteering. */
     public Map<Long, Share> sharesFor(Event current, Collection<EventApplication> apps) { return sharesFor(current, apps, pointsByStudent()); }
     private Map<Long, Share> sharesFor(Event current, Collection<EventApplication> apps, Map<Long, Integer> points) {
+        return sharesOf(current, apps.stream().filter(a -> a.getResponse() == ApplicationResponse.ACCEPTED).map(a -> a.getStudent().getId()).toList(), points);
+    }
+    /** The accounts of these students, whether they said yes here or not. */
+    public Map<Long, Share> sharesOf(Event current, Collection<Long> students, Map<Long, Integer> points) {
         Map<Long, List<EventApplicationRepository.SeatHistory>> byEvent = new HashMap<>();
         for (var h : applications.seatHistory(current.getId(), SEATS_GIVEN)) {
             boolean drawn = h.rank() != null && (h.status() == ApplicationStatus.WAITLISTED || h.status() == ApplicationStatus.NOT_SELECTED);
@@ -235,9 +242,7 @@ public class AllocationService {
         Instant windowStart = Instant.now().minus(NO_SHOW_WINDOW_DAYS, ChronoUnit.DAYS);
         Map<Long, Share> out = new HashMap<>(); Map<Long, Integer> missed = new HashMap<>();
         for (var x : attendance.perStudent(AttendanceStatus.ABSENT, windowStart)) missed.put(x.id(), x.n().intValue());
-        for (EventApplication a : apps) {
-            if (a.getResponse() != ApplicationResponse.ACCEPTED) continue;
-            Long id = a.getStudent().getId();
+        for (Long id : students) {
             int noShows = missed.getOrDefault(id, 0);
             out.put(id, new Share(asked.getOrDefault(id, 0), earned.getOrDefault(id, 0.0), seats.getOrDefault(id, 0), noShows, points.getOrDefault(id, 0)));
         }
@@ -335,7 +340,7 @@ public class AllocationService {
         Instant now = Instant.now();
         int ineligible = 0, kept = 0;
         Map<Long, Integer> points = pointsByStudent();
-        Map<Long, SeatTime> busy = clash.at(e);
+        Map<Long, SeatTime> busy = busyAt(e);
         Set<Long> checked = new HashSet<>();                         // students whose anchor has verified them
         for (StudentProfile p : profiles.findByUserIn(all.stream().map(EventApplication::getStudent).toList())) if (p.getStatus() == ProfileStatus.VERIFIED) checked.add(p.getUser().getId());
         for (EventApplication a : all) {
@@ -359,10 +364,18 @@ public class AllocationService {
         }
         int slots = (int) Math.max(0, e.getCapacity() - manualSelected - kept);
 
-        var results = rank(e, pool, points, null, slots, now);   // the same applicants always give the same order
+        Map<Long, Share> shares = sharesFor(e, pool.values(), points);
+        var results = rank(e, pool, points, shares, slots, now);   // the same applicants always give the same order
+        Map<Long, SeatReason.Numbers> numbers = new HashMap<>();
+        for (EventApplication a : pool.values()) {
+            User s = a.getStudent(); int p = points.getOrDefault(s.getId(), 0); Share share = shares.get(s.getId());
+            numbers.put(a.getId(), new SeatReason.Numbers((int) Math.round(share.credits() * 100), p, e.morePointsFirst() ? p - penalty(s, now.minus(NO_SHOW_WINDOW_DAYS, ChronoUnit.DAYS)) : 0,
+                    a.getEagerness() == null ? 1 : a.getEagerness().ordinal(), share));
+        }
         int sel = 0, wl = 0, ns = 0;
         for (var r : results) {
             EventApplication a = pool.get(r.id());
+            a.setWhy(SeatReason.write(results, r.rank(), slots, e.morePointsFirst(), numbers));
             ApplicationStatus st = switch (r.outcome()) {
                 case SELECTED -> { sel++; yield ApplicationStatus.SELECTED; }
                 case WAITLISTED -> { wl++; yield ApplicationStatus.WAITLISTED; }
@@ -418,9 +431,9 @@ public class AllocationService {
         String before = a == null ? null : a.getStatus().name();
         if (a == null) { a = new EventApplication(); a.setEvent(e); a.setStudent(student); }
         else if (a.getStatus() == ApplicationStatus.SELECTED) throw err(HttpStatus.CONFLICT, "Student is already selected");
-        clash.of(student, e).ifPresent(o -> { throw err(HttpStatus.CONFLICT, "This student has a seat at " + o.title() + " at that time"); });
+        elsewhere(student, e).ifPresent(o -> { throw err(HttpStatus.CONFLICT, "This student has a seat at " + o.title() + " at that time"); });
         a.setResponse(ApplicationResponse.ACCEPTED); a.setStatus(ApplicationStatus.SELECTED);
-        a.setSource(ApplicationSource.MANUAL); a.setPriorityRank(null);
+        a.setSource(ApplicationSource.MANUAL); a.setPriorityRank(null); a.setWhy(SeatReason.later(null, SeatReason.ADDED));
         startConfirm(a, e, Instant.now());
         a = applications.save(a);
         Long added = a.getId();
@@ -460,7 +473,7 @@ public class AllocationService {
             throw err(HttpStatus.CONFLICT, "Your application can no longer be changed");
         a.setResponse(ApplicationResponse.DECLINED); a.setStatus(ApplicationStatus.WITHDRAWN);
         // giving up a seat less than 24 hours before the start counts against the student (see penalty())
-        if (before == ApplicationStatus.SELECTED && Instant.now().isAfter(e.getStartAt().minus(24, ChronoUnit.HOURS))) a.setLateDrop(true);
+        if (before == ApplicationStatus.SELECTED && !e.practice() && Instant.now().isAfter(e.getStartAt().minus(24, ChronoUnit.HOURS))) a.setLateDrop(true);
         applications.save(a);
         settled(student, e);
         log(student.getId(), "STUDENT_DECLINED", e, "student=" + student.getId() + " " + before,
@@ -484,7 +497,7 @@ public class AllocationService {
      */
     public Optional<EventApplication> promoteNext(Event e, String why) {
         if (openSeats(e) < 1) return Optional.empty();
-        Map<Long, SeatTime> busy = clash.at(e);
+        Map<Long, SeatTime> busy = busyAt(e);
         var next = applications.findByEvent(e).stream()
                 .filter(a -> a.getResponse() == ApplicationResponse.ACCEPTED && !busy.containsKey(a.getStudent().getId()))
                 .filter(a -> a.getStatus() == ApplicationStatus.WAITLISTED || (a.getStatus() == ApplicationStatus.NOT_SELECTED && a.getPriorityRank() != null))
@@ -492,7 +505,7 @@ public class AllocationService {
                         .thenComparing(EventApplication::getPriorityRank, Comparator.nullsLast(Comparator.naturalOrder())));
         next.ifPresent(a -> {
             String before = a.getStatus().name();
-            a.setStatus(ApplicationStatus.SELECTED);
+            a.setStatus(ApplicationStatus.SELECTED); a.setWhy(SeatReason.later(a.getWhy(), SeatReason.MOVED));
             startConfirm(a, e, Instant.now());
             applications.save(a);
             log(null, "WAITLIST_PROMOTED", e, "student=" + a.getStudent().getId() + " " + before,
@@ -514,7 +527,7 @@ public class AllocationService {
         if (openSeats(e) < 1) throw err(HttpStatus.CONFLICT, "Somebody was faster: all seats are taken now. Thank you for being ready to come!");
         if (a == null) { a = new EventApplication(); a.setEvent(e); a.setStudent(student); }
         a.setResponse(ApplicationResponse.ACCEPTED); a.setStatus(ApplicationStatus.SELECTED); a.setSource(ApplicationSource.ALGORITHM);
-        a.setPriorityRank(null); a.setLateDrop(false); a.setAutoJoined(false); a.setReleasedAt(null);
+        a.setWhy(SeatReason.later(null, SeatReason.FIRST)); a.setPriorityRank(null); a.setLateDrop(false); a.setAutoJoined(false); a.setReleasedAt(null);
         a.setConfirmBy(null); a.setConfirmedAt(Instant.now()); a.setRemindedAt(null); a.setDayBeforeAt(null);
         a = applications.save(a);
         Long taken = a.getId();

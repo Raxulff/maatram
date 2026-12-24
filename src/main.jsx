@@ -2,15 +2,17 @@ import React, { Suspense, lazy, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/plus-jakarta-sans";
 import "@fontsource-variable/fraunces";
-import { fresh, last, api, loginPath, signOut, isDemoEmail, DialogHost, TickHost, SnackHost, Skeleton } from "./shared.jsx";
+import { fresh, last, leaveGuest, api, loginPath, signOut, isDemoEmail, DialogHost, TickHost, SnackHost, Skeleton } from "./shared.jsx";
 import { Shell } from "./shell.jsx";
 import { CheckInPage, Arrived, finishHold, savedHold } from "./checkin.jsx";
 import { go, usePath } from "./router.jsx";
+import { isGuest } from "./guest.js";
 import logo from "./assets/maatram-logo.webp";
 import "./styles.css";
 import "./next.css";
 
 const studentPages = () => import("./student.jsx"), officePages = () => import("./office.jsx"), StudentDashboard = lazy(studentPages), OfficeDashboard = lazy(officePages);
+const openPages = () => import("./open.jsx"), CheckCertificate = lazy(() => openPages().then(m => ({ default: m.CheckCertificate }))), Impact = lazy(() => openPages().then(m => ({ default: m.Impact }))), JoinPractice = lazy(() => openPages().then(m => ({ default: m.JoinPractice })));
 if (localStorage.getItem("maatram_token")) (localStorage.getItem("maatram_portal") === "ADMIN" ? officePages : studentPages)().catch(() => {});        // while the server is asked who this is
 
 /* The site's own Google sign-in id. It is public (Google shows it to every visitor); having it here means the button never waits for the server. */
@@ -163,18 +165,19 @@ function AuthPage({ portal }) {
               <a href="/admin">Officials sign in</a></>}
       </div>
       <DemoPicker/>
+      <a className="impactLink" href="/impact" onClick={e => { e.preventDefault(); go("/impact"); }}>What our students did together &rarr;</a>
     </section>
   </main>;
 }
 function Dashboard() {
   const [me, setMe] = useState(() => savedHold() ? null : last("/api/me")); const [error, setError] = useState(""); const [arrived, setArrived] = useState(null);
-  function logout() { signOut(); go(loginPath(), { replace: true }); }
+  function logout() { if (localStorage.getItem("maatram_before")) { window.location.href = leaveGuest(); return; } signOut(); go(loginPath(), { replace: true }); }
   async function load() {
     if (!localStorage.getItem("maatram_token")) { logout(); return; }          // not signed in: no need to ask the server
     setError("");
     try {
       const m = await fresh("/api/me", { quiet: !!me });
-      if (!isDemoEmail(m.email)) localStorage.setItem("maatram_portal", m.role === "STUDENT" ? "STUDENT" : "ADMIN");
+      if (!isDemoEmail(m.email) && !isGuest(m.email)) localStorage.setItem("maatram_portal", m.role === "STUDENT" ? "STUDENT" : "ADMIN");
       if (m.role === "STUDENT" && savedHold()) setArrived(await finishHold());
       setMe(m);
     } catch (err) {
@@ -186,8 +189,8 @@ function Dashboard() {
   if (error && !me) return <main className="auth"><div className="card"><p>{error}</p><p className="muted">You are still signed in.</p><button onClick={load}>Try again</button> <button className="linkBtn" onClick={logout}>Log out</button></div></main>;
   const wait = <Shell wait title="Maatram"><section className="panel"><Skeleton rows={4}/></section></Shell>;
   if (!me) return wait;
-  if (arrived) return <Arrived r={arrived} onDone={() => setArrived(null)} done="Open my planner"/>;
-  const demo = isDemoEmail(me.email) && <div className="demoBanner"><span><b>Demo mode</b><i> · look around freely</i>, nothing is saved</span><button type="button" onClick={logout}>Leave demo</button></div>;
+  if (arrived) return <Arrived r={arrived} onDone={() => { if (arrived.eventId && arrived.result !== "NO") window.location.hash = `#/events/${arrived.eventId}`; setArrived(null); }} done="Open my planner"/>;
+  const demo = isGuest(me.email) ? <div className="demoBanner"><span><b>Practice run</b><i> · you are a guest</i>, nothing here counts</span><button type="button" onClick={logout}>Leave</button></div> : isDemoEmail(me.email) && <div className="demoBanner"><span><b>Demo mode</b><i> · look around freely</i>, nothing is saved</span><button type="button" onClick={logout}>Leave demo</button></div>;
   const Page = me.role === "STUDENT" ? StudentDashboard : OfficeDashboard;
   return <Suspense fallback={wait}><Page me={me} onLogout={logout} top={demo}/></Suspense>;
 }
@@ -201,10 +204,10 @@ class Safe extends React.Component {
   }
 }
 function App() {
-  const path = usePath(), scan = /^\/c\/([^/]+)$/.exec(path), known = !!scan || ["/", "/login", "/admin"].includes(path);
+  const path = usePath(), scan = /^\/c\/([^/]+)$/.exec(path), proof = /^\/v\/([^/]+)$/.exec(path), join = /^\/p\/([^/]+)$/.exec(path), known = !!(scan || proof || join) || ["/", "/login", "/admin", "/impact"].includes(path);
   useEffect(() => { if (!known) go("/login", { replace: true }); }, [known]);
   return <Safe><DialogHost/><TickHost/><SnackHost/>
-    {scan ? <CheckInPage code={scan[1]}/> : path === "/login" ? <AuthPage key="student" portal="STUDENT"/> : path === "/admin" ? <AuthPage key="admin" portal="ADMIN"/> : path === "/" ? <Dashboard/> : null}</Safe>;
+    {scan ? <CheckInPage code={scan[1]}/> : path === "/login" ? <AuthPage key="student" portal="STUDENT"/> : path === "/admin" ? <AuthPage key="admin" portal="ADMIN"/> : path === "/" ? <Dashboard/> : <Suspense fallback={null}>{proof ? <CheckCertificate number={proof[1]}/> : join ? <JoinPractice code={join[1]}/> : path === "/impact" ? <Impact/> : null}</Suspense>}</Safe>;
 }
 /* After an update an open page may ask for a file that is gone: load the new page once. */
 window.addEventListener("vite:preloadError", e => {

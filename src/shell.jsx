@@ -99,7 +99,7 @@ export function Shell({ items = [], wait = false, tab, go, title, person, detail
       <div className="shellTop">{top}
         <header className="nu bar">{phone || !menu ? brand : <p className="hello">{!wait && hello}{person && <>, <b>{person.split(" ")[0]}</b></>}</p>}
           <div className="barMid">{!phone && story}</div>
-          <div className="barEnd">{!wait && <Bell onOpen={onNotice}/>}{!menu && <button type="button" className="b light" onClick={onLogout}>Log out</button>}</div></header></div>
+          <div className="barEnd">{!wait && <Bell onOpen={onNotice}/>}{!menu && onLogout && <button type="button" className="b light" onClick={onLogout}>Log out</button>}</div></header></div>
       <main className="plannerContent">{children}</main>
     </div>
     {phone && menu && <nav className="nu dock" aria-label="Menu">{few.map(item)}

@@ -18,6 +18,8 @@ public class EventApplication {
     private Integer priorityRank;
     /** The part of a seat this student earned here (see Allocator.earned), written down when the seats were given. It never changes afterwards. */
     private Double creditEarned;
+    /** Why this student has a seat or not, with the numbers of that moment (see SeatReason). */
+    @Column(length = 160) private String why;
     @Enumerated(EnumType.STRING) private Eagerness eagerness;
     /** How many times the student changed their answer after the first one (max EventService.MAX_EDITS). */
     private Integer editCount;
@@ -56,6 +58,7 @@ public class EventApplication {
     public int getEditCount() { return editCount == null ? 0 : editCount; } public void setEditCount(int v) { editCount = v; }
     public Integer getPriorityRank() { return priorityRank; } public void setPriorityRank(Integer v) { priorityRank = v; }
     public Double getCreditEarned() { return creditEarned; } public void setCreditEarned(Double v) { creditEarned = v; }
+    public String getWhy() { return why; } public void setWhy(String v) { why = v; }
     public ApplicationStatus getStatus() { return status; } public void setStatus(ApplicationStatus v) { status = v; }
     public Instant getConfirmBy() { return confirmBy; } public void setConfirmBy(Instant v) { confirmBy = v; }
     public Instant getConfirmedAt() { return confirmedAt; } public void setConfirmedAt(Instant v) { confirmedAt = v; }

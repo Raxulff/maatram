@@ -119,7 +119,7 @@ public class AttendanceService {
         // the zone in-charge takes attendance at every event of their zone, the office everywhere
         boolean office = u.getRole() == Role.MODERATOR;
         if (office || (u.getRole() == Role.ZONE_INCHARGE && u.getZone() != null))
-            for (Event e : events.findAll()) {
+            for (Event e : events.real()) {
                 boolean recent = e.getStatus() == EventStatus.ALLOCATED || e.getStatus() == EventStatus.ONGOING
                         || (e.getStatus() == EventStatus.COMPLETED && e.getEndAt() != null && e.getEndAt().isAfter(Instant.now().minus(Duration.ofDays(14))));
                 if (!recent || !(office || EventZones.forZone(e.getZone(), u.getZone()))) continue;
@@ -159,7 +159,7 @@ public class AttendanceService {
     public Map<String, Object> complete(User actor, Long eventId) {
         Event e = event(eventId); requireOfficial(e, actor);
         if (e.getStatus() != EventStatus.ONGOING) throw err(HttpStatus.CONFLICT, "This volunteering is not running now");
-        if (e.getStartAt() != null && Instant.now().isBefore(e.getStartAt())) throw err(HttpStatus.CONFLICT, "The volunteering has not started yet");
+        if (!e.practice() && e.getStartAt() != null && Instant.now().isBefore(e.getStartAt())) throw err(HttpStatus.CONFLICT, "The volunteering has not started yet");
         return finish(e, actor.getId());
     }
 
@@ -189,7 +189,7 @@ public class AttendanceService {
         for (var a : attendance.findByEvent(e)) if (syncContribution(e, a, actorId)) created++;
         asking.remove(e.getId());
         log(actorId, actorId == null ? "EVENT_COMPLETED_AUTO" : "EVENT_COMPLETED", e, "ONGOING", "COMPLETED", notTaken ? "Attendance was not taken" : null);
-        if (reports != null) reports.announceReport(e, notTaken);
+        if (reports != null && !e.practice()) reports.announceReport(e, notTaken);
         return Map.of("status", e.getStatus(), "markedAbsent", absent, "contributionsCreated", created);
     }
 
@@ -202,7 +202,7 @@ public class AttendanceService {
 
     /** After completion: PRESENT -> one VERIFIED APP_ATTENDANCE contribution; any other status withdraws it. */
     private boolean syncContribution(Event e, Attendance a, Long actorId) {
-        if (e.getStatus() != EventStatus.COMPLETED) return false;
+        if (e.getStatus() != EventStatus.COMPLETED || e.practice()) return false;              // a practice run is nobody's volunteering
         var existing = contributions.findFirstByStudentAndSourceAndTitle(a.getStudent(), ContributionSource.APP_ATTENDANCE, contributionTitle(e));
         if (a.completed()) {
             if (existing.isPresent()) {
@@ -461,7 +461,7 @@ public class AttendanceService {
         if (e.getEndAt().isBefore(Instant.now().minus(Duration.ofDays(14)))) throw err(HttpStatus.CONFLICT, "This was more than two weeks ago. Please talk to your zone in-charge.");
         if (app.getSaidThereAt() == null) {
             app.setSaidThereAt(Instant.now()); applications.save(app);
-            for (User u : notifier.eventOfficials(e)) if (u.getRole() == Role.ZONE_INCHARGE)
+            if (!e.practice()) for (User u : notifier.eventOfficials(e)) if (u.getRole() == Role.ZONE_INCHARGE)
                 notifications.save(new Notification(u.getId(), "SAID_THERE", e.getId(), nameOf(student) + " says they were at " + e.getTitle() + ". Open Attendance and tap Present if that is right."));
         }
         return Map.of("present", false, "told", true);

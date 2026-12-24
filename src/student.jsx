@@ -5,6 +5,7 @@ import { Shell, useHashTab } from "./shell.jsx";
 import { TodayCards, useToday } from "./checkin.jsx";
 import { CATEGORIES, CAT_ICONS, contribMeta, CountUp, DeleteAccount, YearSummary } from "./parts.jsx";
 import { StudentEvents, WaitingForVerification } from "./volunteering.jsx";
+import { isGuest } from "./guest.js";
 
 const Planner = lazy(() => import("./planner.jsx"));
 
@@ -664,6 +665,7 @@ function AnnouncementPopup({ onOpenEvent }) {
   </div>, document.body);
 }
 export default function StudentDashboard({ me, onLogout, top }) {
+  const guest = isGuest(me.email);
   const [today, loadToday, calm] = useToday(me, me.profileStatus === "VERIFIED"), wide = useMedia("(min-width: 900px)");
   const before = useRef(last("/api/student/dashboard")).current;                 // what we knew last time: the page is there at once
   const [profile,setProfile]=useState(before?.profile || null); const [mine,setContributions]=useState(null), contributions = mine || [];
@@ -687,12 +689,15 @@ export default function StudentDashboard({ me, onLogout, top }) {
   useEffect(reload, []);
   useEffect(() => { const t = setTimeout(() => import("./planner.jsx").catch(() => {}), 2000); return () => clearTimeout(t); }, []);        // so the calendar opens at once
   const celebKey = `maatram_celebrated_${me?.id||me?.email||""}`;
-  useEffect(()=>{ if (profile && profile.status==="VERIFIED" && !localStorage.getItem(celebKey)) setCelebrate(true); },[profile]);
+  useEffect(()=>{ if (!guest && profile && profile.status==="VERIFIED" && !localStorage.getItem(celebKey)) setCelebrate(true); },[profile]);
   const verified = (profile?.status || me.profileStatus)==="VERIFIED";
   const NAV=[["profile","profile","Profile"],["contribution","contribution","Contribution"],["events","events","Volunteering"],["availability","availability","Availability"],["settings","settings","Settings"]]
     .filter(([k])=>!(k==="contribution" && verified));   // once verified, contributions come from the volunteering itself
   const frame = { top, onLogout, title: "Student planner", person: profile?.name || me.name, detail: profile?.college || me.college };
   if (loadState==="none") return <Shell {...frame}><ProfileForm onCreated={reload}/></Shell>;
+  if (guest) return <Shell {...frame} title="Practice run" detail="" onLogout={null}>
+    <TodayCards key="today" today={today} load={loadToday} onOpen={id => goTab("events", String(id))}/>
+    <StudentEvents openId={tab === "events" ? sub : null} onOpen={id => goTab("events", String(id))} onBack={() => goTab("events")} onLost={() => goTab("events", null, true)} onMoved={loadToday}/></Shell>;
   if (profile?.status === "REJECTED" && correct) return <Shell {...frame}><ProfileForm start={profile} onCancel={() => setCorrect(false)} onCreated={() => { setCorrect(false); reload(); window.scrollTo(0, 0); }}/></Shell>;
   if (!profile) return <Shell {...frame} items={NAV} tab={tab} go={goTab}><TodayCards key="today" today={today} load={loadToday} onOpen={id => goTab("events", String(id))}/>{loadState==="error"
     ? <section className="panel"><p className="formError">Could not reach the server. Your details are safe.</p><button className="btn primary" onClick={()=>{setLoadState("loading");reload();}}>Try again</button></section> : <section className="panel"><Skeleton rows={4}/></section>}</Shell>;
@@ -839,7 +844,7 @@ export default function StudentDashboard({ me, onLogout, top }) {
     </div>}
     {tab==="profile" && <OutsideVolunteering locked={profile.status!=="VERIFIED"} list={contributions.filter(c=>c.kind==="OUTSIDE")} onAdded={reload}/>}
     {tab==="availability" && <Suspense fallback={<Skeleton rows={4}/>}><Planner onOpen={id => goTab("events", String(id))}/></Suspense>}
-    {tab==="events" && (profile.status==="VERIFIED" ? <StudentEvents spocFor={stats.spocFor||[]} onSetAvailability={()=>setTab("availability")} openId={sub} onOpen={id=>goTab("events", String(id))} onBack={()=>goTab("events")} onLost={()=>goTab("events", null, true)}/> :
+    {tab==="events" && (profile.status==="VERIFIED" ? <StudentEvents spocFor={stats.spocFor||[]} onSetAvailability={()=>setTab("availability")} openId={sub} onOpen={id=>goTab("events", String(id))} onBack={()=>goTab("events")} onLost={()=>goTab("events", null, true)} onMoved={loadToday}/> :
       <WaitingForVerification status={profile.status} onProfile={()=>setTab("profile")}/>)}
   </Shell>;
 }

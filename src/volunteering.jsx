@@ -1,10 +1,10 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { api, askConfirm, clock, Failed, fresh, keep, last, dueText, longDay, Notice, safeUrl, showTick, Skeleton, snack, useMedia, useWhileVisible } from "./shared.jsx";
-import { creditText, creditTone, DateTile, EAGER, HeroArt, Ico, inTime, notHeld, Pill, seats, signed, whole } from "./parts.jsx";
+import { creditText, creditTone, DateTile, EAGER, HeroArt, Ico, inTime, notHeld, Pill, seats, signed, whole, whyMe } from "./parts.jsx";
 import { kmText } from "./places.js";
 
 /* Volunteering for students: the list, and one page for each volunteering. Every page says first what the student can do now. */
-const ShowQr = lazy(() => import("./attendance.jsx").then(m => ({ default: m.ShowQr })));
+const ShowQr = lazy(() => import("./attendance.jsx").then(m => ({ default: m.ShowQr }))), MyCertificate = lazy(() => import("./certificate.jsx").then(m => ({ default: m.MyCertificate })));
 
 const isFar = ev => ev.withinRange === false || (ev.distanceKm != null && ev.travelKm > 0 && ev.distanceKm > ev.travelKm);
 const hiddenPlace = ev => ev.privateVisit && !ev.locationLink && ev.distanceKm == null && /after you are assigned/i.test(ev.venue || "");
@@ -17,6 +17,7 @@ const mustConfirm = ev => mySeat(ev) && ev.status === "ALLOCATED" && ev.confirmB
 const fromWhere = ev => ev.distanceFrom === "where you are now" ? "you" : `your ${ev.distanceFrom || "home"}`;
 
 function stateOf(ev) {
+  if (ev.present) return ev.status === "COMPLETED" ? ["green", "You were there"] : ["live", "You're present"];
   if (ev.status === "COMPLETED") return ["grey", "Finished"];
   if (notHeld(ev)) return ["grey", "Not held"];
   if (mySeat(ev)) return ev.status === "ONGOING" ? ["live", "Happening now"] : mustConfirm(ev) ? ["amber", "Confirm your seat"] : ["green", "You have a seat"];
@@ -29,13 +30,13 @@ function stateOf(ev) {
 
 /* ---------- the list ---------- */
 const LIST = "/api/student/events";
-export function StudentEvents({ spocFor = [], onSetAvailability, openId = null, onOpen, onBack, onLost }) {
+export function StudentEvents({ spocFor = [], onSetAvailability, openId = null, onOpen, onBack, onLost, onMoved }) {
   const [events, setEvents] = useState(() => last(LIST)), turn = useRef(0), [notice, setNotice] = useState(""), [older, setOlder] = useState(false), [failed, setFailed] = useState(false), wide = useMedia("(min-width: 900px)");
   async function load() {
     const t = turn.current;
-    try { const l = await fresh(LIST, { quiet: !!events }); setFailed(false); if (t === turn.current) setEvents(l); else load(); } catch { setFailed(true); }        // an answer sent meanwhile is newer than this list
+    try { const l = await fresh(LIST, { quiet: !!events }); setFailed(false); if (t === turn.current) { if (events && l.some(e => { const was = events.find(x => x.id === e.id); return was && was.status !== e.status; })) onMoved?.(); setEvents(l); } else load(); } catch { setFailed(true); }        // an answer sent meanwhile is newer than this list
   }
-  useWhileVisible(load, 120000);
+  useWhileVisible(load, (p => !p ? 120000 : p.status === "COMPLETED" ? 10000 : 3000)((events || []).find(e => e.practice)));
   /** Sends an answer. true = it worked. */
   async function send(id, path, body) {
     try { const v = await api(`/api/student/events/${id}/${path}`, { method: "POST", body: body && JSON.stringify(body) }); turn.current++; setEvents(list => keep(LIST, list.map(e => e.id === id ? { ...e, ...v } : e))); return null; }
@@ -72,7 +73,7 @@ function Ticket({ ev, spoc, onOpen }) {
   const [tone, label] = stateOf(ev);
   return <li><button type="button" className={`vt t-${tone}`} onClick={onOpen}><DateTile iso={ev.startAt}/>
     <span className="vtMain"><span className="vtTop"><b>{ev.title}</b><Pill tone={tone}>{label}</Pill></span>
-      <span className="vtFacts"><span><Ico n="clock"/>{clock(ev.startAt)} to {clock(ev.endAt)}</span>
+      <span className="vtFacts">{ev.practice && <span className="own"><Ico n="info"/>Practice, nothing here counts</span>}<span><Ico n="clock"/>{clock(ev.startAt)} to {clock(ev.endAt)}</span>
         {hiddenPlace(ev) ? <span><Ico n="lock"/>Home visit, the address comes with the seat</span> : <span><Ico n="pin"/>{ev.venue}</span>}
         {ev.distanceKm != null && <span className={isFar(ev) ? "far" : ""}><Ico n="way"/>{kmText(ev.distanceKm)} from {fromWhere(ev)}</span>}
         {ev.autoJoined && ev.myResponse === "ACCEPTED" && ev.status !== "COMPLETED" && <span className="own"><Ico n="bolt"/>We said yes for you</span>}
@@ -94,12 +95,15 @@ function Nudge({ onSet }) {
 function One({ ev, spoc, onBack, send, onSetAvailability }) {
   const [tone, label] = stateOf(ev), seat = ev.myStatus === "SELECTED", started = new Date(ev.startAt) <= new Date() || ["ONGOING", "COMPLETED"].includes(ev.status);
   useEffect(() => { const esc = e => { if (e.key === "Escape" && !document.querySelector("[role=dialog]")) onBack(); }; window.addEventListener("keydown", esc); return () => window.removeEventListener("keydown", esc); }, []);
-  const map = safeUrl(ev.locationLink);
+  const map = safeUrl(ev.locationLink), was = useRef(ev.status);
+  useEffect(() => { if (was.current !== ev.status) { was.current = ev.status; window.scrollTo({ top: 0, behavior: "smooth" }); } }, [ev.status]);        // something new to do: it is on top
   return <div className="nu vol one">
     <div className="backBar"><button type="button" className="back" onClick={onBack}>&larr; All volunteering</button></div>
     <header className="oneTop"><DateTile iso={ev.startAt}/><div><Pill tone={tone}>{label}</Pill><h1>{ev.title}</h1><p>{longDay(ev.startAt)}, {clock(ev.startAt)} to {clock(ev.endAt)}</p></div></header>
     <div className="oneAct"><Answer ev={ev} send={send} onSetAvailability={onSetAvailability}/>
       {spoc && <Spoc ev={ev}/>}
+      {ev.present && ev.status === "COMPLETED" && <Suspense fallback={null}><MyCertificate ev={ev}/></Suspense>}
+      <Why ev={ev} seat={seat}/>
       {seat && started && <Details ev={ev}/>}</div>
     <div className="oneInfo">
       <section className="card"><ul className="facts">
@@ -165,12 +169,23 @@ function Answer({ ev, send, onSetAvailability }) {
     : <><h2>Applications are closed</h2><p>{declined ? "You said no to this one." : "The next volunteering shows up in your list."}</p></>}{bad}</section>;
   if (ev.status === "ALLOCATED" && ev.myStatus === "WAITLISTED") return <section className="card act"><h2>You are on the waiting list</h2><p>If somebody gives a seat back, it goes to the first on this list. We tell you at once.</p>
     <div className="do">{out("I can't come any more", () => no("Leave the waiting list?", "The next student moves up.", "Leave the list"))}</div>{bad}</section>;
-  if (["ALLOCATED", "ONGOING"].includes(ev.status) && accepted && !ev.clash) return <section className="card act"><h2>No seat this time</h2><p>{ev.priority === "MORE_POINTS" ? "This time students with more volunteering points went first. Thank you for saying yes." : "Others were waiting longer. Your yes counts: your credits grew, so your turn comes sooner."}</p></section>;
+  if (["ALLOCATED", "ONGOING"].includes(ev.status) && accepted && !ev.clash) return <section className="card act"><h2>No seat this time</h2><p>{ev.priority === "MORE_POINTS" ? "This time students with more volunteering points went first. Thank you for saying yes." : ev.why ? "Thank you for saying yes. It was not for nothing: your credits grew." : "Others were waiting longer. Your yes counts: your credits grew, so your turn comes sooner."}</p></section>;
   return null;
 }
 
 const Fit = ({ ev }) => ev.availability === "FREE" ? <p className="fit ok">You are free that day.</p>
   : ev.availability === "NOT_FREE" ? <p className="fit">This is not one of your free days. If you say yes, we tick it for you.</p> : null;
+
+/** Why I have a seat, or not: one plain sentence, and where I stood in the line. */
+function Why({ ev, seat }) {
+  const w = ev.why, text = w && whyMe(w, seat);
+  if (!text || ev.myResponse !== "ACCEPTED" || !given(ev)) return null;
+  const line = w.place && w.yes > 1 && w.by !== "ROOM";
+  return <section className="card whyCard"><h2>{seat ? "Why did I get this seat?" : "Why not this time?"}</h2><p>{text[0]}</p>
+    {line && <div className="line" role="img" aria-label={`Number ${w.place} of ${w.yes}, for ${seats(w.places)}`} style={{ "--in": Math.min(1, w.places / w.yes), "--me": (w.place - .5) / w.yes }}><i/><b><span>{w.place}</span></b></div>}
+    {line && <p className="dim">You were number {w.place} of {w.yes} for {seats(w.places)}.</p>}
+    {text[1] && <p className="dim">{text[1]}</p>}</section>;
+}
 
 /** A SPOC helps at the venue: the same QR the zone in-charge shows. */
 function Spoc({ ev }) {

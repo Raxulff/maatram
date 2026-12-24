@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, post, askConfirm, clock, dayOf, monOf, longDay, safeUrl, shownEmail, snack, ExcelButton, Skeleton, useBackToClose, useWhileVisible } from "./shared.jsx";
+import { CountUp } from "./parts.jsx";
 import { QrImage } from "./qr.jsx";
 import { Scanner, signal, useAwake } from "./scanner.jsx";
 
@@ -41,9 +42,17 @@ const canOpen = e => e.status === "ONGOING" || (e.status === "ALLOCATED" && new 
 const isToday = e => new Date(e.startAt).toDateString() === new Date().toDateString();
 
 /* ---------- the big QR ---------- */
-export function ShowQr({ ev, onClose, onAdd }) {
+/** For a projector. [is it on, switch it]; the switch is missing where the browser cannot do it (iPhone). */
+export function useFullScreen() {
+  const [on, setOn] = useState(!!document.fullscreenElement);
+  useEffect(() => { const f = () => setOn(!!document.fullscreenElement); document.addEventListener("fullscreenchange", f); return () => document.removeEventListener("fullscreenchange", f); }, []);
+  const can = document.fullscreenEnabled && window.matchMedia("(min-width: 900px)").matches;
+  return [on, can ? () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}) : null];
+}
+/** foot: buttons under the names (the practice run uses them). pace: how often the names are read again. */
+export function ShowQr({ ev, onClose, onAdd, foot, pace = 3000 }) {
   const [live, setLive] = useState(null), [codes, setCodes] = useState(null), [off, setOff] = useState(false), [, beat] = useState(0);
-  const ref = useRef(null), seen = useRef(null);
+  const ref = useRef(null), seen = useRef(null), [isFull, toggleFull] = useFullScreen();
   useAwake(); useBackToClose(onClose);
   const now = () => Date.now() + (ref.current?.skew || 0);
   useWhileVisible(async () => {
@@ -55,7 +64,7 @@ export function ShowQr({ ev, onClose, onAdd }) {
       if (seen.current && ids.some(i => !seen.current.has(i))) signal(true);
       seen.current = new Set([...(seen.current || []), ...ids]); setLive(l); setOff(false);
     } catch { setOff(true); }
-  }, 4000);
+  }, pace);
   useEffect(() => { const t = setInterval(() => beat(n => n + 1), 1000); return () => clearInterval(t); }, []);
   const i = codes ? Math.floor(now() / codes.step) - codes.first : -1, code = codes && i < codes.list.length ? codes.list[Math.max(0, i)] : null;
   const digits = codes && codes.digits[Math.floor(now() / codes.digitsStep) - codes.digitsFirst];
@@ -66,17 +75,20 @@ export function ShowQr({ ev, onClose, onAdd }) {
     catch (e) { snack(e.message); }
   }
   return createPortal(<div className="nu full showQr" role="dialog" aria-modal="true" aria-label={`Attendance QR for ${ev.title}`}>
-    <header><div><small>{ev.title}</small><b>{live ? <><span key={live.present} className="pop">{live.present}</span> of {live.seats} present</> : "Getting the QR…"}</b></div><button type="button" className="x" onClick={onClose} aria-label="Close">&#10005;</button></header>
+    <header><div><small>{ev.title}</small><b>{live ? <><span key={live.present} className="pop">{live.present}</span> of {live.seats} present</> : "Getting the QR…"}</b></div>
+      <div className="sqTools">{toggleFull && <button type="button" className="b light fullBtn" onClick={toggleFull}>{isFull ? "Smaller" : "Full screen"}</button>}<button type="button" className="x" onClick={onClose} aria-label="Close">&#10005;</button></div></header>
     <div className="sqMain">
       {codes && !code ? <p className="sqOff">No internet for a while, so the QR has stopped. Close this and tap Present in the list. It is sent later by itself.</p>
         : <QrImage quiet={2} text={code && `${window.location.origin}/c/${code}`} label="Students scan this QR"/>}
       <p className="sqSay"><b>Point your phone's camera here</b>{digits && <span>No camera? Type <strong>{digits}</strong> in the app.</span>}</p>
     </div>
     <div className="sqSide" aria-live="polite">
+      {live && <div className="sqCount"><b><CountUp value={live.present}/></b><span>{live.present === 1 ? "student is here" : "students are here"}</span><i aria-hidden="true" style={{ "--p": live.seats ? Math.min(1, live.present / live.seats) : 0 }}/><small>{live.seats} have a seat</small></div>}
       {asks.length > 0 && <div className="asks"><small>Came without a seat</small>{asks.map(a => <div className="ask" key={a.studentId}><div><b>{a.name}</b><span>{a.college}</span></div>
         {onAdd && <><button type="button" className="b gold" onClick={() => answer(a, true)}>Add</button><button type="button" className="b light" onClick={() => answer(a, false)}>No</button></>}</div>)}</div>}
       {live?.latest.length > 0 && <ul className="came">{live.latest.map(x => <li key={x.studentId}><i aria-hidden="true">&#10003;</i>{x.name}</li>)}</ul>}
       {off && codes && <p className="sqNote">No internet. The QR still changes by itself; names appear when you are connected again.</p>}
+      {foot && <div className="sqFoot">{foot}</div>}
     </div>
   </div>, document.body);
 }

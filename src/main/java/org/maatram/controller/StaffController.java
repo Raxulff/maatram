@@ -258,7 +258,7 @@ public class StaffController {
         if (me.getRole() == Role.ZONE_INCHARGE)
             for (College c : collegeRepo.findAll()) if (norm(c.getZone()).equals(norm(zone))) myColleges.add(c.getName());
         out.put("colleges", myColleges);
-        List<Event> planned = eventRepo.findAll().stream().filter(e -> !e.notHeld()).toList();                // a day that is over is not coming up
+        List<Event> planned = eventRepo.real().stream().filter(e -> !e.notHeld()).toList();                // a day that is over is not coming up
         long upcoming = planned.stream().filter(e -> (e.getStatus() == EventStatus.PUBLISHED || e.getStatus() == EventStatus.ALLOCATED || e.getStatus() == EventStatus.ONGOING)
                 && org.maatram.service.EventZones.forZone(e.getZone(), zone)).count();
         out.put("activeEvents", upcoming);
@@ -390,6 +390,7 @@ public class StaffController {
         m.put("contributions", cs);
         List<Map<String, Object>> evs = new ArrayList<>();
         for (EventApplication a : applicationRepo.findByStudent(u)) {
+            if (a.getEvent().practice()) continue;
             Map<String, Object> x = new LinkedHashMap<>();
             x.put("title", a.getEvent().getTitle()); x.put("startAt", a.getEvent().getStartAt()); x.put("eventStatus", a.getEvent().getStatus());
             x.put("status", a.getStatus()); x.put("eagerness", a.getEagerness());
@@ -412,6 +413,7 @@ public class StaffController {
         for (Contribution c : contributions.findByStatus(ContributionStatus.VERIFIED)) points.merge(c.getStudent().getId(), org.maatram.service.VolunteerPoints.of(c), Integer::sum);
         Map<Long, long[]> att = new HashMap<>();                     // [attended, no-shows]
         for (Attendance a : attendanceRepo.findAll()) {
+            if (a.getEvent().practice()) continue;
             long[] x = att.computeIfAbsent(a.getStudent().getId(), k -> new long[2]);
             if (a.completed()) x[0]++;
             if (a.getStatus() == AttendanceStatus.ABSENT) x[1]++;
@@ -479,7 +481,7 @@ public class StaffController {
         Map<Long, StudentProfile> mine = new HashMap<>();
         for (StudentProfile p : profiles.findAll()) if (inArea(me, p) && !org.maatram.service.Who.guest(p.getUser())) mine.put(p.getUser().getId(), p);       // deleted accounts stay in the numbers, without a name
         Map<Long, List<EventApplication>> byEvent = new LinkedHashMap<>();
-        for (EventApplication a : applicationRepo.findAll()) if (mine.containsKey(a.getStudent().getId())) byEvent.computeIfAbsent(a.getEvent().getId(), k -> new ArrayList<>()).add(a);
+        for (EventApplication a : applicationRepo.findAll()) if (!a.getEvent().practice() && mine.containsKey(a.getStudent().getId())) byEvent.computeIfAbsent(a.getEvent().getId(), k -> new ArrayList<>()).add(a);
         String scope = me.getRole() == Role.ANCHOR ? me.getCollege() : me.getRole() == Role.ZONE_INCHARGE ? me.getZone() : "All colleges";
         org.maatram.service.Excel x = new org.maatram.service.Excel();
         org.maatram.service.Excel.Table sum = x.table("Volunteering", "Volunteering of " + scope,
@@ -522,7 +524,7 @@ public class StaffController {
         User u = p.getUser();
         List<Contribution> cs = new ArrayList<>(contributions.findByStudent(u));
         cs.sort(Comparator.comparing((Contribution c) -> c.getYear() == null ? 0 : c.getYear()).reversed());
-        List<EventApplication> apps = new ArrayList<>(applicationRepo.findByStudent(u));
+        List<EventApplication> apps = new ArrayList<>(applicationRepo.findByStudent(u)); apps.removeIf(a -> a.getEvent().practice());
         apps.sort(Comparator.comparing((EventApplication a) -> a.getEvent().getStartAt()).reversed());
 
         int points = 0; Map<String, long[]> byKind = new LinkedHashMap<>();       // [entries, count of work, accepted]

@@ -16,6 +16,8 @@ import java.util.List;
 
 @Component
 public class JwtFilter extends OncePerRequestFilter {
+    /** What somebody who only joined a practice run can do: answer, confirm, check in, and clear their messages. */
+    private static final java.util.regex.Pattern GUEST_MAY = java.util.regex.Pattern.compile("/api/(student/(events/\\d+/(respond|confirm|report|said-there)|check-in|practice)|notifications/(\\d+/read|read-all))");
     private final JwtService jwtService;
     private final UserRepository users;
     public JwtFilter(JwtService jwtService, UserRepository users) { this.jwtService=jwtService; this.users=users; }
@@ -46,6 +48,11 @@ public class JwtFilter extends OncePerRequestFilter {
                 SecurityContextHolder.getContext().setAuthentication(auth);
                 // demo accounts can look at everything but never change anything
                 String m = request.getMethod();
+                if (org.maatram.service.Who.guest(user) && !("GET".equals(m) || "HEAD".equals(m) || "OPTIONS".equals(m)) && !GUEST_MAY.matcher(request.getRequestURI()).matches()) {
+                    response.setStatus(403); response.setContentType("application/json");
+                    response.getWriter().write("{\"status\":403,\"message\":\"You are a guest of a practice run. Sign up to use the planner for real.\"}");
+                    return;
+                }
                 if (org.maatram.service.DemoService.isDemo(user.getEmail()) && !("GET".equals(m) || "HEAD".equals(m) || "OPTIONS".equals(m))) {
                     response.setStatus(403); response.setContentType("application/json");
                     response.getWriter().write("{\"status\":403,\"message\":\"Demo mode: nothing is saved. Sign up to use the planner for real.\"}");
