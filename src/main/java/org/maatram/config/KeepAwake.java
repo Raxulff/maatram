@@ -13,7 +13,7 @@ import java.time.ZonedDateTime;
 
 /**
  * Render's free server sleeps after 15 quiet minutes and then needs a minute or more to wake up. While it is up in the
- * daytime (7 am to 11 pm IST) it visits its own address every 10 minutes, so it stays awake. Nights are left out on
+ * daytime (5 am to 11 pm IST) it visits its own address every 10 minutes, so it stays awake. Nights are left out on
  * purpose: about 500 of the 750 free hours a month are used. RENDER_EXTERNAL_URL is set by Render; anywhere else this does nothing.
  */
 @Component
@@ -22,7 +22,7 @@ public class KeepAwake {
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     public KeepAwake(@Value("${RENDER_EXTERNAL_URL:}") String url, @Value("${KEEP_AWAKE:true}") boolean enabled) { this.url = url; this.enabled = enabled; }
 
-    static boolean daytime(ZonedDateTime now) { int h = now.withZoneSameInstant(ZoneId.of("Asia/Kolkata")).getHour(); return h >= 7 && h < 23; }
+    static boolean daytime(ZonedDateTime now) { int h = now.withZoneSameInstant(ZoneId.of("Asia/Kolkata")).getHour(); return h >= 5 && h < 23; }
 
     @Scheduled(fixedDelay = 600_000, initialDelay = 300_000)
     public void ping() {

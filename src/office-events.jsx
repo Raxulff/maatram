@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
-import { api, fresh, last, post, askConfirm, askText, clock, dueText, ExcelButton, localInput, longDay, Notice, safeUrl, showTick, shownEmail, Skeleton, snack } from "./shared.jsx";
+import { api, Failed, fresh, last, post, askConfirm, askText, clock, dueText, ExcelButton, localInput, longDay, Notice, safeUrl, showTick, shownEmail, Skeleton, snack, useWhileVisible } from "./shared.jsx";
 import { creditText, creditTone, DateTile, eagerName, Ico, inTime, notHeld, Pill, seats, STATUS_TEXT } from "./parts.jsx";
 import { coordsFromLink } from "./places.js";
 
@@ -22,11 +22,13 @@ function sum(ev) {
 export default function OfficeVolunteering({ me, sub, go }) {
   const [events, setEvents] = useState(() => last("/api/office/events")), [free, setFree] = useState(() => last("/api/office/events/free") || {}), [notice, setNotice] = useState("");       // free: how many more students could come, per volunteering
   const [q, setQ] = useState(""), [past, setPast] = useState(false), [id, page] = (sub || "").split("/");
-  async function load() {
-    fresh("/api/office/events/free", { quiet: true }).then(setFree).catch(() => {});
-    try { const l = await fresh("/api/office/events", { quiet: !!events }); setEvents(l); return l; } catch (e) { setNotice(e.message); setEvents(l => l || []); }
+  const [failed, setFailed] = useState(false), counted = useRef(0);
+  async function refresh() {
+    if (Date.now() - counted.current > 3e5) { counted.current = Date.now(); fresh("/api/office/events/free", { quiet: true }).then(setFree).catch(() => {}); }        // counting who is free is more work for the server
+    try { const l = await fresh("/api/office/events", { quiet: !!events }); setEvents(l); setFailed(false); return l; } catch { setFailed(true); }
   }
-  useEffect(() => { load(); }, []);
+  const load = () => { counted.current = 0; return refresh(); };
+  useWhileVisible(refresh, 60000);
   const ev = events?.find(e => String(e.id) === id), lost = events && sub && sub !== "new" && !ev;
   useEffect(() => { if (lost) { setNotice("That volunteering was deleted or belongs to another zone."); go("events", null, true); } }, [lost]);
   if (sub === "new") return <EventForm key="new" me={me} onBack={() => go("events")} onSaved={async (e, text) => { await load(); go("events", String(e.id), true); snack(text); }}/>;
@@ -38,7 +40,8 @@ export default function OfficeVolunteering({ me, sub, go }) {
   return <div className="nu ofList">
     <header className="ph"><div><h1>Volunteering</h1><p>Plan it and publish it. Seats, reminders and the report follow by themselves.</p></div><button type="button" className="b gold big" onClick={() => go("events", "new")}>+ New volunteering</button></header>
     <Notice text={notice} onClose={() => setNotice("")}/>
-    {events === null ? <Skeleton rows={5}/> : <>
+    {failed && events && <p className="note" role="status">This is what we knew last time. It updates by itself when the internet is back.</p>}
+    {events === null ? (failed ? <Failed onRetry={load}/> : <Skeleton rows={5}/>) : <>
       <div className="listBar"><div className="seg" role="tablist"><button type="button" role="tab" aria-selected={!past} onClick={() => setPast(false)}>Upcoming <b>{all.length - done}</b></button><button type="button" role="tab" aria-selected={past} onClick={() => setPast(true)}>History <b>{done}</b></button></div>
         {all.length > 6 && <input className="in" type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Find by name, place or zone" aria-label="Find by name, place or zone"/>}</div>
       {!shown.length ? <section className="card empty"><h2>{word ? "Nothing matches" : past ? "Nothing finished yet" : "Nothing planned yet"}</h2><p>{word ? "Try a shorter word." : past ? "Finished volunteering shows up here with who came." : "Press “New volunteering” to plan the next one."}</p></section>
@@ -54,6 +57,11 @@ function One({ ev, more, reload, go }) {
   const [tab, setTab] = useState(over(ev) ? "came" : "students"), [busy, setBusy] = useState(false), [round, setRound] = useState(0);
   const url = `/api/office/events/${ev.id}`, map = safeUrl(ev.locationLink), attend = () => go("attendance", String(ev.id));
   async function run(fn) { if (busy) return; setBusy(true); try { await fn(); await reload(); setRound(r => r + 1); } catch (e) { snack(e.message); } finally { setBusy(false); } }
+  async function reopen() {
+    const until = reopenUntil(ev);
+    if (!(await askConfirm(`Students can say yes until ${dueText(until)}. Everybody who can come is told, and every answer so far stays.`, { title: `Open ${ev.title} again?`, confirmText: "Open it again" }))) return;
+    run(async () => { await post(url + "/reopen", { until }); showTick("Open again"); });
+  }
   const publish = () => run(async () => { await post(url + "/publish"); showTick("Published"); });
   async function giveSeats() {
     const text = ev.status === "PUBLISHED" ? `${ev.yes} said yes for ${seats(ev.capacity)}. After this nobody else can say yes. Or leave it: the seats are given by themselves after ${dueText(ev.applyDeadline)}.`
@@ -79,7 +87,8 @@ function One({ ev, more, reload, go }) {
             <div className="do">{late ? <button type="button" className="b gold big" onClick={() => go("events", `${ev.id}/edit`)}>Choose a new day</button> : <button type="button" className="b gold big" disabled={busy} onClick={publish}>Publish</button>}</div></>
           : ev.status === "PUBLISHED" ? <><h2>{ev.yes} yes for {seats(ev.capacity)}</h2><p>Students can say yes until <b>{dueText(ev.applyDeadline)}</b>. Then the seats are given by themselves.</p><MoreStudents ev={ev} f={more} onAsked={reload}/>
             <div className="do"><button type="button" className="b light" disabled={busy} onClick={giveSeats}>Give the seats now</button></div></>
-          : ev.status === "APPLICATIONS_CLOSED" ? <><h2>{ev.yes} yes for {seats(ev.capacity)}</h2><p>Applications are closed. {new Date(ev.applyDeadline) > new Date() ? `The seats are given by themselves after ${dueText(ev.applyDeadline)}, or now.` : "Give the seats now."}</p><div className="do"><button type="button" className="b gold big" disabled={busy} onClick={giveSeats}>Give the seats</button></div></>
+          : ev.status === "APPLICATIONS_CLOSED" ? <><h2>{ev.yes} yes for {seats(ev.capacity)}</h2><p>Applications are closed. {new Date(ev.applyDeadline) > new Date() ? `The seats are given by themselves after ${dueText(ev.applyDeadline)}, or now.` : "Give the seats, or open it again so more students can say yes."}</p>
+            <div className="do"><button type="button" className={`b big ${ev.yes ? "gold" : "light"}`} disabled={busy} onClick={giveSeats}>Give the seats</button><button type="button" className={`b big ${ev.yes ? "light" : "gold first"}`} disabled={busy} onClick={reopen}>Open it again</button></div></>
           : ev.status === "ALLOCATED" ? <><h2>{ev.openSeats > 0 ? `${seats(ev.openSeats)} still free` : `${students(ev.seated)} ${ev.seated === 1 ? "has" : "have"} a seat`}</h2>
             <p>{ev.confirmed} confirmed{ev.awaitingConfirm > 0 ? `, ${ev.awaitingConfirm} still to confirm` : ""}{ev.waiting > 0 ? `, ${ev.waiting} waiting` : ""}. A seat nobody confirms goes to the next student by itself.</p><MoreStudents ev={ev} f={more} onAsked={reload}/>
             <div className="do">{soon && <button type="button" className="b gold big" onClick={attend}>Attendance</button>}<button type="button" className="b light" disabled={busy} onClick={giveSeats}>Give the seats again</button></div></>
@@ -135,7 +144,7 @@ const LISTS = [["SELECTED", "Seat"], ["APPLIED", "Said yes"], ["WAITLISTED", "Wa
 function Applicants({ ev, onChanged }) {
   const [rows, setRows] = useState(null), [list, setList] = useState(null), [openId, setOpenId] = useState(null), [q, setQ] = useState(""), [err, setErr] = useState("");
   const url = `/api/office/events/${ev.id}`, load = () => api(url + "/applications", { quiet: true }).then(r => { setRows(r); setErr(""); }).catch(e => setErr(e.message));
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [ev.yes, ev.seated, ev.waiting, ev.confirmed]);
   if (!rows) return err ? <p className="bad">{err}</p> : <Skeleton rows={5}/>;
   const kind = a => ["SELECTED", "APPLIED", "WAITLISTED", "NOT_SELECTED"].includes(a.status) ? a.status : "NO", n = k => rows.filter(a => kind(a) === k).length;
   const lists = LISTS.filter(([k]) => n(k) > 0), now = lists.some(([k]) => k === list) ? list : lists[0]?.[0], word = q.trim().toLowerCase(), can = ["APPLICATIONS_CLOSED", "ALLOCATED", "ONGOING"].includes(ev.status), seatsOut = ["ALLOCATED", "ONGOING"].includes(ev.status);
@@ -234,6 +243,10 @@ const readHomes = text => String(text || "").split(/\r?\n/).map(l => l.trim()).f
 const local = iso => iso ? localInput(new Date(iso)) : "";
 /** Two days before the start; closer to it when there is less time. */
 const closing = start => { const s = +new Date(start), now = Date.now(); return localInput(new Date(s - 48 * 36e5 > now ? s - 48 * 36e5 : s - 6 * 36e5 > now ? s - 6 * 36e5 : now + Math.max(0, s - now) / 2)); };
+
+/** The closing time when it is opened again: the old one if it is far enough away, else 48, 24 or 6 hours before the start (the same rule as the server). */
+const reopenUntil = ev => { const s = +new Date(ev.startAt), now = Date.now(), h = 36e5;
+  return new Date([+new Date(ev.applyDeadline), s - 48 * h, s - 24 * h, s - 6 * h].find(t => t > now + 3 * h && t <= s) ?? now + (s - now) / 2).toISOString(); };
 
 function EventForm({ me, ev, onBack, onSaved }) {
   const lead = me.role === "ZONE_INCHARGE", locked = !!ev && ["APPLICATIONS_CLOSED", "ALLOCATED"].includes(ev.status), form = useRef(null);

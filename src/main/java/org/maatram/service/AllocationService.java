@@ -51,6 +51,11 @@ public class AllocationService {
     private void notifyUser(User u, String type, Event e, String msg) {
         notifications.save(new Notification(u.getId(), type, e.getId(), msg));
     }
+    private static final Set<String> ASKED = Set.of("ALLOCATION_SELECTED", "ALLOCATION_WAITLISTED", "PROMOTED", "MANUAL_ADD", "CONFIRM_REMINDER", "OPEN_SEAT", "STILL_FREE", "EVENT_UPDATED", "SEAT_RELEASED");
+    /** The student has answered: what we asked about this volunteering does not pop up again. */
+    void settled(User u, Event e) {
+        for (Notification n : notifications.findByUserIdAndEventIdAndReadAtIsNull(u.getId(), e.getId())) if (ASKED.contains(n.getType())) { n.setReadAt(Instant.now()); notifications.save(n); }
+    }
     private void log(Long actor, String action, Event e, String before, String after, String reason) {
         audit.save(new AuditLog(actor, action, "event", e.getId(), before, after, reason));
     }
@@ -86,6 +91,7 @@ public class AllocationService {
             applications.save(a);
             log(student.getId(), "SEAT_CONFIRMED", e, null, "student=" + student.getId(), null);
         }
+        settled(student, e);
         return a;
     }
 
@@ -456,6 +462,7 @@ public class AllocationService {
         // giving up a seat less than 24 hours before the start counts against the student (see penalty())
         if (before == ApplicationStatus.SELECTED && Instant.now().isAfter(e.getStartAt().minus(24, ChronoUnit.HOURS))) a.setLateDrop(true);
         applications.save(a);
+        settled(student, e);
         log(student.getId(), "STUDENT_DECLINED", e, "student=" + student.getId() + " " + before,
                 "student=" + student.getId() + " WITHDRAWN", "Declined by student");
         if (before == ApplicationStatus.SELECTED) promoteNext(e, "Spot freed: student " + student.getId() + " declined");
@@ -512,6 +519,7 @@ public class AllocationService {
         a = applications.save(a);
         Long taken = a.getId();
         bookCredits(applications.findByEvent(e), pointsByStudent(), x -> x.getId().equals(taken));       // the others keep what they earned
+        settled(student, e);
         log(student.getId(), "OPEN_SEAT_TAKEN", e, null, "student=" + student.getId() + " SELECTED", "First to say yes");
         return a;
     }

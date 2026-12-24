@@ -51,8 +51,8 @@ const ago = iso => {
   return min < 1 ? "now" : min < 60 ? `${min} min ago` : min < 1440 ? `${Math.round(min / 60)} h ago` : min < 10080 ? `${Math.round(min / 1440)} d ago` : fmt(iso).split(",")[0];
 };
 function Bell({ onOpen }) {
-  const [open, setOpen] = useState(false), [data, setData] = useState({ unread: 0, items: [] }), box = useRef(null);
-  const load = async () => { try { setData(await api("/api/notifications", { quiet: true })); } catch {} };
+  const [open, setOpen] = useState(false), [data, setData] = useState({ unread: 0, items: null }), [failed, setFailed] = useState(false), box = useRef(null);
+  const load = async () => { try { setData(await api("/api/notifications", { quiet: true })); setFailed(false); } catch { setFailed(true); } };
   useWhileVisible(load, 60000);
   useEffect(() => {
     if (!open) return;
@@ -71,7 +71,7 @@ function Bell({ onOpen }) {
       {data.unread > 0 && <i>{data.unread > 9 ? "9+" : data.unread}</i>}</button>
     {open && <div className="bellBox" role="dialog" aria-label="Notifications">
       <header><b>Notifications</b>{data.unread > 0 && <button type="button" onClick={() => tell("/api/notifications/read-all")}>Mark all read</button>}</header>
-      {data.items.length === 0 ? <p>You are all caught up.</p> : <ul>{data.items.map(n => <li key={n.id}><button type="button" className={n.readAt ? "" : "new"} onClick={() => pick(n)}><span>{n.message}</span><small>{ago(n.createdAt)}</small></button></li>)}</ul>}
+      {!data.items ? <p>{failed ? <>Your messages could not be loaded. <button type="button" className="again" onClick={load}>Try again</button></> : "One moment…"}</p> : data.items.length === 0 ? <p>You are all caught up.</p> : <ul>{data.items.map(n => <li key={n.id}><button type="button" className={n.readAt ? "" : "new"} onClick={() => pick(n)}><span>{n.message}</span><small>{ago(n.createdAt)}</small></button></li>)}</ul>}
     </div>}
   </div>;
 }

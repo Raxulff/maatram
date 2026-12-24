@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, fresh, last, localDate, Notice, safeUrl, showTick, Skeleton, starPath, useMedia } from "./shared.jsx";
+import { api, Failed, fresh, last, localDate, Notice, safeUrl, showTick, Skeleton, starPath, useMedia } from "./shared.jsx";
 import { Shell, useHashTab } from "./shell.jsx";
 import { TodayCards, useToday } from "./checkin.jsx";
 import { CATEGORIES, CAT_ICONS, contribMeta, CountUp, DeleteAccount, YearSummary } from "./parts.jsx";
@@ -52,10 +52,12 @@ function PickList({ items, value, onPick, placeholder, render = x => x, keyOf = 
     </div>
   </div>;
 }
-function ProfileForm({ onCreated }) {
+/** start: a profile the anchor sent back. Everything is filled in, so the student only corrects what is wrong. */
+function ProfileForm({ onCreated, start, onCancel }) {
   const thisYear = new Date().getFullYear();
   const [step, setStep] = useState(0);
-  const [form, setForm] = useState({ name: "", phone: "", college: "", degree: "", branch: "", batchStart: null, lateral: false });
+  const [form, setForm] = useState(() => start ? { name: start.name || "", phone: start.phone || "", college: start.college || "", degree: start.degree || "", branch: start.branch || "", batchStart: start.batchStart || null,
+    lateral: !!start.batchStart && start.batchEnd - start.batchStart < (COURSES_FALLBACK.find(c => c.degree === start.degree)?.years ?? 0) } : { name: "", phone: "", college: "", degree: "", branch: "", batchStart: null, lateral: false });
   const [colleges, setColleges] = useState([]);
   const [courses, setCourses] = useState(COURSES_FALLBACK);
   const [notice, setNotice] = useState(""); const [saving, setSaving] = useState(false);
@@ -83,7 +85,7 @@ function ProfileForm({ onCreated }) {
     if (!form.batchStart) { setNotice("Tap the year you joined college."); return; }
     setSaving(true); setNotice("");
     try {
-      await api("/api/student/profile", { method: "POST", body: JSON.stringify({
+      await api("/api/student/profile", { method: start ? "PUT" : "POST", body: JSON.stringify({
         name: form.name.trim(), degree: form.degree, branch: form.branch, college: form.college,
         batchStart: form.batchStart, batchEnd: endYear, lateral: form.lateral, phone: form.phone.replace(/[\s-]/g, "") }) });
       showTick("Profile sent to your anchor");
@@ -91,7 +93,8 @@ function ProfileForm({ onCreated }) {
     } catch (err) { setNotice(err.message); } finally { setSaving(false); }
   }
   return <div className="onboardForm obWizard">
-    <div className="obHead"><p className="eyebrow">Welcome to Maatram</p><h2>Set up your profile</h2><p className="muted">Four quick steps. Your college anchor checks it once, then the volunteering opens for you.</p></div>
+    {start ? <div className="obHead"><h2>Correct your profile</h2><p className="muted">{start.rejectReason ? <>Your anchor wrote: <b>{start.rejectReason}</b></> : "Correct what is wrong. The rest can stay as it is."}</p></div>
+      : <div className="obHead"><p className="eyebrow">Welcome to Maatram</p><h2>Set up your profile</h2><p className="muted">Four quick steps. Your college anchor checks it once, then the volunteering opens for you.</p></div>}
     <ol className="obSteps">{STEPS.map((s, i) => <li key={s} className={i < step ? "done" : i === step ? "on" : ""}><b>{i < step ? "✓" : i + 1}</b><span>{s}</span></li>)}</ol>
     <div className="obBody" key={step}>
       {step === 0 && <div className="onboardGrid">
@@ -116,11 +119,11 @@ function ProfileForm({ onCreated }) {
     </div>
     {notice && <p className="formError">{notice}</p>}
     <div className="obNav">
-      {step > 0 && <button type="button" className="btn" onClick={() => { setNotice(""); setStep(step - 1); }}>&larr; Back</button>}
+      {step > 0 ? <button type="button" className="btn" onClick={() => { setNotice(""); setStep(step - 1); }}>&larr; Back</button> : onCancel && <button type="button" className="btn" onClick={onCancel}>Cancel</button>}
       {step < 3 ? <button type="button" className="primaryButton" onClick={next}>Next &rarr;</button>
         : <button type="button" className="primaryButton" disabled={saving || !form.batchStart} onClick={submit}>{saving ? "Sending..." : "Send to my anchor"}</button>}
     </div>
-    <p className="onboardHint">These details are set once. Your college anchor checks them before the volunteering opens for you.</p>
+    <p className="onboardHint">{start ? "Your anchor checks it again, and we tell you at once." : "These details are set once. Your college anchor checks them before the volunteering opens for you."}</p>
   </div>;
 }
 function AccountSettings({ profile, me, onChanged }) {
@@ -678,7 +681,8 @@ export default function StudentDashboard({ me, onLogout, top }) {
       else setLoadState("error");                                            // network / server problem: never show the sign-up form
     }
   }
-  const more = () => { api("/api/student/contributions").then(setContributions).catch(() => {}); api("/api/student/contacts").then(setContacts).catch(() => {}); };
+  const [lost, setLost] = useState(false), [correct, setCorrect] = useState(false);
+  const more = () => { api("/api/student/contributions").then(l => { setContributions(l); setLost(false); }).catch(() => setLost(true)); api("/api/student/contacts").then(setContacts).catch(() => {}); };
   const reload = () => { load(); more(); };
   useEffect(reload, []);
   useEffect(() => { const t = setTimeout(() => import("./planner.jsx").catch(() => {}), 2000); return () => clearTimeout(t); }, []);        // so the calendar opens at once
@@ -689,11 +693,13 @@ export default function StudentDashboard({ me, onLogout, top }) {
     .filter(([k])=>!(k==="contribution" && verified));   // once verified, contributions come from the volunteering itself
   const frame = { top, onLogout, title: "Student planner", person: profile?.name || me.name, detail: profile?.college || me.college };
   if (loadState==="none") return <Shell {...frame}><ProfileForm onCreated={reload}/></Shell>;
+  if (profile?.status === "REJECTED" && correct) return <Shell {...frame}><ProfileForm start={profile} onCancel={() => setCorrect(false)} onCreated={() => { setCorrect(false); reload(); window.scrollTo(0, 0); }}/></Shell>;
   if (!profile) return <Shell {...frame} items={NAV} tab={tab} go={goTab}><TodayCards key="today" today={today} load={loadToday} onOpen={id => goTab("events", String(id))}/>{loadState==="error"
     ? <section className="panel"><p className="formError">Could not reach the server. Your details are safe.</p><button className="btn primary" onClick={()=>{setLoadState("loading");reload();}}>Try again</button></section> : <section className="panel"><Skeleton rows={4}/></section>}</Shell>;
   return <Shell {...frame} items={NAV} tab={tab} go={goTab} story={<GrowStory key={tab}/>} onNotice={n => goTab("events", String(n.eventId))}>
     {!celebrate && calm && profile.status==="VERIFIED" && <AnnouncementPopup onOpenEvent={id => goTab("events", String(id))}/>}
     {celebrate && <Celebration name={(profile.name||"").split(" ")[0]} onDone={()=>{ localStorage.setItem(celebKey,"1"); setCelebrate(false); setTab("events"); }}/>}
+    {profile.status === "REJECTED" && <section className="nu card sentBack" role="status"><div><h2>Your anchor sent your profile back</h2><p>{profile.rejectReason || "Something in it is not right yet."}</p></div><button type="button" className="b dark" onClick={() => { setCorrect(true); window.scrollTo(0, 0); }}>Correct it</button></section>}
     {!celebrate && <TodayCards key="today" today={today} load={loadToday} onOpen={id => goTab("events", String(id))}/>}
     {tab==="settings" && <section className="panel settingsPanel">
       <p className="eyebrow">Settings</p><h2>Your details</h2>
@@ -824,7 +830,7 @@ export default function StudentDashboard({ me, onLogout, top }) {
         </div>
       </header>
       {notice && <Notice text={notice} onClose={()=>setNotice("")}/>}
-      {mine===null ? <Skeleton rows={3}/> : contributions.filter(c=>c.kind==="PREVIOUS").length===0
+      {mine===null ? (lost ? <Failed onRetry={reload}/> : <Skeleton rows={3}/>) : contributions.filter(c=>c.kind==="PREVIOUS").length===0
         ? <ContributionWizard draftKey={`maatram_contrib_draft_${me?.id||me?.email||""}`} onSubmitted={()=>{ reload(); window.scrollTo(0,0); }}/>
         : <>
           <SubmittedView profile={profile} contributions={contributions}/>
@@ -833,7 +839,7 @@ export default function StudentDashboard({ me, onLogout, top }) {
     </div>}
     {tab==="profile" && <OutsideVolunteering locked={profile.status!=="VERIFIED"} list={contributions.filter(c=>c.kind==="OUTSIDE")} onAdded={reload}/>}
     {tab==="availability" && <Suspense fallback={<Skeleton rows={4}/>}><Planner onOpen={id => goTab("events", String(id))}/></Suspense>}
-    {tab==="events" && (profile.status==="VERIFIED" ? <StudentEvents spocFor={stats.spocFor||[]} onSetAvailability={()=>setTab("availability")} openId={sub} onOpen={id=>goTab("events", String(id))} onBack={()=>goTab("events")}/> :
+    {tab==="events" && (profile.status==="VERIFIED" ? <StudentEvents spocFor={stats.spocFor||[]} onSetAvailability={()=>setTab("availability")} openId={sub} onOpen={id=>goTab("events", String(id))} onBack={()=>goTab("events")} onLost={()=>goTab("events", null, true)}/> :
       <WaitingForVerification status={profile.status} onProfile={()=>setTab("profile")}/>)}
   </Shell>;
 }

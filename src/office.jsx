@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, askConfirm, fresh, last, askText, downloadFile, ExcelButton, fmt, longDay, niceDay, Notice, pct, safeUrl, showTick, shownEmail, Skeleton, useBackToClose } from "./shared.jsx";
+import { api, askConfirm, Failed, fresh, last, askText, downloadFile, ExcelButton, fmt, longDay, niceDay, Notice, pct, safeUrl, showTick, shownEmail, Skeleton, useBackToClose } from "./shared.jsx";
 import { Shell, useHashTab } from "./shell.jsx";
 import { Badge, CAT_ICONS, contribMeta, DateTile, Ico, CountUp, DeleteAccount, EAGER, eagerName, Kpi, PageHead, STATUS_TEXT, TickMark, YearSummary } from "./parts.jsx";
 import OfficeVolunteering from "./office-events.jsx";
@@ -28,9 +28,10 @@ function RoleFlow({ role }) {
 }
 function OfficeHome({ me, goTo }) {
   const [h, setH] = useState(() => last("/api/office/home")); const [msg, setMsg] = useState(""); const [busy, setBusy] = useState(false);
-  useEffect(() => { fresh("/api/office/home", { quiet: !!h }).then(setH).catch(() => setH(x => x || { contacts: [], colleges: [] })); }, []);
+  const [failed, setFailed] = useState(false), load = () => fresh("/api/office/home", { quiet: !!h }).then(x => { setH(x); setFailed(false); }).catch(() => setFailed(true));
+  useEffect(() => { load(); }, []);
   const isAnchor = me.role === "ANCHOR";
-  if (!h) return <section className="panel"><Skeleton rows={4}/></section>;
+  if (!h) return failed ? <Failed onRetry={load}/> : <section className="panel"><Skeleton rows={4}/></section>;
   const todo = isAnchor ? h.pendingProfiles || 0 : h.pendingContributions || 0;
   const evs = h.upcomingEvents || [];
   async function remind() {
@@ -53,6 +54,7 @@ function OfficeHome({ me, goTo }) {
       <Kpi label="Ready to volunteer" value={h.availabilitySet} hint={`${pct(h.availabilitySet, h.verified)}% shared free days`}/>
       <Kpi label="Coming up" value={evs.length} hint="volunteering"/>
     </div>
+    {h.samples > 0 && <p className="sampleNote"><b>{h.samples} of these {h.students} students are samples</b> the app made for presentations. {h.students - h.samples} are real.</p>}
     <RoleFlow role={me.role}/>
     <div className="homeGrid">
       <section className="panel">
@@ -84,9 +86,12 @@ function ReviewQueue({ me }) {
   const [profiles, setProfiles] = useState(null); const [contributions, setContributions] = useState(null); const [notice, setNotice] = useState("");
   const [q, setQ] = useState(""); const [college, setCollege] = useState(""); const [busyId, setBusyId] = useState(null);
   const [reviewId, setReviewId] = useState(null); const [viewId, setViewId] = useState(null);
+  const [failed, setFailed] = useState(false);
   async function load() {
-    if (showProfiles) { try { setProfiles(await api("/api/moderator/profiles/pending")); } catch { setProfiles([]); } }
-    try { setContributions(await api("/api/office/contributions/pending")); } catch { setContributions([]); }
+    try {
+      if (showProfiles) setProfiles(await api("/api/moderator/profiles/pending"));
+      setContributions(await api("/api/office/contributions/pending")); setFailed(false);
+    } catch { setFailed(true); }                    // "All caught up" is only said when the server said so
   }
   useEffect(() => { load(); }, []);
   const [rejectId, setRejectId] = useState(null); const [showAll, setShowAll] = useState(false); const [showWork, setShowWork] = useState(false);
@@ -108,9 +113,10 @@ function ReviewQueue({ me }) {
   return <>
     <PageHead art="shield" kicker="Verification" title={isZone ? "Contributions to review" : "Students to verify"}
       sub={isZone ? `${me.zone} · accept real volunteering, reject with a reason` : `${me.college} · only students of your college appear here`}>
-      <div className="phCount"><b>{isZone ? (contributions || []).length : (profiles || []).length}</b><span>waiting</span></div>
+      <div className="phCount"><b>{(isZone ? contributions : profiles)?.length ?? "–"}</b><span>waiting</span></div>
     </PageHead>
     <Notice text={notice} onClose={() => setNotice("")}/>
+    {failed && <Failed onRetry={load}/>}
     <div className="toolbar">
       <input className="search" placeholder={isZone ? "Search student, college or title" : "Search name, branch or degree"} value={q} onChange={e => setQ(e.target.value)}/>
       {isZone && cColleges.length > 1 && <select className="sel" value={college} onChange={e => setCollege(e.target.value)} aria-label="Filter by college">
@@ -119,7 +125,7 @@ function ReviewQueue({ me }) {
 
     {showProfiles && <section className="panel">
       <h3 className="secTitle">Student profiles <span className="countPill">{pList.length}</span></h3>
-      {profiles === null ? <Skeleton/> : pList.length === 0 ? <div className="allDone"><span>&#10003;</span><b>All caught up</b><p>No student is waiting for verification.</p></div> :
+      {profiles === null ? !failed && <Skeleton/> : pList.length === 0 ? <div className="allDone"><span>&#10003;</span><b>All caught up</b><p>No student is waiting for verification.</p></div> :
         <>{!q.trim() && !showAll && <div className="focusIntro"><b>One student at a time.</b> Open the profile, tick the checklist, decide. The next student opens by itself.</div>}
         <div className="cardList">{(q.trim() || showAll ? pList : pList.slice(0, 1)).map(p => <article className={`qCard qClick ${!q.trim() && !showAll ? "focusCard" : ""}`} key={p.id} role="button" tabIndex={0} onClick={() => setReviewId(p.id)} onKeyDown={e => { if (e.key === "Enter") setReviewId(p.id); }}>
           <span className="cAvatar lg">{p.name.split(" ").map(x => x[0]).slice(0, 2).join("").toUpperCase()}</span>
@@ -138,7 +144,7 @@ function ReviewQueue({ me }) {
     <section className="panel">
       <h3 className="secTitle">{isZone ? "Volunteering to check" : "Previous contributions to check"} <span className="countPill">{cList.length}</span>
         <small className="muted">{isZone ? "outside-Maatram claims from your zone" : "the one-time entries your students made before verification"}</small></h3>
-      {contributions === null ? <Skeleton/> : cList.length === 0 ? <div className="allDone"><span>&#10003;</span><b>All caught up</b><p>No contribution is waiting.</p></div> :
+      {contributions === null ? !failed && <Skeleton/> : cList.length === 0 ? <div className="allDone"><span>&#10003;</span><b>All caught up</b><p>No contribution is waiting.</p></div> :
         <div className="cardList">{cList.map(c => <article className="qCard" key={c.id}>
           <span className={`cIcon c-${(c.category || "OTHER").toLowerCase()}`}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={CAT_ICONS[c.category] || CAT_ICONS.OTHER}/></svg></span>
           <div className="qMain"><strong>{c.title}</strong>
@@ -163,7 +169,8 @@ function ReviewQueue({ me }) {
 function StudentDirectory({ me }) {
   const [rows, setRows] = useState(() => last("/api/office/students")); const [q, setQ] = useState(""); const [st, setSt] = useState("ALL");
   const [openId, setOpenId] = useState(null); const [notice, setNotice] = useState(""); const [limit, setLimit] = useState(60);
-  async function load() { try { setRows(await fresh("/api/office/students", { quiet: !!rows })); } catch (e) { setNotice(e.message); setRows(r => r || []); } }
+  const [failed, setFailed] = useState(false);
+  async function load() { try { setRows(await fresh("/api/office/students", { quiet: !!rows })); setFailed(false); } catch { setFailed(true); } }
   useEffect(() => { load(); }, []);
   useEffect(() => { setLimit(60); }, [q, st]);
   const tone = { VERIFIED: "green", PENDING: "amber", REJECTED: "red" };
@@ -175,19 +182,19 @@ function StudentDirectory({ me }) {
     .sort((a, b) => a.name.localeCompare(b.name));
   const count = k => all.filter(r => k === "ALL" || r.status === k).length;
   return <>
-    <PageHead art="people" kicker="Students" title="Your students" sub={`${scope} · ${all.length} student${all.length === 1 ? "" : "s"} · tap a student to see their profile and contributions`}/>
+    <PageHead art="people" kicker="Students" title="Your students" sub={`${scope} · ${rows ? `${all.length} student${all.length === 1 ? "" : "s"}${all.some(r => r.sample) ? `, ${all.filter(r => r.sample).length} of them samples` : ""} · ` : ""}tap a student to see their profile and contributions`}/>
     <Notice text={notice} onClose={() => setNotice("")}/>
     <section className="panel">
       <div className="bigSearch"><span aria-hidden="true">&#8981;</span><input placeholder="Search by name, college, branch, degree or batch..." value={q} onChange={e => setQ(e.target.value)}/>{q && <button type="button" className="toastClose" aria-label="Clear" onClick={() => setQ("")}>&#10005;</button>}</div>
       <div className="segTabs dirTabs" role="tablist">{[["ALL", "All"], ["VERIFIED", "Verified"], ["PENDING", "Waiting"], ["REJECTED", "Rejected"]].map(([k, label]) =>
         <button type="button" role="tab" aria-selected={st === k} key={k} className={st === k ? "on" : ""} onClick={() => setSt(k)}>{label}<b>{count(k)}</b></button>)}</div>
-      {rows === null ? <Skeleton rows={6}/> : list.length === 0 ? <p className="muted center">{q ? `No students match "${q}".` : "No students here yet."}</p> :
+      {rows === null ? (failed ? <Failed onRetry={load}/> : <Skeleton rows={6}/>) : list.length === 0 ? <p className="muted center">{q ? `No students match "${q}".` : "No students here yet."}</p> :
         <>
           <p className="muted resultCount">{list.length} student{list.length === 1 ? "" : "s"}{q || st !== "ALL" ? " found" : ""}</p>
           <ul className="rows dirList">{list.slice(0, limit).map(r => <li key={r.id}>
             <button type="button" className="dirRow" onClick={() => setOpenId(r.id)}>
               <span className="cAvatar">{r.name.split(" ").map(x => x[0]).slice(0, 2).join("").toUpperCase()}</span>
-              <span className="rowMain grow"><strong>{r.name}</strong>
+              <span className="rowMain grow"><strong>{r.name}{r.sample && <em className="sampleTag">Sample</em>}</strong>
                 <span className="muted">{[r.college, r.degree, r.branch].filter(v => v && v !== "Not provided").join(" · ")}{r.batch ? ` · Batch ${r.batch}` : ""}</span></span>
               <span className="rowStats"><Badge tone={tone[r.status] || "neutral"}>{r.status === "PENDING" ? "WAITING" : r.status}</Badge><span className="muted">{r.verifiedContributions} accepted</span><span className="dirGo" aria-hidden="true">&rsaquo;</span></span>
             </button>
@@ -373,11 +380,10 @@ function EventReport({ id, onClose, say }) {
 function Reports() {
   const [sum, setSum] = useState(null); const [events, setEvents] = useState(null); const [colleges, setColleges] = useState(null);
   const [msg, setMsg] = useState(""); const [openEv, setOpenEv] = useState(null); const [cq, setCq] = useState("");
-  useEffect(() => {
-    api("/api/office/reports/students-summary").then(setSum).catch(e => setMsg(e.message));
-    api("/api/office/reports/events").then(setEvents).catch(() => setEvents([]));
-    api("/api/office/reports/colleges").then(setColleges).catch(() => setColleges([]));
-  }, []);
+  const [failed, setFailed] = useState(false);
+  const load = () => { setFailed(false); const no = () => setFailed(true);
+    api("/api/office/reports/students-summary").then(setSum).catch(no); api("/api/office/reports/events").then(setEvents).catch(no); api("/api/office/reports/colleges").then(setColleges).catch(no); };
+  useEffect(load, []);
   const dl = name => downloadCsv(name).catch(e => setMsg(e.message));
   const Bar = ({ v, t }) => <span className="miniBar" title={`${pct(v, t)}%`}><i style={{ width: `${pct(v, t)}%` }}/></span>;
   const breakdown = (title, obj) => <section className="panel">
@@ -390,8 +396,10 @@ function Reports() {
       <div className="phBtns"><ExcelButton className="btn sm" path="/api/office/export/students.xlsx" name="maatram-students.xlsx" label="Students (Excel)"/><ExcelButton className="btn sm" path="/api/office/reports/events.xlsx" name="maatram-volunteering.xlsx" label="Volunteering (Excel)"/><button className="btn sm" onClick={() => dl("students.csv")}>Students CSV</button><button className="btn sm" onClick={() => dl("events.csv")}>Volunteering CSV</button><button className="btn sm" onClick={() => dl("colleges.csv")}>Colleges CSV</button></div>
     </PageHead>
     <Notice text={msg} onClose={() => setMsg("")}/>
+    {failed && <Failed onRetry={load}/>}
+    {sum?.samples > 0 && <p className="sampleNote"><b>Real or sample?</b> {sum.signedUp} students signed up themselves, {sum.listed} names come from your participant list, and {sum.samples} are samples the app made for presentations. The numbers below count all of them.</p>}
     <div className="kpiRow">
-      <Kpi tone="gold" label="Students" value={sum?.total} hint="All batches"/>
+      <Kpi tone="gold" label="Students" value={sum?.total} hint={sum?.samples ? `${sum.samples} are samples` : "All batches"}/>
       <Kpi label="Verified" value={sum?.verified} hint={sum ? `${pct(sum.verified, sum.total)}% of students` : ""}/>
       <Kpi label="Waiting for anchors" value={sum?.pending}/>
       <Kpi label="Volunteering" value={events?.length} hint={events ? `${events.filter(e => e.status === "COMPLETED").length} finished` : ""}/>
@@ -431,8 +439,29 @@ function MyContact() {
     {err && <p className="formError">{err}</p>}
     <button type="button" className="btn primary" disabled={busy} onClick={save}>{busy ? "Saving..." : "Save"}</button></div>;
 }
+/* New passwords are made on this computer and are easy to read out: bakelo-4821-tirona */
+const SYLLABLES = [..."bdfghjklmnprstvz"].flatMap(c => [..."aeiou"].map(v => c + v));
+const newPassword = () => { const r = crypto.getRandomValues(new Uint32Array(7)), s = i => SYLLABLES[r[i] % SYLLABLES.length]; return `${s(0)}${s(1)}${s(2)}-${String(r[3] % 10000).padStart(4, "0")}-${s(4)}${s(5)}${s(6)}`; };
+function NewPasswords({ list, me }) {
+  const [n, setN] = useState(null), [msg, setMsg] = useState(""), others = list.filter(o => o.active && o.id !== me.id);
+  if (!others.length) return null;
+  async function all() {
+    if (!(await askConfirm(`${others.length} officials get a new password and are signed out. The old passwords stop working at once. You get a file with the new ones: hand them out, then delete the file.`, { title: "New passwords for everybody?", confirmText: "Make new passwords", danger: true }))) return;
+    const rows = []; let bad = ""; setMsg("");
+    for (const o of others) {
+      setN(rows.length); const password = newPassword();
+      try { await api(`/api/office/staff/${o.id}/password`, { method: "POST", body: JSON.stringify({ password }) }); rows.push([ROLE_LABEL[o.role] || o.role, o.college || o.zone || "", o.name || "", o.email, password]); }
+      catch (e) { bad = e.message; break; }
+    }
+    const cell = v => `"${String(v).replace(/"/g, '""')}"`, a = document.createElement("a");
+    if (rows.length) { a.href = URL.createObjectURL(new Blob(["\uFEFF" + [["Role", "College or zone", "Name", "Sign-in email", "New password"], ...rows].map(r => r.map(cell).join(",")).join("\r\n")], { type: "text/csv" })); a.download = "maatram-new-passwords.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 3000); }
+    setN(null); setMsg(bad ? `Stopped after ${rows.length} of ${others.length}: ${bad} The file has the ones that are done. Press the button again for the rest.` : `${rows.length} new passwords are in the file you just got. Now change your own under Settings.`);
+  }
+  return <section className="panel"><h3 className="secTitle">New passwords</h3><p className="muted">If somebody saw the password list, give every official a new password in one go. You get a file to hand out.</p>
+    <button type="button" className="btn" disabled={n !== null} onClick={all}>{n !== null ? `${n} of ${others.length} done…` : `New passwords for all ${others.length}`}</button>{msg && <p className="joinMsg ok" role="status">{msg}</p>}</section>;
+}
 const ROLE_LABEL = { MODERATOR: "Moderator", ANCHOR: "Anchor", ZONE_INCHARGE: "Zone in-charge", SITE_INCHARGE: "Site in-charge" };
-function StaffAdmin() {
+function StaffAdmin({ me }) {
   const blank = { role: "ANCHOR", college: "", zone: "", email: "", password: "" };
   const [form, setForm] = useState(blank); const [emailTouched, setEmailTouched] = useState(false);
   const [notice, setNotice] = useState("");
@@ -486,6 +515,7 @@ function StaffAdmin() {
             {o.role !== "MODERATOR" && <button type="button" className="btn sm danger" onClick={() => remove(o)}>Delete</button>}</span></>}
       </li>)}</ul>}
     </section>
+    {list && <NewPasswords list={list} me={me}/>}
     <section className="panel"><h3 className="secTitle">New official</h3>
       <p className="muted">They sign in on the same officials page. Each college has one anchor and each zone has one in-charge.</p>
       <form onSubmit={create} className="formGrid">
@@ -533,7 +563,7 @@ function ModeratorProfile({ goTo }) {
   const g = p.glance || {};
   const since = p.memberSince ? new Date(p.memberSince).toLocaleDateString("en-IN", { month: "long", year: "numeric" }) : "";
   const job = [p.jobTitle, p.company].filter(Boolean).join(" at ");
-  const tiles = [["Volunteering organised", p.eventsOrganised], ["Students", g.students], ["Waiting for verification", g.waiting], ["Colleges", g.colleges]];
+  const tiles = [["Volunteering organised", p.eventsOrganised], [g.samples ? `Students, ${g.samples} are samples` : "Students", g.students], ["Waiting for verification", g.waiting], ["Colleges", g.colleges]];
   return <section className="profileCard fancy modProfile">
     <header className="pcBanner">
       <div className="pcAvatar">{initials}</div>
@@ -594,7 +624,7 @@ function EditOfficialProfile() {
 /* Anchors, zone in-charges and the office send a message; every student they look after gets a pop-up and a phone alert. */
 function OfficeMessages({ me }) {
   const [text, setText] = useState(""); const [busy, setBusy] = useState(false); const [notice, setNotice] = useState(""); const [sent, setSent] = useState(null);
-  const load = () => api("/api/office/messages").then(setSent).catch(() => setSent([]));
+  const [failed, setFailed] = useState(false), load = () => api("/api/office/messages").then(l => { setSent(l); setFailed(false); }).catch(() => setFailed(true));
   useEffect(() => { load(); }, []);
   const who = me.role === "ANCHOR" ? `students of ${me.college}` : me.role === "ZONE_INCHARGE" ? `students of ${me.zone}` : "all students";
   async function send() {
@@ -612,7 +642,7 @@ function OfficeMessages({ me }) {
       <div className="msgBar"><small className="muted">{text.length}/800</small><button type="button" className="joinBtn" disabled={busy || !text.trim()} onClick={send}>{busy ? "Sending..." : "Send to students"}</button></div>
     </section>
     <section className="panel"><h3 className="secTitle">Sent <span className="countPill">{(sent || []).length}</span></h3>
-      {sent === null ? <Skeleton/> : sent.length === 0 ? <p className="muted">No messages yet.</p> :
+      {sent === null ? (failed ? <Failed onRetry={load}/> : <Skeleton/>) : sent.length === 0 ? <p className="muted">No messages yet.</p> :
         <ul className="msgList">{sent.map(m => <li key={m.id}><p>{m.text}</p><small className="muted">{new Date(m.sentAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} · {m.audience} · {m.recipients} students</small></li>)}</ul>}
     </section>
   </>;
@@ -631,7 +661,7 @@ export default function OfficeDashboard({ me, onLogout, top }) {
       {tab === "students" && <StudentDirectory me={me}/>}
       {tab === "attendance" && items.includes(attendance) && <Suspense fallback={<Skeleton/>}><Attendance me={me} sub={sub} go={goTab}/></Suspense>}
       {tab === "messages" && <OfficeMessages me={me}/>}
-      {tab === "staff" && me.role === "MODERATOR" && <StaffAdmin/>}
+      {tab === "staff" && me.role === "MODERATOR" && <StaffAdmin me={me}/>}
       {tab === "reports" && me.role === "MODERATOR" && <Reports/>}
       {tab === "events" && (me.role === "MODERATOR" || me.role === "ZONE_INCHARGE") && <OfficeVolunteering me={me} sub={sub} go={goTab}/>}
       {tab === "settings" && <section className="panel"><p className="eyebrow">Settings</p><h2>Account</h2>

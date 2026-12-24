@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
-import { api, askConfirm, clock, fresh, keep, last, dueText, longDay, Notice, safeUrl, showTick, Skeleton, snack, useMedia } from "./shared.jsx";
+import { api, askConfirm, clock, Failed, fresh, keep, last, dueText, longDay, Notice, safeUrl, showTick, Skeleton, snack, useMedia, useWhileVisible } from "./shared.jsx";
 import { creditText, creditTone, DateTile, EAGER, HeroArt, Ico, inTime, notHeld, Pill, seats, signed, whole } from "./parts.jsx";
 import { kmText } from "./places.js";
 
@@ -29,13 +29,13 @@ function stateOf(ev) {
 
 /* ---------- the list ---------- */
 const LIST = "/api/student/events";
-export function StudentEvents({ spocFor = [], onSetAvailability, openId = null, onOpen, onBack }) {
-  const [events, setEvents] = useState(() => last(LIST)), turn = useRef(0), [notice, setNotice] = useState(""), [older, setOlder] = useState(false), wide = useMedia("(min-width: 900px)");
+export function StudentEvents({ spocFor = [], onSetAvailability, openId = null, onOpen, onBack, onLost }) {
+  const [events, setEvents] = useState(() => last(LIST)), turn = useRef(0), [notice, setNotice] = useState(""), [older, setOlder] = useState(false), [failed, setFailed] = useState(false), wide = useMedia("(min-width: 900px)");
   async function load() {
     const t = turn.current;
-    try { const l = await fresh(LIST, { quiet: !!events }); if (t === turn.current) setEvents(l); else load(); } catch (err) { if (!events) setNotice(err.message); setEvents(e => e || []); }        // an answer sent meanwhile is newer than this list
+    try { const l = await fresh(LIST, { quiet: !!events }); setFailed(false); if (t === turn.current) setEvents(l); else load(); } catch { setFailed(true); }        // an answer sent meanwhile is newer than this list
   }
-  useEffect(() => { load(); }, []);
+  useWhileVisible(load, 120000);
   /** Sends an answer. true = it worked. */
   async function send(id, path, body) {
     try { const v = await api(`/api/student/events/${id}/${path}`, { method: "POST", body: body && JSON.stringify(body) }); turn.current++; setEvents(list => keep(LIST, list.map(e => e.id === id ? { ...e, ...v } : e))); return null; }
@@ -47,15 +47,16 @@ export function StudentEvents({ spocFor = [], onSetAvailability, openId = null, 
   const past = all.filter(e => !going.includes(e) && !left.includes(e) && !now.includes(e)).reverse();
   const current = events && openId && events.find(e => String(e.id) === String(openId)), spoc = e => spocFor.includes(e.title) && e.myStatus === "SELECTED";
   // an old message can lead to something that is over or full by now
-  useEffect(() => { if (events && openId && !current) { setNotice("That volunteering is not open any more. Here is what you can join now."); onBack(); } }, [events, openId, current]);
+  useEffect(() => { if (events && openId && !current) { setNotice("That volunteering is not open any more. Here is what you can join now."); onLost(); } }, [events, openId, current]);
   if (current) return <One key={current.id} ev={current} spoc={spoc(current)} onBack={onBack} send={(path, body) => send(current.id, path, body)} onSetAvailability={onSetAvailability}/>;
   const free = open.filter(isOpen).length + left.length;
   const section = (title, list, hint) => list.length > 0 && <section><h2>{title}{hint && <small>{hint}</small>}</h2><ul className="vtList">{list.map(e => <Ticket key={e.id} ev={e} spoc={spoc(e)} onOpen={() => onOpen(e.id)}/>)}</ul></section>;
   return <div className="nu vol">
-    <header className="volHero"><div><h1>Volunteering for you</h1><p>{events === null ? "One moment…" : free ? <><b>{free}</b> {free === 1 ? "is" : "are"} open now. One tap says yes.</> : "We tell you as soon as something opens."}</p></div>{wide && <HeroArt kind="ticket"/>}</header>
+    <header className="volHero"><div><h1>Volunteering for you</h1><p>{events === null ? (failed ? "We could not load it yet." : "One moment…") : free ? <><b>{free}</b> {free === 1 ? "is" : "are"} open now. One tap says yes.</> : "We tell you as soon as something opens."}</p></div>{wide && <HeroArt kind="ticket"/>}</header>
     <Notice text={notice} onClose={() => setNotice("")}/>
     {onSetAvailability && <Nudge onSet={onSetAvailability}/>}
-    {events === null ? <Skeleton/> : !all.length ? <section className="card empty"><h2>No volunteering right now</h2><p>As soon as something new opens, it shows up here and we tell you.</p></section> : <>
+    {failed && events && <p className="note" role="status">This is what we knew last time. It updates by itself when the internet is back.</p>}
+    {events === null ? (failed ? <Failed onRetry={load}/> : <Skeleton/>) : !all.length ? <section className="card empty"><h2>No volunteering right now</h2><p>As soon as something new opens, it shows up here and we tell you.</p></section> : <>
       {section("You are going", going)}
       {section("Seats left", left, "the first yes gets it")}
       {section("Open now", open)}
@@ -226,7 +227,7 @@ function Details({ ev }) {
 /* ---------- who is going ---------- */
 function Who({ ev }) {
   const [rows, setRows] = useState(null), [all, setAll] = useState(false), done = given(ev), fair = ev.priority !== "MORE_POINTS";
-  useEffect(() => { api(`/api/student/events/${ev.id}/board`, { quiet: true }).then(setRows).catch(() => setRows([])); }, [ev.id, ev.myResponse, ev.myEagerness, ev.myStatus]);
+  useEffect(() => { api(`/api/student/events/${ev.id}/board`, { quiet: true }).then(setRows).catch(() => setRows([])); }, [ev.id, ev.myResponse, ev.myEagerness, ev.myStatus, ev.joined, ev.status]);
   const list = (rows || []).filter(r => !done || r.outcome !== "OUT" || r.me), me = list.find(r => r.me), going = list.filter(r => r.outcome === "SEAT"), shown = all ? list : list.filter((r, i) => i < 8 || r.me);
   const line = me && (me.outcome === "SEAT" ? (done ? null : <>You are number <b>{me.position}</b>. Right now you would get a seat.</>)
     : me.outcome === "WAITING" ? (done ? <>You are number <b>{me.position - going.length}</b> on the waiting list.</> : <>You are number <b>{me.position}</b>. Right now you would be on the waiting list.</>)
@@ -261,6 +262,6 @@ function MyCredits({ r }) {
 export function WaitingForVerification({ status, onProfile }) {
   const no = status === "REJECTED";
   return <section className="nu card empty wait"><span className="lockSeal"><Ico n="lock"/></span><h2>{no ? "Your profile was sent back" : "Your anchor checks your profile"}</h2>
-    <p>{no ? "Please ask your college anchor what to correct." : "That happens once. Then all volunteering opens here, and we tell you at once."}</p>
+    <p>{no ? "Correct it above and send it again. Then all volunteering opens here." : "That happens once. Then all volunteering opens here, and we tell you at once."}</p>
     {onProfile && <button type="button" className="b light" onClick={onProfile}>See my profile</button>}</section>;
 }

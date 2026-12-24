@@ -193,6 +193,11 @@ public class AttendanceService {
         return Map.of("status", e.getStatus(), "markedAbsent", absent, "contributionsCreated", created);
     }
 
+    /** The student wrote how many (seeds, homes, calls): their attended volunteering shows that number. */
+    @Transactional
+    public void countDone(Event e, User student, Integer count) {
+        contributions.findFirstByStudentAndSourceAndTitle(student, ContributionSource.APP_ATTENDANCE, contributionTitle(e)).ifPresent(c -> { c.setCount(count); contributions.save(c); });
+    }
     private static String contributionTitle(Event e) { return "Volunteering: " + e.getTitle() + " (#" + e.getId() + ")"; }
 
     /** After completion: PRESENT -> one VERIFIED APP_ATTENDANCE contribution; any other status withdraws it. */
@@ -209,7 +214,8 @@ public class AttendanceService {
             c.setStudent(a.getStudent()); c.setTitle(contributionTitle(e)); c.setDescription("Attended via Maatram app");
             c.setDate(e.getStartAt().atZone(IST).toLocalDate());
             c.setSource(ContributionSource.APP_ATTENDANCE); c.setStatus(ContributionStatus.VERIFIED);
-            c.setKind(ContributionKind.CURRENT); c.setVerifiedBy(actorId); c.setVerifiedAt(Instant.now());
+            c.setKind(ContributionKind.CURRENT); c.setCategory(EventKinds.of(e)); c.setYear(c.getDate().getYear()); c.setVerifiedBy(actorId);
+            applications.findByEventAndStudent(e, a.getStudent()).ifPresent(app -> c.setCount(app.getReportCount())); c.setVerifiedAt(Instant.now());
             contributions.save(c);
             notifications.save(new Notification(a.getStudent().getId(), "CONTRIBUTION", e.getId(),
                     "Your attendance at " + e.getTitle() + " was added as a verified contribution."));

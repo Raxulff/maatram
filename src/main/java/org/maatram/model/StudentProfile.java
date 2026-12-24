@@ -27,6 +27,8 @@ public class StudentProfile {
     @Enumerated(EnumType.STRING) @Column(nullable=false)
     private ProfileStatus status = ProfileStatus.PENDING;
     private Long verifiedBy;
+    /** Why the anchor sent the profile back; empty again once the student has corrected it. */
+    @Column(length=500) private String rejectReason;
     private Instant verifiedAt;
 
     public Long getId() { return id; }
@@ -47,6 +49,7 @@ public class StudentProfile {
     public Integer getBatchStart() { return batchStart; } public void setBatchStart(Integer v) { this.batchStart = v; }
     public Integer getBatchEnd() { return batchEnd; } public void setBatchEnd(Integer v) { this.batchEnd = v; }
     public ProfileStatus getStatus() { return status; } public void setStatus(ProfileStatus status) { this.status = status; }
+    public String getRejectReason() { return rejectReason; } public void setRejectReason(String v) { rejectReason = v == null || v.length() <= 500 ? v : v.substring(0, 500); }
     public Long getVerifiedBy() { return verifiedBy; } public void setVerifiedBy(Long verifiedBy) { this.verifiedBy = verifiedBy; }
     public Instant getVerifiedAt() { return verifiedAt; } public void setVerifiedAt(Instant verifiedAt) { this.verifiedAt = verifiedAt; }
 }

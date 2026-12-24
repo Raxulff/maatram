@@ -78,8 +78,9 @@ public class UserController {
         m.put("email",u.getEmail()); m.put("memberSince",u.getCreatedAt());
         // a short summary of the whole workspace, and what this person did most recently
         java.util.Map<String,Object> glance=new java.util.LinkedHashMap<>();
-        glance.put("students",profiles.count());
-        glance.put("waiting",profiles.findByStatus(org.maatram.model.ProfileStatus.PENDING).size());
+        var students=profiles.findAll().stream().filter(p -> !org.maatram.service.Who.hidden(p.getUser())).toList();
+        glance.put("students",students.size()); glance.put("samples",students.stream().filter(p -> org.maatram.service.Who.sample(p.getUser())).count());
+        glance.put("waiting",students.stream().filter(p -> p.getStatus()==org.maatram.model.ProfileStatus.PENDING).count());
         glance.put("colleges",collegeRepo.count());
         glance.put("officials",users.officials().size());
         glance.put("events",events.count());

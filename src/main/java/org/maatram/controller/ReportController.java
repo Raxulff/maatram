@@ -35,20 +35,22 @@ public class ReportController {
     }
 
     private static String norm(String v) { return org.maatram.service.Names.key(v); }
-
+    /** Every student who counts: deleted accounts, the demo tour and guests of a practice run do not. */
+    private List<StudentProfile> students() { return profiles.findAll().stream().filter(p -> !org.maatram.service.Who.hidden(p.getUser())).toList(); }
 
     // ---------- overview ----------
     @GetMapping("/overview")
     public Map<String, Object> overview() {
         Map<String, Object> out = new LinkedHashMap<>();
         Map<String, Long> students = new LinkedHashMap<>();
-        students.put("total", (long) profiles.count());
-        for (ProfileStatus s : ProfileStatus.values()) students.put(s.name().toLowerCase(), (long) profiles.findByStatus(s).size());
+        List<StudentProfile> all = students();
+        students.put("total", (long) all.size());
+        for (ProfileStatus s : ProfileStatus.values()) students.put(s.name().toLowerCase(), all.stream().filter(p -> p.getStatus() == s).count());
         out.put("students", students);
 
         Map<String, Long> volunteering = new LinkedHashMap<>();
         Map<String, Long> seedsByArea = new LinkedHashMap<>();
-        for (StudentProfile p : profiles.findAll()) {
+        for (StudentProfile p : all) {
             if (p.getVolunteeringType() != null) volunteering.merge(p.getVolunteeringType().name(), 1L, Long::sum);
             if (p.getVolunteeringType() == VolunteeringType.PALM_SEED && p.getVolunteeringDetails() != null) {
                 try {
@@ -110,7 +112,7 @@ public class ReportController {
     // ---------- per college ----------
     private List<Map<String, Object>> collegeRows() {
         Map<String, Map<String, Object>> by = new TreeMap<>();
-        for (StudentProfile p : profiles.findAll()) {
+        for (StudentProfile p : students()) {
             String key = norm(p.getCollege());
             Map<String, Object> r = by.computeIfAbsent(key, k -> {
                 Map<String, Object> m = new LinkedHashMap<>();
@@ -135,9 +137,9 @@ public class ReportController {
     public Map<String, Object> studentsSummary() {
         Map<String, String> zones = zoneByCollege();
         Map<String, Map<String, Long>> byBatch = new TreeMap<>(), byZone = new TreeMap<>();
-        long total = 0, verified = 0, pending = 0;
-        for (StudentProfile p : profiles.findAll()) {
-            total++;
+        long total = 0, verified = 0, pending = 0, samples = 0, listed = 0;
+        for (StudentProfile p : students()) {
+            total++; if (org.maatram.service.Who.sample(p.getUser())) samples++; if (org.maatram.service.Who.listed(p.getUser())) listed++;
             boolean v = p.getStatus() == ProfileStatus.VERIFIED, w = p.getStatus() == ProfileStatus.PENDING;
             if (v) verified++; if (w) pending++;
             String batch = p.getBatchStart() == null ? "Not given" : p.getBatchStart() + "-" + p.getBatchEnd();
@@ -148,6 +150,7 @@ public class ReportController {
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("total", total); out.put("verified", verified); out.put("pending", pending);
+        out.put("samples", samples); out.put("listed", listed); out.put("signedUp", total - samples - listed);      // which of these are real people
         out.put("byBatch", byBatch); out.put("byZone", byZone);
         return out;
     }
@@ -245,7 +248,7 @@ public class ReportController {
         Instant sixMonths = Instant.now().minus(180, ChronoUnit.DAYS);
         StringBuilder sb = new StringBuilder(line("Name", "Email", "College", "Branch", "Degree", "Volunteering", "Profile status",
                 "Verified contributions", "Volunteering attended", "No-shows (6 months)"));
-        for (StudentProfile p : profiles.findAll()) {
+        for (StudentProfile p : students()) {
             long verified = contributions.findByStudent(p.getUser()).stream().filter(c -> c.getStatus() == ContributionStatus.VERIFIED).count();
             long attended = attendance.findAll().stream().filter(a -> a.getStudent().getId().equals(p.getUser().getId()) && a.completed()).count();
             long noShows = attendance.countByStudentAndStatusAndMarkedAtAfter(p.getUser(), AttendanceStatus.ABSENT, sixMonths);

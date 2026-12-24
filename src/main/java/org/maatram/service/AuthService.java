@@ -119,7 +119,12 @@ public class AuthService {
     }
 
     /** Used when a signed-in student proves they own a new email address. */
-    public void verifyCode(String email, String code) { consumeOtp(email.trim().toLowerCase(), code); }
+    public void verifyCode(String email, String code) {
+        try { consumeOtp(email.trim().toLowerCase(), code); }
+        catch (ResponseStatusException wrong) {        // 401 means "your sign-in is over": a wrong code is not that
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid code".equals(wrong.getReason()) ? "This code is not right. Look at the email again." : wrong.getReason());
+        }
+    }
 
     public String tokenFor(User user) { return jwt.createToken(user.getId(), user.getEmail()); }
 

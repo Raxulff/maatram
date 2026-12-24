@@ -91,6 +91,7 @@ public class StudentService {
     @Transactional
     public StudentProfile updateProfile(User user, ProfileRequest request) {
         StudentProfile profile=getProfile(user);
+        if (profile.getStatus()==ProfileStatus.REJECTED) return sendAgain(profile, request);
         boolean lockedChanged=!java.util.Objects.equals(profile.getName().trim(), request.name()==null?null:request.name().trim())
                 || !norm(profile.getCollege()).equals(norm(request.college()))
                 || !norm(profile.getBranch()).equals(norm(request.branch()))
@@ -104,6 +105,21 @@ public class StudentService {
         requireEditAllowed(profile);
         profile.setPhone(phone); profile.setLastEditedAt(Instant.now());
         return profiles.save(profile);
+    }
+
+    /** The anchor sent the profile back: now everything can be corrected, and it waits for the anchor again. */
+    private StudentProfile sendAgain(StudentProfile profile, ProfileRequest r) {
+        Integer end=r.batchEnd();
+        if (r.batchStart()!=null && end==null) end=batchEnd(r.batchStart(), r.degree(), Boolean.TRUE.equals(r.lateral()));
+        checkBatch(r.batchStart(), end);
+        profile.setName(r.name().trim()); profile.setCollege(r.college()); profile.setBranch(r.branch()); profile.setDegree(r.degree());
+        if (r.batchStart()!=null) { profile.setBatchStart(r.batchStart()); profile.setBatchEnd(end); }
+        String phone=cleanPhone(r.phone());
+        if (phone!=null) profile.setPhone(phone);
+        profile.setStatus(ProfileStatus.PENDING); profile.setRejectReason(null); profile.setVerifiedBy(null); profile.setVerifiedAt(null);
+        StudentProfile saved=profiles.save(profile);
+        notifier.anchorsOfCollege(saved.getCollege(),"PROFILE_WAITING",saved.getName()+" from "+saved.getCollege()+" corrected the profile and is waiting for verification.");
+        return saved;
     }
 
     /** Changing the login email needs a code sent to the new address, and uses the weekly allowance. */

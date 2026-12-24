@@ -153,6 +153,12 @@ public class EventController {
     @PreAuthorize(RUNNERS)
     public Event publish(Authentication auth, @PathVariable Long id) { scoped(auth, id); return service.publish(current(auth), id); }
 
+    public record ReopenRequest(java.time.Instant until) {}
+    /** Closed too early: students can say yes again. */
+    @PostMapping("/api/office/events/{id}/reopen")
+    @PreAuthorize(RUNNERS)
+    public Event reopen(Authentication auth, @PathVariable Long id, @RequestBody(required = false) ReopenRequest r) { scoped(auth, id); return service.reopen(current(auth), id, r == null ? null : r.until()); }
+
     @PostMapping("/api/office/events/{id}/close-applications")
     @PreAuthorize(RUNNERS)
     public Event close(Authentication auth, @PathVariable Long id) { scoped(auth, id); return service.closeApplications(current(auth), id); }

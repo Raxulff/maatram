@@ -184,6 +184,8 @@ export function useMedia(query) {
 export function Skeleton({ rows = 3 }) {
   return <div className="skel" aria-busy="true" aria-label="Loading">{Array.from({ length: rows }).map((_, i) => <div key={i} className="skelRow"><span/><span/><span/></div>)}</div>;
 }
+/** Nothing came from the server: say that, instead of looking empty. */
+export const Failed = ({ onRetry }) => <section className="nu card failed" role="alert"><h2>This could not be loaded</h2><p className="dim">The internet or the server is slow right now. Nothing is lost.</p><button type="button" className="b dark" onClick={onRetry}>Try again</button></section>;
 export const pct = (a, b) => b ? Math.round(a * 100 / b) : 0;
 
 export const dueText = d => new Date(d).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });

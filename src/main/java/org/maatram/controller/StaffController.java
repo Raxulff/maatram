@@ -97,7 +97,7 @@ public class StaffController {
     public Map<String, Object> resetPassword(Authentication auth, @PathVariable Long id, @RequestBody PasswordReset r) {
         User u = official(id);
         if (r.password() == null || r.password().length() < 8 || r.password().length() > 72) throw err(HttpStatus.BAD_REQUEST, "Password must be 8 to 72 characters");
-        u.setPasswordHash(authService.hash(r.password())); users.save(u);
+        u.setPasswordHash(authService.hash(r.password())); u.setSignInsFrom(java.time.Instant.now()); users.save(u);       // whoever knew the old one is signed out
         audit.save(new AuditLog(actor(auth).getId(), "RESET_OFFICIAL_PASSWORD", "USER", u.getId(), null, null, u.getEmail()));
         return Map.of("id", u.getId(), "reset", true);
     }
@@ -200,7 +200,9 @@ public class StaffController {
 
     // ---------- student directory ----------
 
-    private boolean visible(User actor, StudentProfile p) {
+    /** The students this official looks after. Deleted accounts, the demo tour and guests of a practice run are nobody's students. */
+    private boolean visible(User actor, StudentProfile p) { return !org.maatram.service.Who.hidden(p.getUser()) && inArea(actor, p); }
+    private boolean inArea(User actor, StudentProfile p) {
         return switch (actor.getRole()) {
             case MODERATOR -> true;
             case ZONE_INCHARGE -> norm(zoneOfCollege(p.getCollege())).equals(norm(actor.getZone()));
@@ -220,14 +222,14 @@ public class StaffController {
     public Map<String, Object> home(Authentication auth) {
         User me = actor(auth);
         Map<String, Object> out = new LinkedHashMap<>();
-        long students = 0, verified = 0, pending = 0;
+        long students = 0, verified = 0, pending = 0, samples = 0;
         Set<String> myColleges = new TreeSet<>();
         List<User> verifiedUsers = new ArrayList<>();
         Map<Long, StudentProfile> mineByUser = new HashMap<>();      // one pass over the students instead of one query per item
         for (StudentProfile p : profiles.findAll()) {
             if (!visible(me, p)) continue;
             mineByUser.put(p.getUser().getId(), p);
-            students++; if (p.getStatus() == ProfileStatus.VERIFIED) { verified++; verifiedUsers.add(p.getUser()); } if (p.getStatus() == ProfileStatus.PENDING) pending++;
+            students++; if (org.maatram.service.Who.sample(p.getUser())) samples++; if (p.getStatus() == ProfileStatus.VERIFIED) { verified++; verifiedUsers.add(p.getUser()); } if (p.getStatus() == ProfileStatus.PENDING) pending++;
         }
         out.put("availabilitySet", availability.countSet(verifiedUsers));
         // students who cannot be planned for yet: no travel range or no free days ticked
@@ -238,7 +240,7 @@ public class StaffController {
             boolean mine = me.getRole() == Role.MODERATOR || (me.getRole() == Role.ANCHOR ? c.getKind() == ContributionKind.PREVIOUS : c.getKind() != ContributionKind.PREVIOUS);
             if (mine && mineByUser.containsKey(c.getStudent().getId())) waitingContributions++;
         }
-        out.put("students", students); out.put("verified", verified); out.put("pendingProfiles", pending); out.put("pendingContributions", waitingContributions);
+        out.put("students", students); out.put("samples", samples); out.put("verified", verified); out.put("pendingProfiles", pending); out.put("pendingContributions", waitingContributions);
         String zone = me.getRole() == Role.ANCHOR ? zoneOfCollege(me.getCollege()) : me.getZone();
         out.put("zone", zone); out.put("college", me.getCollege());
         List<Map<String, Object>> contacts = new ArrayList<>();
@@ -256,13 +258,14 @@ public class StaffController {
         if (me.getRole() == Role.ZONE_INCHARGE)
             for (College c : collegeRepo.findAll()) if (norm(c.getZone()).equals(norm(zone))) myColleges.add(c.getName());
         out.put("colleges", myColleges);
-        long upcoming = eventRepo.findAll().stream().filter(e -> (e.getStatus() == EventStatus.PUBLISHED || e.getStatus() == EventStatus.ALLOCATED || e.getStatus() == EventStatus.ONGOING)
+        List<Event> planned = eventRepo.findAll().stream().filter(e -> !e.notHeld()).toList();                // a day that is over is not coming up
+        long upcoming = planned.stream().filter(e -> (e.getStatus() == EventStatus.PUBLISHED || e.getStatus() == EventStatus.ALLOCATED || e.getStatus() == EventStatus.ONGOING)
                 && org.maatram.service.EventZones.forZone(e.getZone(), zone)).count();
         out.put("activeEvents", upcoming);
         // upcoming events and how many of this official's students said yes / got a seat
         Set<Long> myStudents = mineByUser.keySet();
         List<Map<String, Object>> evs = new ArrayList<>();
-        for (Event e : eventRepo.findAll()) {
+        for (Event e : planned) {
             if (!(e.getStatus() == EventStatus.PUBLISHED || e.getStatus() == EventStatus.APPLICATIONS_CLOSED || e.getStatus() == EventStatus.ALLOCATED || e.getStatus() == EventStatus.ONGOING)) continue;
             if (!org.maatram.service.EventZones.forZone(e.getZone(), zone)) continue;
             long accepted = 0, selected = 0, waitlisted = 0;
@@ -347,7 +350,7 @@ public class StaffController {
             m.put("batch", p.getBatchStart() == null ? null : p.getBatchStart() + "-" + p.getBatchEnd()); m.put("phone", p.getPhone()); m.put("verificationMode", p.getVerificationMode());
             m.put("volunteeringType", p.getVolunteeringType()); m.put("volunteeringDetails", p.getVolunteeringDetails());
             m.put("status", p.getStatus()); m.put("verifiedContributions", verified);
-            m.put("welfareNote", p.getWelfareNote());
+            m.put("welfareNote", p.getWelfareNote()); m.put("sample", org.maatram.service.Who.sample(p.getUser()));
             out.add(m);
         }
         return out;
@@ -474,7 +477,7 @@ public class StaffController {
     public org.springframework.http.ResponseEntity<byte[]> volunteeringXlsx(Authentication auth) {
         User me = actor(auth);
         Map<Long, StudentProfile> mine = new HashMap<>();
-        for (StudentProfile p : profiles.findAll()) if (visible(me, p)) mine.put(p.getUser().getId(), p);
+        for (StudentProfile p : profiles.findAll()) if (inArea(me, p) && !org.maatram.service.Who.guest(p.getUser())) mine.put(p.getUser().getId(), p);       // deleted accounts stay in the numbers, without a name
         Map<Long, List<EventApplication>> byEvent = new LinkedHashMap<>();
         for (EventApplication a : applicationRepo.findAll()) if (mine.containsKey(a.getStudent().getId())) byEvent.computeIfAbsent(a.getEvent().getId(), k -> new ArrayList<>()).add(a);
         String scope = me.getRole() == Role.ANCHOR ? me.getCollege() : me.getRole() == Role.ZONE_INCHARGE ? me.getZone() : "All colleges";

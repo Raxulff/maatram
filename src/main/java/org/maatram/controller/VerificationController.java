@@ -67,7 +67,7 @@ public class VerificationController {
     @PreAuthorize("hasAnyRole('MODERATOR','ANCHOR')")
     public List<StudentProfile> pendingProfiles(Authentication auth) {
         User actor=actor(auth);
-        return profiles.findByStatus(ProfileStatus.PENDING).stream().filter(p -> canDecide(actor,p.getUser())).toList();
+        return profiles.findByStatus(ProfileStatus.PENDING).stream().filter(p -> !org.maatram.service.Who.hidden(p.getUser()) && canDecide(actor,p.getUser())).toList();
     }
 
     @PostMapping("/moderator/profiles/{id}/verify")
@@ -76,7 +76,7 @@ public class VerificationController {
     public StudentProfile verifyProfile(Authentication auth, @PathVariable Long id, @RequestParam(defaultValue = "false") boolean acceptContributions) {
         StudentProfile profile=profiles.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (profile.getStatus()!=ProfileStatus.PENDING) throw new ResponseStatusException(HttpStatus.CONFLICT,"Profile already decided");
-        User actor=actor(auth); requireDecide(actor,profile.getUser()); profile.setStatus(ProfileStatus.VERIFIED); profile.setVerifiedBy(actor.getId()); profile.setVerifiedAt(Instant.now());
+        User actor=actor(auth); requireDecide(actor,profile.getUser()); profile.setStatus(ProfileStatus.VERIFIED); profile.setRejectReason(null); profile.setVerifiedBy(actor.getId()); profile.setVerifiedAt(Instant.now());
         profiles.save(profile);
         int accepted = 0;
         if (acceptContributions)                       // the anchor checked them while reviewing: what is still pending is accepted
@@ -97,9 +97,9 @@ public class VerificationController {
         if (request.reason()==null || request.reason().isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Reason is required");
         StudentProfile profile=profiles.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
         if (profile.getStatus()!=ProfileStatus.PENDING) throw new ResponseStatusException(HttpStatus.CONFLICT,"Profile already decided");
-        User actor=actor(auth); requireDecide(actor,profile.getUser()); profile.setStatus(ProfileStatus.REJECTED); profile.setVerifiedBy(actor.getId()); profile.setVerifiedAt(Instant.now());
+        User actor=actor(auth); requireDecide(actor,profile.getUser()); profile.setStatus(ProfileStatus.REJECTED); profile.setRejectReason(request.reason().trim()); profile.setVerifiedBy(actor.getId()); profile.setVerifiedAt(Instant.now());
         profiles.save(profile);
-        notifier.to(profile.getUser(),"PROFILE_REJECTED",null,"Your profile was not verified: "+request.reason()+". Contact your college anchor.");
+        notifier.to(profile.getUser(),"PROFILE_REJECTED",null,"Your profile was sent back: "+request.reason().trim().replaceAll("[.\\s]+$","")+". Correct it in Profile and send it again.");
         audit.save(new AuditLog(actor.getId(),"REJECT_PROFILE","STUDENT_PROFILE",id,"PENDING","REJECTED",request.reason()));
         return profile;
     }

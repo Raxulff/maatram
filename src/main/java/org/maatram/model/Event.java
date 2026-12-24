@@ -34,6 +34,8 @@ public class Event {
     @com.fasterxml.jackson.annotation.JsonIgnore public boolean homeVisit() { return Boolean.TRUE.equals(privateVisit); } public void setPrivateVisit(Boolean v) { privateVisit = v; }
     public Boolean getPrivateVisit() { return privateVisit; }
     public String getPriority() { return "MORE_POINTS".equals(priority) ? "MORE_POINTS" : "EQUAL"; } public void setPriority(String v) { priority = v; }
+    /** Its day is over and nobody ever got a seat. */
+    @com.fasterxml.jackson.annotation.JsonIgnore public boolean notHeld() { return (status == EventStatus.DRAFT || status == EventStatus.PUBLISHED || status == EventStatus.APPLICATIONS_CLOSED) && endAt.isBefore(Instant.now()); }
     @com.fasterxml.jackson.annotation.JsonIgnore public boolean morePointsFirst() { return "MORE_POINTS".equals(priority); }
     public String getTitle() { return title; } public void setTitle(String v) { title = v; }
     public String getDescription() { return description; } public void setDescription(String v) { description = v; }

@@ -32,6 +32,7 @@ public class EventService {
     static boolean forZone(Event e, String zone) { return EventZones.forZone(e.getZone(), zone); }
     @org.springframework.beans.factory.annotation.Autowired private EventRoleRepository eventRoles;
     @org.springframework.beans.factory.annotation.Autowired private AttendanceRepository attendanceRepo;
+    @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private AttendanceService attendanceService;
 
     public EventService(EventRepository events, EventApplicationRepository applications,
                         StudentProfileRepository profiles, AuditLogRepository audit, AllocationService allocation,
@@ -86,7 +87,7 @@ public class EventService {
     }
 
     private void apply(Event e, EventRequest r) {
-        e.setTitle(r.title().trim()); e.setDescription(r.description()); e.setVenue(r.venue().trim());
+        e.setTitle(r.title().trim()); e.setDescription(r.description()); e.setVenue(PlaceNames.tidy(r.venue()));
         e.setZone(r.zone() == null || r.zone().isBlank() ? null
                 : String.join(", ", java.util.Arrays.stream(r.zone().split(",")).map(String::trim).filter(z -> !z.isEmpty()).map(org.maatram.service.Names::zone).distinct().toList()));
         e.setStartAt(r.startAt()); e.setEndAt(r.endAt()); e.setApplyDeadline(r.applyDeadline());
@@ -220,14 +221,46 @@ public class EventService {
         e.setStatus(EventStatus.PUBLISHED);
         e = events.save(e);
         audit.save(new AuditLog(actor.getId(), "EVENT_PUBLISHED", "event", e.getId(), before, snap(e), null));
+        tellStudents(e, "New volunteering: ", Set.of());
+        return e;
+    }
+    /** Everybody who can come hears about it; who answered already does not. */
+    private void tellStudents(Event e, String start, Set<Long> answered) {
         Set<Long> joined = autoJoin.forEvent(e);                   // students who let the app say yes for them: they are told that
         String by = " Say yes by " + Ist.when(e.getApplyDeadline()) + ".";
         for (var m : availability.matches(e, availability.people())) {
-            if (joined.contains(m.user().getId()) || m.tooFar()) continue;       // nobody hears about something they cannot say yes to
-            notifier.to(m.user(), "EVENT_PUBLISHED", e.getId(), "New volunteering: " + e.getTitle() + ", " + AvailabilityService.whenAndWhere(e, m.reach()) + "."
+            if (joined.contains(m.user().getId()) || answered.contains(m.user().getId()) || m.tooFar()) continue;       // nobody hears about something they cannot say yes to
+            notifier.to(m.user(), "EVENT_PUBLISHED", e.getId(), start + e.getTitle() + ", " + AvailabilityService.whenAndWhere(e, m.reach()) + "."
                     + (m.suits() ? " You are free that day." : "") + by);
         }
+    }
+
+    /**
+     * Closed too early, or by mistake: students can say yes again until the new closing time. Every answer stays.
+     * Without a time given: the old one if it is still far enough away, else 48, 24 or 6 hours before the start.
+     */
+    @Transactional
+    public Event reopen(User actor, Long id, Instant until) {
+        Event e = get(id);
+        Instant now = Instant.now();
+        if (e.getStatus() != EventStatus.APPLICATIONS_CLOSED) throw err(HttpStatus.CONFLICT, e.getStatus() == EventStatus.PUBLISHED ? "It is open already" : "Only a closed volunteering without seats can be opened again");
+        if (!e.getStartAt().isAfter(now)) throw err(HttpStatus.CONFLICT, "The day is over. Copy it to plan it again on a new day.");
+        Instant by = until != null ? until : reopenUntil(e, now);
+        if (!by.isAfter(now) || by.isAfter(e.getStartAt())) throw err(HttpStatus.BAD_REQUEST, "Choose a closing time between now and the start");
+        String before = snap(e);
+        e.setStatus(EventStatus.PUBLISHED); e.setApplyDeadline(by);
+        e = events.save(e);
+        audit.save(new AuditLog(actor.getId(), "EVENT_REOPENED", "event", e.getId(), before, snap(e), "Until " + Ist.when(by)));
+        Set<Long> answered = new HashSet<>();
+        for (EventApplication a : applications.findByEvent(e)) answered.add(a.getStudent().getId());
+        tellStudents(e, "Open again: ", answered);
         return e;
+    }
+    static Instant reopenUntil(Event e, Instant now) {
+        Instant start = e.getStartAt(), soon = now.plus(java.time.Duration.ofHours(3));
+        for (Instant t : List.of(e.getApplyDeadline(), start.minus(java.time.Duration.ofHours(48)), start.minus(java.time.Duration.ofHours(24)), start.minus(java.time.Duration.ofHours(6))))
+            if (t.isAfter(soon) && !t.isAfter(start)) return t;
+        return now.plus(java.time.Duration.between(now, start).dividedBy(2));
     }
 
     /** PUBLISHED -> APPLICATIONS_CLOSED. P3 will chain allocation after this step. */
@@ -355,6 +388,7 @@ public class EventService {
         if (!link.isEmpty() && (!link.matches("(?i)^https://\\S+$") || link.length() > 1000)) throw err(HttpStatus.BAD_REQUEST, "The photos link must start with https://");
         a.setReportText(text); a.setReportCount(r.count()); a.setReportLink(link.isEmpty() ? null : link); a.setReportAt(Instant.now());
         applications.save(a);
+        attendanceService.countDone(e, student, r.count());
         return reportOf(a);
     }
     public static Map<String, Object> reportOf(EventApplication a) {
@@ -438,6 +472,7 @@ public class EventService {
         a.setEagerness(newEagerness);
         if (!onlyEagernessChanged) a.setAppliedAt(Instant.now());          // changing only how eager you are keeps your place in the queue
         a = applications.save(a);
+        allocation.settled(student, e);
         if (response == ApplicationResponse.ACCEPTED) availability.tick(student, e);
         return view(e, a, student);
     }

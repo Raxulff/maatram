@@ -33,6 +33,19 @@ public class SchemaCleanup implements ApplicationRunner {
         // older contributions only had a date: give them their year so everything is year-wise
         try { jdbc.update("UPDATE contributions SET work_year = EXTRACT(YEAR FROM date) WHERE work_year IS NULL AND date IS NOT NULL"); }
         catch (Exception e) { log.warn("Could not fill contribution years: {}", e.getMessage()); }
+        // attended volunteering used to be saved as "other" whatever it was, and places could be typed wrong
+        try {
+            for (var row : jdbc.queryForList("SELECT id, title FROM contributions WHERE source = 'APP_ATTENDANCE' AND category = 'OTHER'")) {
+                var kind = org.maatram.service.EventKinds.of(String.valueOf(row.get("title")).replaceFirst("^Volunteering: ", ""), false);
+                if (kind != org.maatram.model.ContributionCategory.OTHER) jdbc.update("UPDATE contributions SET category = ? WHERE id = ?", kind.name(), row.get("id"));
+            }
+        } catch (Exception e) { log.warn("Could not sort attended volunteering: {}", e.getMessage()); }
+        try {
+            for (var row : jdbc.queryForList("SELECT id, venue FROM events")) {
+                String v = (String) row.get("venue"), right = org.maatram.service.PlaceNames.tidy(v);
+                if (!right.equals(v)) jdbc.update("UPDATE events SET venue = ? WHERE id = ?", right, row.get("id"));
+            }
+        } catch (Exception e) { log.warn("Could not tidy places: {}", e.getMessage()); }
         // zones typed as "zone2" or "Zone-2" are saved the one way: "Zone 2"
         try {
             for (var row : jdbc.queryForList("SELECT id, zone FROM users WHERE zone IS NOT NULL")) {

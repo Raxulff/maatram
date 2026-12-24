@@ -143,7 +143,7 @@ class OnboardingFlowTest {
         send(student, "OTHER", "{\"name\":\"x\",\"description\":\"y\"}").andExpect(status().isOk());
         // wrong code, already-used address and bad address are all refused
         mvc.perform(as(post("/api/student/email").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"newEmail\":\"fresh-" + UUID.randomUUID() + "@t.local\",\"code\":\"000000\"}"), student)).andExpect(status().isUnauthorized());
+                .content("{\"newEmail\":\"fresh-" + UUID.randomUUID() + "@t.local\",\"code\":\"000000\"}"), student)).andExpect(status().isBadRequest());        // not 401: that would sign the student out
         mvc.perform(as(post("/api/student/email").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"newEmail\":\"" + taken.getEmail() + "\",\"code\":\"000000\"}"), student)).andExpect(status().isConflict());
         mvc.perform(as(post("/api/student/email").contentType(MediaType.APPLICATION_JSON)
