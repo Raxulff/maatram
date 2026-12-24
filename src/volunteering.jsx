@@ -270,7 +270,7 @@ function MyCredits({ r }) {
   return <div className={`mine ${creditTone(c)}`}><div className="mineNum"><b>{creditText(c)}</b><small>credits</small></div>
     <div><p>{line}</p>
       {r.asked > 0 && <div className="acct">{row(`Said yes ${r.asked} time${r.asked === 1 ? "" : "s"}`, whole(r.fairShare))}{r.seatsHad > 0 && row(`${seats(r.seatsHad)}, 100 each`, -100 * r.seatsHad)}{r.noShows > 0 && row(`Did not come ${r.noShows === 1 ? "once" : `${r.noShows} times`}`, -100 * r.noShows)}</div>}
-      <p className="dim">{r.points > 0 ? <>Your {r.points} points make your credits grow <b>{r.speed} times</b> as fast.</> : "Points from volunteering you did make your credits grow up to 2 times as fast."}</p></div></div>;
+      <p className="dim">{r.points > 0 ? <>Your {r.points} points make your credits grow <b>{r.speed}×</b> as fast.</> : "Points from volunteering you did make your credits grow up to 2 times as fast."}</p></div></div>;
 }
 
 /** Before the anchor has checked the profile. */

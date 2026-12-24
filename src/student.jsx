@@ -1,7 +1,8 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { loc } from "./words/words.js";
 import { createPortal } from "react-dom";
-import { api, Failed, fresh, last, localDate, Notice, safeUrl, showTick, Skeleton, starPath, useMedia } from "./shared.jsx";
-import { Shell, useHashTab } from "./shell.jsx";
+import { api, dueText, Failed, fresh, last, localDate, Notice, safeUrl, showTick, Skeleton, starPath, useMedia } from "./shared.jsx";
+import { LangSwitch, Shell, useHashTab } from "./shell.jsx";
 import { TodayCards, useToday } from "./checkin.jsx";
 import { CATEGORIES, CAT_ICONS, contribMeta, CountUp, DeleteAccount, YearSummary } from "./parts.jsx";
 import { StudentEvents, WaitingForVerification } from "./volunteering.jsx";
@@ -155,7 +156,7 @@ function AccountSettings({ profile, me, onChanged }) {
   }
   const locked_ = (label, value) => <label>{label}<input value={value || ""} disabled/></label>;
   return <>
-    <p className="muted">Name, college, branch, degree and batch are set once at sign-up and cannot be changed. Phone and email can be changed once a week{locked ? ` (next edit: ${next.toLocaleDateString("en-IN")})` : ""}.</p>
+    <p className="muted">Name, college, branch, degree and batch are set once at sign-up and cannot be changed. Phone and email can be changed once a week{locked ? ` (next edit: ${next.toLocaleDateString(loc())})` : ""}.</p>
     <div className="formGrid">
       {locked_("Name", profile.name)}{locked_("College", profile.college)}{locked_("Branch", profile.branch)}{locked_("Degree", profile.degree)}
       {locked_("Batch", profile.batchStart && profile.batchEnd ? `${profile.batchStart}-${profile.batchEnd}` : "")}
@@ -657,7 +658,7 @@ function AnnouncementPopup({ onOpenEvent }) {
       <div className="annIcon" aria-hidden="true"><span>{isAnn ? ANN_ART.ann : n.type === "DAY_BEFORE" ? ANN_ART.cal : ANN_ART.seat}</span><i/><i/><i/></div>
       <p className="annKicker">{isAnn ? "Announcement" : n.type === "DAY_BEFORE" ? "Reminder" : "About your seat"}{items.length > 1 ? ` · ${i + 1} of ${items.length}` : ""}</p>
       {isAnn && rest.length ? <><h3>{head}</h3><p className="annMsg">{rest.join(": ")}</p></> : <p className="annMsg big">{n.message}</p>}
-      <small className="muted">{new Date(n.createdAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</small>
+      <small className="muted">{dueText(n.createdAt)}</small>
       <PhoneAlerts compact/>
       <div className="annBtns">{n.eventId && <button type="button" className="btn" onClick={() => { done(); onOpenEvent(n.eventId); }}>Open it</button>}
         <button type="button" className="joinBtn" onClick={done}>{i + 1 < items.length ? "Got it · next" : "Got it"}</button></div>
@@ -693,7 +694,7 @@ export default function StudentDashboard({ me, onLogout, top }) {
   const verified = (profile?.status || me.profileStatus)==="VERIFIED";
   const NAV=[["profile","profile","Profile"],["contribution","contribution","Contribution"],["events","events","Volunteering"],["availability","availability","Availability"],["settings","settings","Settings"]]
     .filter(([k])=>!(k==="contribution" && verified));   // once verified, contributions come from the volunteering itself
-  const frame = { top, onLogout, title: "Student planner", person: profile?.name || me.name, detail: profile?.college || me.college };
+  const frame = { top, lang: true, onLogout, title: "Student planner", person: profile?.name || me.name, detail: profile?.college || me.college };
   if (loadState==="none") return <Shell {...frame}><ProfileForm onCreated={reload}/></Shell>;
   if (guest) return <Shell {...frame} title="Practice run" detail="" onLogout={null}>
     <TodayCards key="today" today={today} load={loadToday} onOpen={id => goTab("events", String(id))}/>
@@ -707,7 +708,7 @@ export default function StudentDashboard({ me, onLogout, top }) {
     {profile.status === "REJECTED" && <section className="nu card sentBack" role="status"><div><h2>Your anchor sent your profile back</h2><p>{profile.rejectReason || "Something in it is not right yet."}</p></div><button type="button" className="b dark" onClick={() => { setCorrect(true); window.scrollTo(0, 0); }}>Correct it</button></section>}
     {!celebrate && <TodayCards key="today" today={today} load={loadToday} onOpen={id => goTab("events", String(id))}/>}
     {tab==="settings" && <section className="panel settingsPanel">
-      <p className="eyebrow">Settings</p><h2>Your details</h2>
+      <p className="eyebrow">Settings</p><div className="langRow"><h2>Language</h2><LangSwitch/></div><h2>Your details</h2>
       <AccountSettings profile={profile} me={me} onChanged={reload}/>
       <div className="endRow"><button className="btn" type="button" onClick={onLogout}>Log out</button></div>
       <DeleteAccount role="STUDENT"/>
@@ -759,8 +760,8 @@ export default function StudentDashboard({ me, onLogout, top }) {
             <div><span>Branch</span><strong>{profile.branch}</strong></div>
             <div><span>Email</span><strong>{me.email}</strong></div>
             {profile.phone && <div><span>Phone</span><strong>{profile.phone}</strong></div>}
-            {contacts && contacts.memberSince && <div><span>Member since</span><strong>{new Date(contacts.memberSince).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})}</strong></div>}
-            {contacts && contacts.verifiedOn && <div><span>Verified on</span><strong>{new Date(contacts.verifiedOn).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})}</strong></div>}
+            {contacts && contacts.memberSince && <div><span>Member since</span><strong>{new Date(contacts.memberSince).toLocaleDateString(loc(),{day:"numeric",month:"short",year:"numeric"})}</strong></div>}
+            {contacts && contacts.verifiedOn && <div><span>Verified on</span><strong>{new Date(contacts.verifiedOn).toLocaleDateString(loc(),{day:"numeric",month:"short",year:"numeric"})}</strong></div>}
 
           </div>
         </section>

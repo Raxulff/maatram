@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { loc, on, shortDay, when } from "./words/words.js";
 import { api, askConfirm, addDays, fresh, keep, last as seen, localDate, clock, dayOf, daysBetween, dowOf, localInput, monOf, niceDay, showTick, Skeleton, snack, starPath, useMedia } from "./shared.jsx";
 import { PLACES, coordsFromLink, kmText } from "./places.js";
 import "./planner.css";
@@ -191,7 +192,7 @@ export default function Planner({ onOpen }) {
   return <div className="nu planPage">
     <header className="planHero">
       <div><h1>When are you free?</h1><p>Tap your free days once. We find the volunteering that fits and tell you.</p>
-        <p className="planSum"><b className="pop" key={free.length}>{free.length}</b><span>{free.length === 1 ? "free day" : "free days"} in the next {data.days}<br/>{free.length ? <>Next: <strong>{free[0] === today ? "today" : niceDay(free[0])}</strong></> : "Tap a day to start"}</span></p></div>
+        <p className="planSum"><b className="pop" key={free.length}>{free.length}</b><span><span>{free.length === 1 ? "free day" : "free days"} in the next {data.days}</span><br/>{free.length ? <>Next: <strong>{free[0] === today ? "today" : niceDay(free[0])}</strong></> : "Tap a day to start"}</span></p></div>
       {wide && <AvScene free={free.length}/>}
     </header>
 
@@ -237,7 +238,7 @@ function NearYou({ list, any, onOpen, onYes }) {
   return <section className="card"><h2>{list.some(x => x.free) ? "On your free days" : "Near you"}</h2>
     {!list.length ? <p className="dim nearNone">{any ? "Nothing new right now. We tell you as soon as something fits your free days." : "Nothing is open right now. Tap your free days, and we tell you as soon as something fits."}</p>
       : <ul className="nearList">{shown.map(({ e, free }) => <li key={e.id}>
-        <button type="button" className="nearGo" onClick={() => onOpen(e.id)} aria-label={`Open ${e.title}`}><span className="date"><small>{new Date(e.startAt).toLocaleDateString("en-IN", { weekday: "short" })}</small><b>{dayOf(e.startAt)}</b><small>{monOf(e.startAt)}</small></span>
+        <button type="button" className="nearGo" onClick={() => onOpen(e.id)} aria-label={`Open ${e.title}`}><span className="date"><small>{on() ? shortDay(new Date(e.startAt)) : new Date(e.startAt).toLocaleDateString(loc(), { weekday: "short" })}</small><b>{dayOf(e.startAt)}</b><small>{monOf(e.startAt)}</small></span>
           <span className="what"><b>{e.title}</b><small>{clock(e.startAt)}{e.distanceKm != null ? `, ${kmText(e.distanceKm)} away` : ""}{e.openSeats > 0 ? <> · <strong>{e.openSeats} seat{e.openSeats === 1 ? "" : "s"} left</strong></> : null}</small>
             {any && <em className={free ? "ok" : ""}>{free ? "You are free" : "Not a free day"}</em>}</span></button>
         <button type="button" className="b gold" disabled={busy === e.id} onClick={async () => { setBusy(e.id); await onYes(e); setBusy(null); }}>I can come</button></li>)}</ul>}
@@ -262,7 +263,7 @@ function Reach({ data, events, boxRef, onSaved }) {
   }
   const link = /^https?:/i.test(text.trim()), at = link ? coordsFromLink(text) : null, q = text.trim().toLowerCase();
   const found = !link && q.length > 1 ? PLACES.filter(p => p[0].toLowerCase().includes(q)).slice(0, 5) : [];
-  const until = data.nowUntil && new Date(data.nowUntil).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  const until = data.nowUntil && (on() ? when(new Date(data.nowUntil), "date") : new Date(data.nowUntil).toLocaleDateString(loc(), { day: "numeric", month: "short" }));
   return <section className="card reach" ref={boxRef}>
     <h2>How far can you go?</h2>
     <div className="kms" role="radiogroup" aria-label="How far you can go">{RANGES.map(r => <button type="button" role="radio" key={r} aria-checked={km === r} disabled={!!busy} onClick={() => send("km", { km: r })}>{r ? <><b>{r}</b> km</> : <b>Any</b>}</button>)}</div>

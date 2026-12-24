@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { loc, on, shortDay, shortMonth } from "./words/words.js";
 import { api } from "./shared.jsx";
 
 /* Pieces that both the student pages and the office pages use. */
@@ -71,7 +72,7 @@ const LINES = {
 export const Ico = ({ n }) => <svg className="ico" viewBox="0 0 24 24" aria-hidden="true"><path d={LINES[n]}/></svg>;
 /** The day as a small calendar leaf. */
 export const DateTile = ({ iso }) => { const d = new Date(iso);
-  return <span className="dt"><small>{d.toLocaleDateString("en-IN", { weekday: "short" })}</small><b>{d.getDate()}</b><small>{d.toLocaleDateString("en-IN", { month: "short" })}</small></span>; };
+  return <span className="dt"><small>{on() ? shortDay(d) : d.toLocaleDateString(loc(), { weekday: "short" })}</small><b>{d.getDate()}</b><small>{on() ? shortMonth(d) : d.toLocaleDateString(loc(), { month: "short" })}</small></span>; };
 /** Where something stands, in one word or two. tone: gold, green, amber, red, grey, live. */
 export const Pill = ({ tone, children }) => <span className={`pill p-${tone}`}>{tone === "live" && <i aria-hidden="true"/>}{children}</span>;
 /** Its day is over and nobody ever got a seat. */

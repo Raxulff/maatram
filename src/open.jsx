@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { api, Failed, longDay, post, signOut, Skeleton } from "./shared.jsx";
 import { CountUp } from "./parts.jsx";
+import { LangSwitch } from "./shell.jsx";
 import { go } from "./router.jsx";
 import logo from "./assets/maatram-logo.webp";
 import "./show.css";
 
 /* Pages everybody can open without signing in: is this certificate real, what did the students do together, and joining a practice run. */
-const Frame = ({ children, wide }) => <div className="nu openPage"><header><a href="/" aria-label="Maatram, sign in"><img src={logo} width="130" height="59" alt="Maatram Foundation"/></a></header><main className={wide ? "wide" : ""}>{children}</main></div>;
+const Frame = ({ children, wide }) => <div className="nu openPage"><LangSwitch className="atTop"/><header><a href="/" aria-label="Maatram, sign in"><img src={logo} width="130" height="59" alt="Maatram Foundation"/></a></header><main className={wide ? "wide" : ""}>{children}</main></div>;
 const hoursText = h => `${h} ${h === 1 ? "hour" : "hours"}`;
 
 /** /v/<number>: the QR on a certificate leads here. */

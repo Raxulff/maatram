@@ -35,7 +35,7 @@ export default function Practice({ go }) {
   if (s === undefined) return <div className="nu">{failed ? <Failed onRetry={load}/> : <Skeleton rows={4}/>}</div>;
   if (s === null) return <div className="nu practiceStart">
     <button type="button" className="back" onClick={() => go("events")}>&larr; All volunteering</button>
-    <section className="card next"><h1>Show how it works</h1><p>A whole volunteering in five minutes, with sample students. Everybody in the room can join with a phone. The rules are the real ones.</p>
+    <section className="card act next"><h1>Show how it works</h1><p>A whole volunteering in five minutes, with sample students. Everybody in the room can join with a phone. The rules are the real ones.</p>
       <ol className="psSteps">{[["people", "Students say yes"], ["star", "The seats are given, each with a reason"], ["clock", "One can't come, the next moves up"], ["pin", "They scan one QR at the venue"], ["medal", "Report and certificates"]].map(([i, t], k) => <li key={t}><span>{k + 1}</span><Ico n={i}/><b>{t}</b></li>)}</ol>
       <div className="do"><button type="button" className="b gold big" disabled={busy} onClick={begin}>{busy ? "Getting ready…" : "Start"}</button></div></section>
     <p className="dim">No real student hears about it and nothing counts. You delete it with one tap, or it goes by itself after 8 hours.</p></div>;

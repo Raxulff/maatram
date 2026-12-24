@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useEffect, useState } from "react";
+import { loc } from "./words/words.js";
 import { createPortal } from "react-dom";
 import { api, askConfirm, Failed, fresh, last, askText, downloadFile, ExcelButton, fmt, longDay, niceDay, Notice, pct, safeUrl, saveFile, showTick, shownEmail, Skeleton, useBackToClose } from "./shared.jsx";
 import { Shell, useHashTab } from "./shell.jsx";
@@ -286,7 +287,7 @@ function StudentProfileSheet({ id, me, onClose, onChanged, review = false, onDec
             <div className="fact"><span>Contact</span><b>{d.phone || "No phone"}</b><small>{shownEmail(d.email) || "No email"}</small></div>
             <div className="fact"><span>Travel range</span><b>{d.travelKm ? `Up to ${d.travelKm} km` : "Not set"}</b>{d.homeArea && <small>From {d.homeArea}</small>}</div>
             <div className="fact"><span>Free days (next 30)</span><b>{d.freeDays.length}</b><small>{d.freeDays.slice(0, 4).map(x => niceDay(x)).join(", ")}{d.freeDays.length > 4 ? "..." : ""}</small></div>
-            {d.verifiedAt && <div className="fact"><span>Verified</span><b>{new Date(d.verifiedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}</b></div>}
+            {d.verifiedAt && <div className="fact"><span>Verified</span><b>{new Date(d.verifiedAt).toLocaleDateString(loc(), { day: "numeric", month: "short", year: "numeric" })}</b></div>}
           </div>
 
           <h3 className="sheetH">Contributions <span className="countPill">{d.contributions.length}</span> <small className="muted">{accepted} accepted</small></h3>
@@ -561,7 +562,7 @@ function ModeratorProfile({ goTo }) {
   </section>;
   const initials = p.name.split(" ").map(n => n[0]).slice(0, 2).join("").toUpperCase();
   const g = p.glance || {};
-  const since = p.memberSince ? new Date(p.memberSince).toLocaleDateString("en-IN", { month: "long", year: "numeric" }) : "";
+  const since = p.memberSince ? new Date(p.memberSince).toLocaleDateString(loc(), { month: "long", year: "numeric" }) : "";
   const job = [p.jobTitle, p.company].filter(Boolean).join(" at ");
   const tiles = [["Volunteering organised", p.eventsOrganised], [g.samples ? `Students, ${g.samples} are samples` : "Students", g.students], ["Waiting for verification", g.waiting], ["Colleges", g.colleges]];
   return <section className="profileCard fancy modProfile">
@@ -645,7 +646,7 @@ function OfficeMessages({ me }) {
     </section>
     <section className="panel"><h3 className="secTitle">Sent <span className="countPill">{(sent || []).length}</span></h3>
       {sent === null ? (failed ? <Failed onRetry={load}/> : <Skeleton/>) : sent.length === 0 ? <p className="muted">No messages yet.</p> :
-        <ul className="msgList">{sent.map(m => <li key={m.id}><p>{m.text}</p><small className="muted">{new Date(m.sentAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} · {m.audience} · {m.recipients} students</small></li>)}</ul>}
+        <ul className="msgList">{sent.map(m => <li key={m.id}><p>{m.text}</p><small className="muted">{new Date(m.sentAt).toLocaleString(loc(), { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} · {m.audience} · {m.recipients} students</small></li>)}</ul>}
     </section>
   </>;
 }

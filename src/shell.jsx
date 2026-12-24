@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, fmt, useBackToClose, useMedia, useWhileVisible } from "./shared.jsx";
+import { choose, wanted } from "./words/words.js";
 import logo from "./assets/maatram-logo.webp";
 
 /* The frame around every page: the menu stays on the left (on a phone at the bottom), the bar stays on top, only the content scrolls. */
@@ -85,7 +86,13 @@ function More({ items, tab, go, onLogout, onClose }) {
 }
 
 /** items: [key, icon, text]. top: what stands above everything (the demo line). wait: nothing is known yet, only the frame. */
-export function Shell({ items = [], wait = false, tab, go, title, person, detail, onLogout, onNotice, story, top, children }) {
+/** One tap changes the language. The button is written in the other language, so everybody finds it. */
+export function LangSwitch({ className = "" }) {
+  const ta = wanted() === "ta";
+  return <button type="button" className={`langBtn ${className}`} translate="no" lang={ta ? "en" : "ta"} aria-label={ta ? "Change to English" : "தமிழுக்கு மாற்று"} onClick={() => choose(ta ? "en" : "ta")}>{ta ? "English" : "தமிழ்"}</button>;
+}
+
+export function Shell({ items = [], wait = false, tab, go, title, person, detail, onLogout, onNotice, story, top, lang, children }) {
   const phone = useMedia("(max-width: 767px)"), [more, setMore] = useState(false), menu = wait || items.length > 0;
   const few = items.length <= 5 ? items : items.slice(0, 4), rest = items.slice(few.length);
   const item = ([k, icon, text]) => <button type="button" key={k} aria-current={tab === k ? "page" : undefined} title={text} onClick={() => go(k)}><span><Icon name={icon}/></span>{text}</button>;
@@ -99,7 +106,7 @@ export function Shell({ items = [], wait = false, tab, go, title, person, detail
       <div className="shellTop">{top}
         <header className="nu bar">{phone || !menu ? brand : <p className="hello">{!wait && hello}{person && <>, <b>{person.split(" ")[0]}</b></>}</p>}
           <div className="barMid">{!phone && story}</div>
-          <div className="barEnd">{!wait && <Bell onOpen={onNotice}/>}{!menu && onLogout && <button type="button" className="b light" onClick={onLogout}>Log out</button>}</div></header></div>
+          <div className="barEnd">{lang && <LangSwitch/>}{!wait && (menu || !onLogout) && <Bell onOpen={onNotice}/>}{!menu && onLogout && <button type="button" className="b light" onClick={onLogout}>Log out</button>}</div></header></div>
       <main className="plannerContent">{children}</main>
     </div>
     {phone && menu && <nav className="nu dock" aria-label="Menu">{few.map(item)}

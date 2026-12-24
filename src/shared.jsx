@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { loc, on, shortMonth, when } from "./words/words.js";
 import { createPortal } from "react-dom";
 
 /* What every screen of the planner uses: talking to the server, dialogs, ticks, dates. */
@@ -131,14 +132,14 @@ export function Notice({ text, onClose }) {
   return <p className="toast" role="status"><span>{text}</span><button type="button" className="toastClose" aria-label="Close message" onClick={onClose}>&#10005;</button></p>;
 }
 
-export const fmt = (iso) => iso ? new Date(iso).toLocaleString("en-IN") : "";
+export const fmt = (iso) => iso ? new Date(iso).toLocaleString(loc()) : "";
 
 export const safeUrl = (u) => /^https?:\/\//i.test(u || "") ? u : null;
 
 export const dayOf = iso => iso ? new Date(iso).getDate() : "";
-export const monOf = iso => iso ? new Date(iso).toLocaleString("en-IN", { month: "short" }).toUpperCase() : "";
-export const clock = iso => iso ? new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : "";
-export const longDay = iso => iso ? new Date(iso).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : "";
+export const monOf = iso => iso && on() ? shortMonth(new Date(iso)) : iso ? new Date(iso).toLocaleString(loc(), { month: "short" }).toUpperCase() : "";
+export const clock = iso => iso && on() ? when(new Date(iso), "time") : iso ? new Date(iso).toLocaleTimeString(loc(), { hour: "numeric", minute: "2-digit" }) : "";
+export const longDay = iso => iso && on() ? when(new Date(iso), "day", "date", "year") : iso ? new Date(iso).toLocaleDateString(loc(), { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : "";
 export function timeLeft(iso) {
   const ms = new Date(iso) - new Date();
   if (ms <= 0) return "Closed";
@@ -197,7 +198,7 @@ export function Skeleton({ rows = 3 }) {
 export const Failed = ({ onRetry }) => <section className="nu card failed" role="alert"><h2>This could not be loaded</h2><p className="dim">The internet or the server is slow right now. Nothing is lost.</p><button type="button" className="b dark" onClick={onRetry}>Try again</button></section>;
 export const pct = (a, b) => b ? Math.round(a * 100 / b) : 0;
 
-export const dueText = d => new Date(d).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+export const dueText = d => on() ? when(new Date(d), "date", "time") : new Date(d).toLocaleString(loc(), { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 /* The phone's Back button closes an open sheet instead of leaving the page. */
 let sheetDepth = 0;
@@ -236,7 +237,7 @@ export function ExcelButton({ path, name, label, className = "btn" }) {
 export const localDate = (d = new Date()) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 export const localInput = d => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 const noon = s => new Date(s + "T12:00:00");
-export const niceDay = s => noon(s).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" });
+export const niceDay = s => on() ? when(noon(s), "day", "date") : noon(s).toLocaleDateString(loc(), { weekday: "short", day: "numeric", month: "short" });
 export const addDays = (s, n) => { const d = noon(s); d.setDate(d.getDate() + n); return localDate(d); };
 /** Monday = 0. */
 export const dowOf = s => (noon(s).getDay() + 6) % 7;

@@ -3,7 +3,8 @@ import { createRoot } from "react-dom/client";
 import "@fontsource-variable/plus-jakarta-sans";
 import "@fontsource-variable/fraunces";
 import { fresh, last, leaveGuest, api, loginPath, signOut, isDemoEmail, DialogHost, TickHost, SnackHost, Skeleton } from "./shared.jsx";
-import { Shell } from "./shell.jsx";
+import { LangSwitch, Shell } from "./shell.jsx";
+import { missed, on, onChange, refresh, useWanted } from "./words/words.js";
 import { CheckInPage, Arrived, finishHold, savedHold } from "./checkin.jsx";
 import { go, usePath } from "./router.jsx";
 import { isGuest } from "./guest.js";
@@ -117,6 +118,7 @@ function AuthPage({ portal }) {
   const title = isAdmin ? "Administration" : "Student planner";
   return <main className="authPage">
     <section className="authFrame">
+      {!isAdmin && <LangSwitch className="atTop"/>}
       <div className="authLogo"><img src={logo} alt="Maatram Foundation"/><h1>{title}</h1></div>
       {scanned && <p className="nu heldScan" role="status"><b>Your scan is saved</b>{scanned.title}. Sign in and you are marked present.</p>}
       <div className="authCard">
@@ -178,8 +180,9 @@ function Dashboard() {
     try {
       const m = await fresh("/api/me", { quiet: !!me });
       if (!isDemoEmail(m.email) && !isGuest(m.email)) localStorage.setItem("maatram_portal", m.role === "STUDENT" ? "STUDENT" : "ADMIN");
+      sessionStorage.setItem("maatram_office", m.role === "STUDENT" ? "" : "1");
       if (m.role === "STUDENT" && savedHold()) setArrived(await finishHold());
-      setMe(m);
+      setMe(m); refresh();
     } catch (err) {
       if (err.status === 401 || err.status === 403) logout();                  // the server says this sign-in is no longer good
       else setError(err.message);                                              // the server is slow or away: keep the sign-in
@@ -206,6 +209,7 @@ class Safe extends React.Component {
 function App() {
   const path = usePath(), scan = /^\/c\/([^/]+)$/.exec(path), proof = /^\/v\/([^/]+)$/.exec(path), join = /^\/p\/([^/]+)$/.exec(path), known = !!(scan || proof || join) || ["/", "/login", "/admin", "/impact"].includes(path);
   useEffect(() => { if (!known) go("/login", { replace: true }); }, [known]);
+  useEffect(() => { refresh(); }, [path]);                                   // the officials' pages are in English
   return <Safe><DialogHost/><TickHost/><SnackHost/>
     {scan ? <CheckInPage code={scan[1]}/> : path === "/login" ? <AuthPage key="student" portal="STUDENT"/> : path === "/admin" ? <AuthPage key="admin" portal="ADMIN"/> : path === "/" ? <Dashboard/> : <Suspense fallback={null}>{proof ? <CheckCertificate number={proof[1]}/> : join ? <JoinPractice code={join[1]}/> : path === "/impact" ? <Impact/> : null}</Suspense>}</Safe>;
 }
@@ -222,4 +226,6 @@ if (import.meta.env.PROD && "serviceWorker" in navigator) window.addEventListene
   } catch {}
 }, 2500));
 
-createRoot(document.getElementById("root")).render(<App/>);
+const root = createRoot(document.getElementById("root")), draw = () => root.render(<App key={on() ? "ta" : "en"}/>);
+onChange(draw); useWanted().finally(draw);
+if (import.meta.env.DEV) window.maatramMissing = missed;                     // which texts the Tamil list does not have yet
