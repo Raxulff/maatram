@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, askConfirm, Failed, fresh, last, askText, downloadFile, ExcelButton, fmt, longDay, niceDay, Notice, pct, safeUrl, showTick, shownEmail, Skeleton, useBackToClose } from "./shared.jsx";
+import { api, askConfirm, Failed, fresh, last, askText, downloadFile, ExcelButton, fmt, longDay, niceDay, Notice, pct, safeUrl, saveFile, showTick, shownEmail, Skeleton, useBackToClose } from "./shared.jsx";
 import { Shell, useHashTab } from "./shell.jsx";
 import { Badge, CAT_ICONS, contribMeta, DateTile, Ico, CountUp, DeleteAccount, EAGER, eagerName, Kpi, PageHead, STATUS_TEXT, TickMark, YearSummary } from "./parts.jsx";
 import OfficeVolunteering from "./office-events.jsx";
@@ -453,8 +453,8 @@ function NewPasswords({ list, me }) {
       try { await api(`/api/office/staff/${o.id}/password`, { method: "POST", body: JSON.stringify({ password }) }); rows.push([ROLE_LABEL[o.role] || o.role, o.college || o.zone || "", o.name || "", o.email, password]); }
       catch (e) { bad = e.message; break; }
     }
-    const cell = v => `"${String(v).replace(/"/g, '""')}"`, a = document.createElement("a");
-    if (rows.length) { a.href = URL.createObjectURL(new Blob(["\uFEFF" + [["Role", "College or zone", "Name", "Sign-in email", "New password"], ...rows].map(r => r.map(cell).join(",")).join("\r\n")], { type: "text/csv" })); a.download = "maatram-new-passwords.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 3000); }
+    const cell = v => `"${String(v).replace(/"/g, '""')}"`;
+    if (rows.length) saveFile(new Blob(["\uFEFF" + [["Role", "College or zone", "Name", "Sign-in email", "New password"], ...rows].map(r => r.map(cell).join(",")).join("\r\n")], { type: "text/csv" }), "maatram-new-passwords.csv");
     setN(null); setMsg(bad ? `Stopped after ${rows.length} of ${others.length}: ${bad} The file has the ones that are done. Press the button again for the rest.` : `${rows.length} new passwords are in the file you just got. Now change your own under Settings.`);
   }
   return <section className="panel"><h3 className="secTitle">New passwords</h3><p className="muted">If somebody saw the password list, give every official a new password in one go. You get a file to hand out.</p>

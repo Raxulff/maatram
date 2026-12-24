@@ -213,6 +213,8 @@ export function useBackToClose(onClose) {
   }, []);
 }
 
+/** Puts a file into the downloads of this phone or computer. */
+export function saveFile(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000); }
 /* Download an Excel file from the server (needs the sign-in, so it is fetched, then saved). */
 export async function downloadFile(path, name) {
   busyStart();
@@ -220,8 +222,7 @@ export async function downloadFile(path, name) {
     const token = localStorage.getItem("maatram_token");
     const r = await fetch(API + path, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
     if (!r.ok) { let m = "Could not make the file. Please try again."; try { m = (await r.json()).message || m; } catch { /* not json */ } throw new Error(m); }
-    const blob = await r.blob(); const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    saveFile(await r.blob(), name);
     showTick("File downloaded");
   } finally { busyEnd(); }
 }

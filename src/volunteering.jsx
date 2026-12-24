@@ -1,5 +1,5 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
-import { api, askConfirm, clock, Failed, fresh, keep, last, dueText, longDay, Notice, safeUrl, showTick, Skeleton, snack, useMedia, useWhileVisible } from "./shared.jsx";
+import { api, askConfirm, clock, Failed, fresh, keep, last, dueText, longDay, Notice, safeUrl, saveFile, showTick, Skeleton, snack, useMedia, useWhileVisible } from "./shared.jsx";
 import { creditText, creditTone, DateTile, EAGER, HeroArt, Ico, inTime, notHeld, Pill, seats, signed, whole, whyMe } from "./parts.jsx";
 import { kmText } from "./places.js";
 
@@ -205,7 +205,7 @@ function ForYou({ ev }) {
     const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Maatram//Planner//EN", "BEGIN:VEVENT", `UID:maatram-${ev.id}@maatram`, `DTSTAMP:${stamp(new Date().toISOString())}`,
       `DTSTART:${stamp(ev.startAt)}`, `DTEND:${stamp(ev.endAt)}`, `SUMMARY:${esc("Maatram: " + ev.title)}`, `LOCATION:${esc(ev.venue)}`, `DESCRIPTION:${esc(ev.description)}`,
       "BEGIN:VALARM", "TRIGGER:-PT12H", "ACTION:DISPLAY", "DESCRIPTION:Maatram volunteering tomorrow", "END:VALARM", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
-    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([ics], { type: "text/calendar" })); a.download = `maatram-${ev.id}.ics`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    saveFile(new Blob([ics], { type: "text/calendar" }), `maatram-${ev.id}.ics`);
     snack("Open the file to add it to your calendar.");
   }
   const text = `I'm volunteering with Maatram: ${ev.title}, ${longDay(ev.startAt)} ${clock(ev.startAt)} at ${ev.venue}.`;

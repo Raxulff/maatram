@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { api, snack, showTick } from "./shared.jsx";
+import { api, saveFile, snack, showTick } from "./shared.jsx";
 import { qrModules } from "./qr.jsx";
 import logoUrl from "./assets/maatram-logo.png";
 import "./show.css";
@@ -66,7 +66,6 @@ function pdfOf(pages) {
 }
 const jpeg = (cv, quality) => new Promise((ok, no) => cv.toBlob(async b => b ? ok({ jpeg: new Uint8Array(await b.arrayBuffer()), w: cv.width, h: cv.height }) : no(new Error("The certificate could not be drawn. Please try again.")), "image/jpeg", quality));
 const fileName = c => `maatram-certificate-${c.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-")}.pdf`;
-function save(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 
 /** For the student who was there: see it, download it, share it. */
 export function MyCertificate({ ev }) {
@@ -80,7 +79,7 @@ export function MyCertificate({ ev }) {
     setBusy(true);
     try {
       const f = await make();
-      if (share && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: "My Maatram certificate" }); else { save(f, f.name); showTick("Certificate saved"); }
+      if (share && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: "My Maatram certificate" }); else { saveFile(f, f.name); showTick("Certificate saved"); }
     } catch (e) { if (e?.name !== "AbortError") snack(e.message || "Please try again."); } finally { setBusy(false); }
   }
   return <section className="card certCard"><h2>Your certificate</h2><div className="certPaper" ref={box}/><p className="dim">{c.sample ? "A sample from the practice run. A real one has no red stamp." : "The QR on it proves that it is real."}</p>
@@ -96,7 +95,7 @@ export function AllCertificates({ ev, className = "b light" }) {
       const list = await api(`/api/office/events/${ev.id}/certificates`), pages = [];
       if (!list.length) { snack("Nobody was present, so there are no certificates."); return; }
       for (const c of list) { pages.push(await jpeg(await draw(c, 1754), .86)); setN(`${pages.length} of ${list.length}`); await new Promise(r => setTimeout(r)); }
-      save(pdfOf(pages), `maatram-certificates-${ev.id}.pdf`); showTick(`${pages.length} ${pages.length === 1 ? "certificate" : "certificates"} saved`);
+      saveFile(pdfOf(pages), `maatram-certificates-${ev.id}.pdf`); showTick(`${pages.length} ${pages.length === 1 ? "certificate" : "certificates"} saved`);
     } catch (e) { snack(e.message); } finally { setN(null); }
   }
   return <button type="button" className={className} disabled={n !== null} onClick={all}>{n === null ? "Certificates (PDF)" : `Drawing ${n}`}</button>;

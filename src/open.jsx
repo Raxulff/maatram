@@ -52,6 +52,7 @@ export function JoinPractice({ code }) {
   const [what, setWhat] = useState(null), [name, setName] = useState(""), [note, setNote] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(true), [over, setOver] = useState("");
   const open = id => { sessionStorage.removeItem("maatram_show_mine"); go(`/#/events/${id}`, { replace: true }); };
   async function start() {
+    if (code === "over") return;
     setBusy(true); setOver("");
     try {
       const w = await api(`/api/auth/practice/${encodeURIComponent(code)}`);
@@ -72,6 +73,7 @@ export function JoinPractice({ code }) {
       signOut(); localStorage.setItem("maatram_before", before); localStorage.setItem("maatram_token", r.token); localStorage.setItem(`maatram_celebrated_${r.user.id}`, "1"); open(what.id);
     } catch (x) { setErr(x.message); setBusy(false); }
   }
+  if (code === "over") return <Frame><section className="card checked"><h1>Thank you for taking part!</h1><p>The practice run is over, and your name is deleted. Do you study at a Maatram college? Then volunteer for real.</p><div className="do"><a className="b gold big" href="/login?mode=register">Register</a><a className="b light big" href="/login">Sign in</a></div></section></Frame>;
   if (over) return <Frame><section className="card checked no"><h1>You cannot join</h1><p>{over}</p><div className="do"><button type="button" className="b dark" onClick={start}>Try again</button></div></section></Frame>;
   if (!what) return <Frame><section className="card"><Skeleton rows={3}/></section></Frame>;
   return <Frame><form className="card joinCard" onSubmit={join} noValidate><h1>Be a student for five minutes</h1><p>Say yes, get a seat, scan the QR. This is a practice run: nothing is real, and your name is deleted afterwards.</p>
