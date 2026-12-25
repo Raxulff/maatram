@@ -142,6 +142,7 @@ class HomeVisitTest {
         a = app(e, close); a.setConfirmBy(Instant.now().minusSeconds(1)); apps.save(a); assertTrue(automation.releaseUnconfirmed() >= 1);
         assertEquals(ApplicationStatus.WITHDRAWN, app(e, close).getStatus()); assertTrue(app(e, middle).isAwaitingConfirm());
         assertFalse(body(get("/api/student/events"), close).contains("Secret"), "whoever did not answer has never seen it");
+        mvc.perform(as(get("/api/student/events"), close)).andExpect(jsonPath("$[0].released").value(true)); mvc.perform(as(get("/api/student/events"), middle)).andExpect(jsonPath("$[0].released").value(false));
         // the in-charge sees everybody who was asked, with the number to call, and does not have to wait
         mvc.perform(as(get("/api/office/events/" + e.getId() + "/applications"), lead)).andExpect(jsonPath("$[?(@.name=='Close')].releasedAt").isNotEmpty()).andExpect(jsonPath("$[?(@.name=='Middle')].phone").value("9000000001"));
         mvc.perform(as(post("/api/office/events/" + e.getId() + "/pass-on"), lead)).andExpect(status().isOk()).andExpect(jsonPath("$.passed").value(1));

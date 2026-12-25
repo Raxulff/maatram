@@ -9,8 +9,8 @@ const ShowQr = lazy(() => import("./attendance.jsx").then(m => ({ default: m.Sho
 const isFar = ev => ev.withinRange === false || (ev.distanceKm != null && ev.travelKm > 0 && ev.distanceKm > ev.travelKm);
 /** A home visit whose address this student does not see (yet, or any more). */
 const hiddenPlace = ev => ev.privateVisit && ev.address !== "SHOWN";
-const HOME = { ASKED: ["Home visit, say yes to see the address", "You see the address when you say you are coming", "It is shown to one student only: the one who goes."], GONE: ["Home visit, done", "The visit is over", "To keep the family's privacy, the address is gone from your phone."], HIDDEN: ["Home visit, private address", "The address comes with the visit", "This is a home visit for one student. To keep the family's privacy, only the student who goes sees it."] };
-const home = ev => HOME[ev.address] || HOME.HIDDEN;
+const HOME = { ASKED: ["Home visit, say yes to see the address", "You see the address when you say you are coming", "It is shown to one student only: the one who goes."], GONE: ["Home visit, done", "The visit is over", "To keep the family's privacy, the address is gone from your phone."], OVER: ["Home visit, done", "The address stayed private", "Only the student who went there saw it."], HIDDEN: ["Home visit, private address", "The address comes with the visit", "This is a home visit for one student. To keep the family's privacy, only the student who goes sees it."] };
+const home = ev => HOME[ev.address === "HIDDEN" && ev.status === "COMPLETED" ? "OVER" : ev.address] || HOME.HIDDEN;
 /** Seats were given, but some are free: the first student who says yes has one. */
 const seatLeft = ev => ev.status === "ALLOCATED" && ev.openSeats > 0 && !["SELECTED", "REMOVED"].includes(ev.myStatus) && !isFar(ev);
 const isOpen = ev => ev.status === "PUBLISHED" && new Date(ev.applyDeadline) > new Date();
@@ -26,6 +26,7 @@ function stateOf(ev) {
   if (mySeat(ev)) return ev.status === "ONGOING" ? ["live", "Happening now"] : mustConfirm(ev) ? ["amber", ev.privateVisit ? "Can you go?" : "Confirm your seat"] : ["green", ev.privateVisit ? "You are going" : "You have a seat"];
   if (seatLeft(ev)) return ["gold", `${seats(ev.openSeats)} left`];
   if (ev.status === "PUBLISHED") return ev.myResponse === "ACCEPTED" ? ["green", "You said yes"] : isFar(ev) ? ["red", "Too far for you"] : ev.myResponse === "DECLINED" ? ["grey", "You said no"] : isOpen(ev) ? ["gold", "Open"] : ["grey", "Closed"];
+  if (ev.released) return ["grey", "The next one was asked"];
   if (ev.myResponse === "DECLINED") return ["grey", "You said no"];
   if (ev.status === "APPLICATIONS_CLOSED") return ["amber", "Seats are given soon"];
   return ev.myStatus === "WAITLISTED" && ev.status === "ALLOCATED" ? ["amber", "On the waiting list"] : ["grey", "No seat this time"];
@@ -111,7 +112,7 @@ function One({ ev, spoc, onBack, send, onSetAvailability, onCredits }) {
       {seat && started && <Details ev={ev}/>}</div>
     <div className="oneInfo">
       <section className="card"><ul className="facts">
-        {hiddenPlace(ev) ? <li><Ico n="lock"/><div><b>{home(ev)[1]}</b><small>{home(ev)[2]}</small>{ev.address === "HIDDEN" && ev.withinRange != null && ev.travelKm ? <small>{ev.withinRange ? "It is within your travel range." : "It is beyond your travel range."}</small> : null}</div></li>
+        {hiddenPlace(ev) ? <li><Ico n="lock"/><div><b>{home(ev)[1]}</b><small>{home(ev)[2]}</small>{ev.address === "HIDDEN" && ev.status !== "COMPLETED" && ev.withinRange != null && ev.travelKm ? <small>{ev.withinRange ? "It is within your travel range." : "It is beyond your travel range."}</small> : null}</div></li>
           : <li><Ico n="pin"/><div><b>{ev.venue}</b>{map && <a href={map} target="_blank" rel="noopener noreferrer">Open the map</a>}</div></li>}
         {ev.distanceKm != null && <li className={isFar(ev) ? "far" : ""}><Ico n="way"/><div><b>{ev.distanceKm < 1 ? <>Less than 1 km from {fromWhere(ev)}</> : <>About {kmText(ev.distanceKm)} from {fromWhere(ev)}</>}</b></div></li>}
         {isOpen(ev) && <li><Ico n="end"/><div><b>Say yes by {dueText(ev.applyDeadline)}</b><small>closes {inTime(ev.applyDeadline)}</small></div></li>}
@@ -179,6 +180,7 @@ function Answer({ ev, send, onSetAvailability, onCredits }) {
   if (["PUBLISHED", "APPLICATIONS_CLOSED"].includes(ev.status)) return <section className="card act">{accepted
     ? <><h2 className="said">You said yes</h2><p>The seats are given soon, and we tell you at once.</p><div className="do">{out("I can't come", () => no("You can't come?", "You cannot say yes again, because applications are closed."))}</div></>
     : <><h2>Applications are closed</h2><p>{declined ? "You said no to this one." : "The next volunteering shows up in your list."}</p></>}{bad}</section>;
+  if (ev.released && ev.status === "ALLOCATED") return <section className="card act"><h2>The next one was asked</h2><p>{ev.privateVisit ? "We did not hear from you in time, so another student goes to the family. You have not seen the address." : "We did not hear from you in time, so the seat went to the next student."} Next time, please tell us, also when you can't come.</p></section>;
   if (ev.status === "ALLOCATED" && ev.myStatus === "WAITLISTED") return <section className="card act"><h2>{ev.privateVisit ? "Somebody nearer was asked first" : "You are on the waiting list"}</h2><p>{ev.privateVisit ? "If they can't go, we ask the next one. We tell you at once." : "If somebody gives a seat back, it goes to the first on this list. We tell you at once."}</p>
     <div className="do">{out("I can't come any more", () => no("Leave the waiting list?", "The next student moves up.", "Leave the list"))}</div>{bad}</section>;
   if (["ALLOCATED", "ONGOING"].includes(ev.status) && accepted && !ev.clash) return ev.privateVisit ? <section className="card act"><h2>Somebody else goes</h2><p>Thank you for being ready. We ask you again when a family near you needs a visit.</p></section>

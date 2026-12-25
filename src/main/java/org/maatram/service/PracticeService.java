@@ -176,17 +176,21 @@ public class PracticeService {
 
     // ---------------- the day ----------------
 
-    /** "I'm coming", one after the other. The third one cannot come, so everybody sees the next student move up. */
+    /**
+     * "I'm coming", one after the other. After two of them the first in the line cannot come, so everybody sees the next student
+     * move up. It is the first one because a seat that was given back is no turn: with the most points their turn comes back
+     * soon, and the run can end with "everybody had a turn".
+     */
     private void answerComing(Event e, int n) {
         if (e.getStatus() != EventStatus.ALLOCATED) return;
         for (; n > 0; n--) {
             List<EventApplication> all = applications.findByEvent(e);
             boolean gaveBack = all.stream().anyMatch(a -> a.getStatus() == ApplicationStatus.WITHDRAWN);
             long sure = all.stream().filter(a -> a.isConfirmed() && Who.sample(a.getStudent())).count();
-            EventApplication next = all.stream().filter(a -> a.isAwaitingConfirm() && Who.sample(a.getStudent())).min(Comparator.comparing(EventApplication::getPriorityRank, Comparator.nullsLast(Comparator.naturalOrder()))).orElse(null);
-            if (next == null) return;
-            if (!gaveBack && sure >= 2) eventService.respond(next.getStudent(), e.getId(), ApplicationResponse.DECLINED, null);
-            else allocation.confirm(next.getStudent(), e.getId());
+            List<EventApplication> open = all.stream().filter(a -> a.isAwaitingConfirm() && Who.sample(a.getStudent())).sorted(Comparator.comparing(EventApplication::getPriorityRank, Comparator.nullsLast(Comparator.naturalOrder()))).toList();
+            if (open.isEmpty()) return;
+            if (!gaveBack && sure >= 2) eventService.respond(open.get(0).getStudent(), e.getId(), ApplicationResponse.DECLINED, null);
+            else allocation.confirm(open.get(gaveBack || open.size() == 1 ? 0 : 1).getStudent(), e.getId());
         }
     }
 

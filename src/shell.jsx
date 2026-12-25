@@ -24,7 +24,8 @@ export function useHashTab(defaultTab, allowed) {
   const go = (tab, sub, replace) => {
     const h = "#/" + tab + (sub ? "/" + sub : "");
     if (window.location.hash === h) return;
-    if (replace) { window.history.replaceState(window.history.state, "", h); here.current = h; setSt(read()); } else window.location.hash = h;
+    // another page takes the place of this one: it starts at its top
+    if (replace) { window.history.replaceState(window.history.state, "", h); here.current = h; y.current = 0; setSt(read()); } else window.location.hash = h;
   };
   return [st.tab, st.sub, go];
 }

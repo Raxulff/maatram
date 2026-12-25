@@ -234,14 +234,15 @@ export default function Planner({ onOpen }) {
 /** Open volunteering in reach, the ones on free days first. One tap says yes. */
 function NearYou({ list, any, onOpen, onYes }) {
   const [all, setAll] = useState(false), [busy, setBusy] = useState(null);
-  const shown = all ? list : list.slice(0, 4);
-  return <section className="card"><h2>{list.some(x => x.free) ? "On your free days" : "Near you"}</h2>
-    {!list.length ? <p className="dim nearNone">{any ? "Nothing new right now. We tell you as soon as something fits your free days." : "Nothing is open right now. Tap your free days, and we tell you as soon as something fits."}</p>
-      : <ul className="nearList">{shown.map(({ e, free }) => <li key={e.id}>
+  const shown = all ? list : list.slice(0, 4), fits = shown.filter(x => x.free), rest = shown.filter(x => !x.free);
+  const rows = part => <ul className="nearList">{part.map(({ e, free }) => <li key={e.id}>
         <button type="button" className="nearGo" onClick={() => onOpen(e.id)} aria-label={`Open ${e.title}`}><span className="date"><small>{on() ? shortDay(new Date(e.startAt)) : new Date(e.startAt).toLocaleDateString(loc(), { weekday: "short" })}</small><b>{dayOf(e.startAt)}</b><small>{monOf(e.startAt)}</small></span>
           <span className="what"><b>{e.title}</b><small>{clock(e.startAt)}{e.distanceKm != null ? `, ${kmText(e.distanceKm)} away` : ""}{e.openSeats > 0 ? <> · <strong>{e.openSeats} seat{e.openSeats === 1 ? "" : "s"} left</strong></> : null}</small>
             {any && <em className={free ? "ok" : ""}>{free ? "You are free" : "Not a free day"}</em>}</span></button>
-        <button type="button" className="b gold" disabled={busy === e.id} onClick={async () => { setBusy(e.id); await onYes(e); setBusy(null); }}>I can come</button></li>)}</ul>}
+        <button type="button" className="b gold" disabled={busy === e.id} onClick={async () => { setBusy(e.id); await onYes(e); setBusy(null); }}>I can come</button></li>)}</ul>;
+  return <section className="card"><h2>{fits.length ? "On your free days" : "Near you"}</h2>
+    {!list.length ? <p className="dim nearNone">{any ? "Nothing new right now. We tell you as soon as something fits your free days." : "Nothing is open right now. Tap your free days, and we tell you as soon as something fits."}</p>
+      : <>{fits.length > 0 && rows(fits)}{fits.length > 0 && rest.length > 0 && <h2 className="nearOther">On other days</h2>}{rest.length > 0 && rows(rest)}</>}
     {list.length > shown.length && <button type="button" className="more" onClick={() => setAll(true)}>Show {list.length - shown.length} more</button>}
   </section>;
 }
@@ -321,7 +322,7 @@ export function PlannerPanel({ id, zones, startAt, endAt, capacity, lat, lng, on
   return <div className="nu planOffice">
     <div className="planTop"><h2>Which day suits most students?</h2></div>
     <p className="dim">{!heat ? "Reading the free days..." : heat.error ? "The free days could not be read. You can still choose a day yourself." : <>{heat.withAvailability} of {heat.total} students in {z || "all zones"} told us their free days. The number is how many can come. Tap a day to use it.{geo ? "" : " Add the map link of the place to count only students who live close enough."}</>}</p>
-    {best.length > 0 && <div className="bestDays"><span>Best</span>{best.map(d => <button type="button" key={d.date} aria-pressed={chosen === d.date} onClick={() => pick(d.date)}>{niceDay(d.date)} <b>{d.free}</b></button>)}</div>}
+    {best.length > 0 && <div className="bestDays"><span>Best</span>{best.map(d => <button type="button" key={d.date} aria-pressed={chosen === d.date} onClick={() => pick(d.date)}>{niceDay(d.date)} <b>{d.free}</b></button>)}<small>Enough time to answer{best.every(d => !d.others.length) ? ", and nothing else that day" : ""}</small></div>}
     {heat?.days && <div className="cal office">
       {SHORT.map(d => <span key={d} className="wd">{d}</span>)}
       {Array.from({ length: dowOf(heat.days[0].date) }).map((_, i) => <span key={"b" + i}/>)}

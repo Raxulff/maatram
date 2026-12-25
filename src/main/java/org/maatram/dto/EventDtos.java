@@ -35,5 +35,6 @@ public class EventDtos {
                                    /** Marked present, with or without a seat: this student has a certificate. */ boolean present,
                                    /** Home visits only: HIDDEN, ASKED, SHOWN or GONE (see HomeVisitService). */ String address,
                                    /** Before the seats are given: the volunteering this student has a seat at, so the others go first here. */ String rest, boolean restMissed,
-                                   /** Before the seats are given: my credits, and what a yes without a seat brings. */ Integer credits, int gain) {}
+                                   /** Before the seats are given: my credits, and what a yes without a seat brings. */ Integer credits, int gain,
+                                   /** The seat was not confirmed in time, so it went to the next student. */ boolean released) {}
 }

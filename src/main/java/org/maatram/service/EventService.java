@@ -341,7 +341,8 @@ public class EventService {
                 a == null || a.getConfirmedAt() != null ? null : a.getConfirmBy(), a != null && a.isConfirmed(), a != null && a.isLateDrop(),
                 e.homeVisit(), within, e.getPriority(), mine ? 0 : allocation.openSeats(e), clash, SeatReason.read(a), e.practice(), present,
                 place == null ? null : place.state(), mineNow == null || mineNow.rest() == null ? null : mineNow.rest().title(), mineNow != null && mineNow.rest() != null && mineNow.rest().missed(),
-                mineNow == null ? null : mineNow.credits(), mineNow == null || e.homeVisit() ? 0 : org.maatram.allocation.Allocator.WAIT);
+                mineNow == null ? null : mineNow.credits(), mineNow == null || e.homeVisit() ? 0 : org.maatram.allocation.Allocator.WAIT,
+                a != null && a.getReleasedAt() != null && a.getStatus() == ApplicationStatus.WITHDRAWN);
     }
 
     /** The numbers of the office list, for every volunteering: who said yes, who has a seat, who confirmed it, who is waiting, and on the day who is present. */
