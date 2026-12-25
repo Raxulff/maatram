@@ -115,12 +115,12 @@ public class EventAutomation {
         return n;
     }
 
-    /** Not confirmed, less than 6 hours left: one reminder. */
+    /** Not confirmed, less than 6 hours left (half an hour for a home visit): one reminder. */
     public int remindToConfirm() {
         Instant now = Instant.now();
         int n = 0;
         for (EventApplication a : applications.findByStatusAndConfirmedAtIsNullAndConfirmByIsNotNull(ApplicationStatus.SELECTED)) {
-            if (a.getRemindedAt() != null || !a.getConfirmBy().isAfter(now) || a.getConfirmBy().isAfter(now.plus(REMIND_BEFORE))) continue;
+            if (a.getRemindedAt() != null || !a.getConfirmBy().isAfter(now) || a.getConfirmBy().isAfter(now.plus(a.getEvent().homeVisit() ? HomeVisitService.ANSWER.dividedBy(2) : REMIND_BEFORE))) continue;
             Event e = a.getEvent();
             notifications.save(new Notification(a.getStudent().getId(), "CONFIRM_REMINDER", e.getId(),
                     "Confirm your seat for " + e.getTitle() + " by " + Ist.when(a.getConfirmBy()) + "."));
@@ -139,7 +139,8 @@ public class EventAutomation {
             for (EventApplication a : applications.findByEvent(e)) {
                 if (!a.isConfirmed() || a.getDayBeforeAt() != null) continue;
                 notifications.save(new Notification(a.getStudent().getId(), "DAY_BEFORE", e.getId(),
-                        when + ": " + e.getTitle() + " at " + e.getVenue() + ", " + Ist.time(e.getStartAt())
+                        when + ": " + e.getTitle() + (e.homeVisit() ? "" : " at " + e.getVenue()) + ", " + Ist.time(e.getStartAt())
+                                + (e.homeVisit() ? ". The address is in the app, only for you" : "")
                                 + ". Tap Can't come if your plans changed, so someone else can go."));
                 a.setDayBeforeAt(now); applications.save(a); n++;
             }

@@ -76,7 +76,7 @@ public class SeatFiller {
     }
     private int offer(Event e, int open, boolean all) {
         Instant now = Instant.now();
-        boolean everybody = all || e.getStartAt().isBefore(now.plus(Duration.ofHours(24)));
+        boolean everybody = all || e.homeVisit() || e.getStartAt().isBefore(now.plus(Duration.ofHours(24)));        // a home visit does not wait for a second round
         List<Notification> before = notifications.findByEventIdAndType(e.getId(), OPEN_SEAT);
         if (!everybody && before.stream().anyMatch(n -> n.getCreatedAt().isAfter(now.minus(NEXT_ROUND)))) return 0;
         Set<Long> told = new HashSet<>();

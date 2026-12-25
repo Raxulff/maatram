@@ -157,13 +157,14 @@ export function TodayCards({ today, load, onOpen }) {
       <div className="tcText">
         <small>{s === "present" ? "You're present" : s === "missed" ? (i.mark === "ABSENT" ? "Marked absent" : "Not marked") : s === "open" ? "Happening now" : `Today at ${clock(i.startAt)}`}</small>
         <h2>{i.title}</h2>
-        <p>{s === "later" ? <>Check-in opens at {clock(i.opensAt)}. At the venue you scan one QR, that is all.</>
-          : s === "open" ? <>At the venue? One scan and you are present.</>
+        <p>{s === "later" ? i.home ? "The address is in the app, only for you." : <>Check-in opens at {clock(i.opensAt)}. At the venue you scan one QR, that is all.</>
+          : s === "open" ? i.home ? said ? "Your in-charge has been told. Thank you!" : "When you have been with the family, tap once." : <>At the venue? One scan and you are present.</>
           : s === "present" ? <>{i.at && <>Marked at {clock(i.at)}. </>}{i.detailsFilled ? "Your details are filled in. Thank you!" : i.status === "COMPLETED" ? "Tell us what you did. It takes a minute." : "At the end, write what you did."}</>
           : said ? <>Your in-charge has been told and can correct it.</> : <>Were you there? Tell your in-charge with one tap.</>}</p>
       </div>
       <div className="tcDo">
-        {s === "open" && <button type="button" className="b gold big" onClick={() => { setFirst(null); setOpenId(i.id); }}><QrIcon/>Check in</button>}
+        {s === "open" && i.home && !said && <button type="button" className="b gold big" disabled={busy} onClick={() => wasThere(i)}>The visit is done</button>}
+        {s === "open" && !i.home && <button type="button" className="b gold big" onClick={() => { setFirst(null); setOpenId(i.id); }}><QrIcon/>Check in</button>}
         {s === "present" && i.status === "COMPLETED" && <button type="button" className="b gold" onClick={() => onOpen(i.id)}>See my certificate</button>}
         {s === "present" && i.hasSeat && !i.detailsFilled && <button type="button" className="b dark" onClick={() => onOpen(i.id)}>Fill in the details</button>}
         {s === "missed" && !said && <button type="button" className="b dark" disabled={busy} onClick={() => wasThere(i)}>I was there</button>}

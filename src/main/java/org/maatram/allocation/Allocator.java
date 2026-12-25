@@ -77,61 +77,95 @@ public final class Allocator {
         return out;
     }
 
-    // ---------------- fair-share credits (Equal chance) ----------------
+    // ---------------- turns (Equal chance) ----------------
     /*
-     * Everyone gets a fair share of seats over time, and volunteering makes that share bigger
-     * (weighted fair sharing on top of the Fagin-Williams "fair carpool" credits).
-     *  - Saying yes earns a part of a seat: 10 seats for 40 equal students = 0.25 each.
-     *  - Volunteering points make credits grow faster, up to double at FULL_SPEED_POINTS. Nobody earns more than one seat at a time.
-     *  - Having a seat uses 1 credit. Taking a seat and not coming uses 1 more: that chance was wasted.
-     *  - Most credits first; equal credits: more points first; still equal: a random draw that comes from the
-     *    event and the student only, so another student joining never changes it.
+     * Everybody gets a turn, however many students there are:
+     *  1. Whoever had a seat last time stands behind all the others, because the next one is for them.
+     *  2. Most credits first. Credits are waiting time: every yes that gets no seat brings 10, for everybody the same. A seat
+     *     uses them all, so they start again at 0. They are never below 0, and nobody needs any to say yes.
+     *  3. The same credits: the zones take turns, in each zone the colleges, in each college the years.
+     *  4. The same there too: more volunteering points, then the names from A to Z.
+     * If everybody always says yes, nobody goes a second time before everybody has gone once: 1,000 students and 50 seats
+     * take 20 volunteering (see TurnShow). Points never bring credits, or the same students would come back again and again.
      */
-    public static final int FULL_SPEED_POINTS = 50;
+    /** What one yes without a seat brings. */
+    public static final int WAIT = 10;
 
-    public record FairCandidate(long id, long studentId, double credits, int points) {}
+    /** One student in the line. year: the year they joined college. */
+    public record Turn(long id, boolean rest, int credits, int points, String zone, String college, int year, String name) {}
+    /** What decided between two students. */
+    public enum By { REST, CREDITS, ZONE, COLLEGE, YEAR, POINTS, NAME }
 
-    /** How fast a student's credits grow: 1 without points, 2 from FULL_SPEED_POINTS on. */
-    public static double speed(int points) { return 1 + Math.min(1.0, Math.max(0, points) / (double) FULL_SPEED_POINTS); }
+    private static final Comparator<Turn> LINE = Comparator.comparing(Turn::rest).thenComparing(Comparator.comparingInt(Turn::credits).reversed());
+    private static final Comparator<Turn> EQUALS = Comparator.comparingInt(Turn::points).reversed().thenComparing(Turn::name, String.CASE_INSENSITIVE_ORDER).thenComparingLong(Turn::id);
 
-    /** Splits the seats in proportion to the speeds; nobody gets more than 1, and together they get exactly the seats. */
-    public static double[] earned(double[] speeds, int seats) {
-        int n = speeds.length;
-        double[] out = new double[n];
-        if (seats >= n) { Arrays.fill(out, 1); return out; }
-        boolean[] full = new boolean[n];
-        for (int left = Math.max(0, seats); ; ) {
-            double total = 0;
-            for (int i = 0; i < n; i++) if (!full[i]) total += speeds[i];
-            int filled = 0;
-            for (int i = 0; i < n; i++) if (!full[i] && left * speeds[i] / total > 1) { full[i] = true; out[i] = 1; filled++; }
-            if (filled == 0) { for (int i = 0; i < n; i++) if (!full[i]) out[i] = left * speeds[i] / total; return out; }
-            left -= filled;
+    private static final class Count { int n; }
+    /** A student with three counters: how many of the same zone, college and year already stand in the line. */
+    private record Spot(Turn t, Count zone, Count college, Count year) {
+        void take() { zone.n++; college.n++; year.n++; }
+        boolean before(Spot o) {
+            int d = Integer.compare(zone.n, o.zone.n); if (d == 0) d = Integer.compare(college.n, o.college.n); if (d == 0) d = Integer.compare(year.n, o.year.n);
+            return (d == 0 ? EQUALS.compare(t, o.t) : d) < 0;
+        }
+        /** What decides between two students who both still wait. */
+        By against(Spot o) {
+            return t.rest() != o.t.rest() ? By.REST : t.credits() != o.t.credits() ? By.CREDITS : zone.n != o.zone.n ? By.ZONE : college.n != o.college.n ? By.COLLEGE : year.n != o.year.n ? By.YEAR
+                    : t.points() != o.t.points() ? By.POINTS : By.NAME;
         }
     }
-
-    /** What a student earned, used and wasted so far. */
-    public static double credits(double fairShare, int seats, int noShows) { return round(fairShare - seats - noShows); }
-    private static double round(double v) { double r = Math.round(v * 1e6) / 1e6; return r == 0 ? 0 : r; }   // the same history always ties exactly
-
-    /** The student's own random number for this event, in [0, 1). */
-    public static double draw(long eventId, long studentId) {
-        return new SplittableRandom(eventId * 0x9E3779B97F4A7C15L ^ (studentId + 1) * 0xC2B2AE3D27D4EB4FL).nextDouble();
+    private static List<Spot> spots(List<Turn> all) {
+        Map<String, Count> n = new HashMap<>(); List<Spot> out = new ArrayList<>(all.size());
+        for (Turn t : all) {
+            String z = "z" + t.zone(), c = z + "/" + t.college();
+            out.add(new Spot(t, n.computeIfAbsent(z, k -> new Count()), n.computeIfAbsent(c, k -> new Count()), n.computeIfAbsent(c + "/" + t.year(), k -> new Count())));
+        }
+        return out;
     }
 
-    public static List<Result> fairShare(List<FairCandidate> candidates, int slots, int buffer, long eventId) {
-        slots = Math.max(0, slots);
-        buffer = Math.max(0, buffer);
-        List<FairCandidate> sorted = new ArrayList<>(candidates);
-        sorted.sort(Comparator.comparingDouble(FairCandidate::credits).reversed()
-                .thenComparing(Comparator.comparingInt(FairCandidate::points).reversed())
-                .thenComparingDouble(c -> draw(eventId, c.studentId()))
-                .thenComparingLong(FairCandidate::studentId));
-        List<Result> out = new ArrayList<>(sorted.size());
+    /** The whole line, first to last. */
+    public static List<Turn> line(Collection<Turn> all) {
+        List<Turn> sorted = new ArrayList<>(all), out = new ArrayList<>(all.size());
+        sorted.sort(LINE.thenComparing(EQUALS));
+        List<Spot> spots = spots(sorted);
+        for (int i = 0, j; i < spots.size(); i = j) {
+            // everybody with the same credits; of each college and year only the first one can be next
+            Map<Count, Deque<Spot>> groups = new LinkedHashMap<>();
+            for (j = i; j < spots.size() && LINE.compare(sorted.get(i), sorted.get(j)) == 0; j++) groups.computeIfAbsent(spots.get(j).year(), k -> new ArrayDeque<>()).add(spots.get(j));
+            while (!groups.isEmpty()) {
+                Spot best = null;
+                for (Deque<Spot> g : groups.values()) if (best == null || g.peek().before(best)) best = g.peek();
+                Deque<Spot> g = groups.get(best.year()); g.poll(); if (g.isEmpty()) groups.remove(best.year());
+                best.take(); out.add(best.t());
+            }
+        }
+        return out;
+    }
+
+    /**
+     * What decided for each student: whoever has a seat is compared with the first one without, whoever has none with the
+     * last one who has. Empty when there was a seat for everybody.
+     */
+    public static Map<Long, By> reasons(List<Turn> line, int slots) {
+        Map<Long, By> out = new HashMap<>();
+        if (slots < 1 || line.size() <= slots) return out;
+        List<Spot> spots = spots(line); Spot last = spots.get(slots - 1), next = spots.get(slots);
+        for (int i = 0; i < slots; i++) {
+            Spot s = spots.get(i); out.put(s.t().id(), s.against(next));
+            if (i == slots - 1) for (Spot o : spots.subList(slots, spots.size())) out.put(o.t().id(), last.against(o));
+            s.take();
+        }
+        return out;
+    }
+
+    public static List<Result> turns(Collection<Turn> all, int slots, int buffer) { return results(line(all).stream().map(Turn::id).toList(), slots, buffer); }
+    /** Seats for the first ones, then the waiting list, then the others. */
+    public static List<Result> results(List<Long> order, int slots, int buffer) {
+        slots = Math.max(0, slots); buffer = Math.max(0, buffer);
+        List<Result> out = new ArrayList<>(order.size());
         int rank = 1;
-        for (FairCandidate c : sorted) {
+        for (Long id : order) {
             Outcome o = rank <= slots ? Outcome.SELECTED : rank <= slots + buffer ? Outcome.WAITLISTED : Outcome.NOT_SELECTED;
-            out.add(new Result(c.id(), o, rank++));
+            out.add(new Result(id, o, rank++));
         }
         return out;
     }

@@ -109,7 +109,7 @@ public class EventReportService {
         Map<Long, Attendance> att = attendanceByStudent(e);
         List<EventApplication> apps = applications.findByEvent(e);
         Excel x = new Excel();
-        Excel.Table t = x.table("Roster", e.getTitle() + " - roster (" + Ist.when(e.getStartAt()) + ", " + e.getVenue() + ")",
+        Excel.Table t = x.table("Roster", e.getTitle() + " - roster (" + Ist.when(e.getStartAt()) + ", " + e.shownVenue() + ")",
                 "List", "Position", "Name", "College", "Phone", "Email", "Confirmed", "Came at", "Outcome");
         for (ApplicationStatus st : List.of(ApplicationStatus.SELECTED, ApplicationStatus.WAITLISTED)) {
             int pos = 0;
@@ -128,7 +128,7 @@ public class EventReportService {
         Map<String, Object> s = summary(e);
         Excel x = new Excel();
         Excel.Pairs p = x.pairs("Summary", e.getTitle() + " - volunteering report");
-        p.add("Volunteering", e.getTitle()).add("Venue", e.getVenue()).add("Zone", e.getZone() == null || e.getZone().isBlank() ? "All zones" : e.getZone())
+        p.add("Volunteering", e.getTitle()).add("Venue", e.shownVenue()).add("Zone", e.getZone() == null || e.getZone().isBlank() ? "All zones" : e.getZone())
                 .add("Starts", e.getStartAt()).add("Ends", e.getEndAt()).add("Status", e.getStatus().name())
                 .add("Seats", e.getCapacity()).add("Waitlist buffer", e.getBuffer()).gap()
                 .add("Selected", s.get("selected")).add("Confirmed", s.get("confirmed")).add("Late drops", s.get("lateDrops"))

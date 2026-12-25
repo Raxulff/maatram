@@ -3,8 +3,9 @@ import { loc } from "./words/words.js";
 import { createPortal } from "react-dom";
 import { api, askConfirm, Failed, fresh, last, askText, downloadFile, ExcelButton, fmt, longDay, niceDay, Notice, pct, safeUrl, saveFile, showTick, shownEmail, Skeleton, useBackToClose } from "./shared.jsx";
 import { Shell, useHashTab } from "./shell.jsx";
-import { Badge, CAT_ICONS, contribMeta, DateTile, Ico, CountUp, DeleteAccount, EAGER, eagerName, Kpi, PageHead, STATUS_TEXT, TickMark, YearSummary } from "./parts.jsx";
+import { Badge, CAT_ICONS, contribMeta, Credit, DateTile, Ico, CountUp, DeleteAccount, EAGER, eagerName, Kpi, PageHead, Passbook, STATUS_TEXT, TickMark, YearSummary } from "./parts.jsx";
 import OfficeVolunteering from "./office-events.jsx";
+import { CreditHero } from "./credits.jsx";
 
 /* Everything for officials: anchors, zone in-charges and the Maatram office. Loaded only when an official signs in. */
 const Attendance = lazy(() => import("./attendance.jsx")), Practice = lazy(() => import("./practice.jsx"));
@@ -14,10 +15,10 @@ const Attendance = lazy(() => import("./attendance.jsx")), Practice = lazy(() =>
 const ROLE_FLOW = {
   ANCHOR: [["you", "Verify new students", "Open the profile, tick the checklist, verify. About a minute each."],
     ["auto", "Students keep themselves ready", "The website reminds students every week to tick their free days."],
-    ["auto", "Seats are filled fairly", "Everybody who says yes gets a turn, and volunteers get it faster. Drop-outs are replaced automatically."],
+    ["auto", "Everybody gets a turn", "Whoever went last time lets the others go first. Under Students you see how long each one has waited."],
     ["auto", "Files come to you", "Download your college's students and their volunteering as Excel whenever you want."]],
   ZONE_INCHARGE: [["you", "Plan a volunteering", "Pick a template and the best day. Publish."],
-    ["auto", "Students join and confirm", "Students in range get it, seats go fairly, unconfirmed seats pass to the next student."],
+    ["auto", "Students join and confirm", "Everybody gets a turn: whoever went last time lets the others go first. A seat nobody confirms goes to the next one."],
     ["you", "Show one QR at the venue", "Attendance opens by itself an hour before. Students scan your QR and are present."],
     ["auto", "Report arrives", "It finishes by itself and the Excel report is ready for you."]],
 };
@@ -169,7 +170,7 @@ function ReviewQueue({ me }) {
 /* ---------- students ---------- */
 function StudentDirectory({ me }) {
   const [rows, setRows] = useState(() => last("/api/office/students")); const [q, setQ] = useState(""); const [st, setSt] = useState("ALL");
-  const [openId, setOpenId] = useState(null); const [notice, setNotice] = useState(""); const [limit, setLimit] = useState(60);
+  const [openId, setOpenId] = useState(null); const [notice, setNotice] = useState(""); const [limit, setLimit] = useState(60); const [waited, setWaited] = useState(false);
   const [failed, setFailed] = useState(false);
   async function load() { try { setRows(await fresh("/api/office/students", { quiet: !!rows })); setFailed(false); } catch { setFailed(true); } }
   useEffect(() => { load(); }, []);
@@ -180,7 +181,7 @@ function StudentDirectory({ me }) {
   const all = rows || [];
   const list = all.filter(r => (st === "ALL" || r.status === st) &&
     words.every(w => `${r.name} ${shownEmail(r.email)} ${r.college} ${r.branch} ${r.degree} ${r.batch || ""} ${r.phone || ""}`.toLowerCase().includes(w)))
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => (waited ? (b.credits ?? -1) - (a.credits ?? -1) || (b.asked ?? 0) - (a.asked ?? 0) : 0) || a.name.localeCompare(b.name));
   const count = k => all.filter(r => k === "ALL" || r.status === k).length;
   return <>
     <PageHead art="people" kicker="Students" title="Your students" sub={`${scope} · ${rows ? `${all.length} student${all.length === 1 ? "" : "s"}${all.some(r => r.sample) ? `, ${all.filter(r => r.sample).length} of them samples` : ""} · ` : ""}tap a student to see their profile and contributions`}/>
@@ -191,13 +192,13 @@ function StudentDirectory({ me }) {
         <button type="button" role="tab" aria-selected={st === k} key={k} className={st === k ? "on" : ""} onClick={() => setSt(k)}>{label}<b>{count(k)}</b></button>)}</div>
       {rows === null ? (failed ? <Failed onRetry={load}/> : <Skeleton rows={6}/>) : list.length === 0 ? <p className="muted center">{q ? `No students match "${q}".` : "No students here yet."}</p> :
         <>
-          <p className="muted resultCount">{list.length} student{list.length === 1 ? "" : "s"}{q || st !== "ALL" ? " found" : ""}</p>
+          <div className="nu dirSort"><p className="muted resultCount">{list.length} student{list.length === 1 ? "" : "s"}{q || st !== "ALL" ? " found" : ""}</p>{all.some(r => r.credits != null) && <div className="seg" role="radiogroup" aria-label="Order">{[[false, "A to Z"], [true, "Waited longest"]].map(([k, t]) => <button type="button" role="radio" key={t} aria-checked={waited === k} onClick={() => setWaited(k)}>{t}</button>)}</div>}</div>
           <ul className="rows dirList">{list.slice(0, limit).map(r => <li key={r.id}>
             <button type="button" className="dirRow" onClick={() => setOpenId(r.id)}>
               <span className="cAvatar">{r.name.split(" ").map(x => x[0]).slice(0, 2).join("").toUpperCase()}</span>
               <span className="rowMain grow"><strong>{r.name}{r.sample && <em className="sampleTag">Sample</em>}</strong>
                 <span className="muted">{[r.college, r.degree, r.branch].filter(v => v && v !== "Not provided").join(" · ")}{r.batch ? ` · Batch ${r.batch}` : ""}</span></span>
-              <span className="rowStats"><Badge tone={tone[r.status] || "neutral"}>{r.status === "PENDING" ? "WAITING" : r.status}</Badge><span className="muted">{r.verifiedContributions} accepted</span><span className="dirGo" aria-hidden="true">&rsaquo;</span></span>
+              <span className="rowStats">{r.credits != null && <Credit n={r.credits}/>}<Badge tone={tone[r.status] || "neutral"}>{r.status === "PENDING" ? "WAITING" : r.status}</Badge><span className="muted">{r.verifiedContributions} accepted</span><span className="dirGo" aria-hidden="true">&rsaquo;</span></span>
             </button>
           </li>)}</ul>
           {list.length > limit && <button type="button" className="addPlace" onClick={() => setLimit(limit + 120)}>Show more ({list.length - limit} more)</button>}
@@ -307,6 +308,9 @@ function StudentProfileSheet({ id, me, onClose, onChanged, review = false, onDec
                 </li>; })}</ul>
             </div>)}
           </>}
+
+          {d.account && <><h3 className="sheetH">Credits <small className="muted">the same page {d.name.split(" ")[0]} sees</small></h3>
+            <div className="nu"><CreditHero a={d.account} small/>{d.account.lines.length > 0 && <Passbook lines={d.account.lines} most={5}/>}</div></>}
 
           <h3 className="sheetH">Volunteering <span className="countPill">{d.events.length}</span></h3>
           {d.events.length === 0 ? <p className="muted">Has not said yes to any volunteering yet.</p> :

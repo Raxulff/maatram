@@ -211,7 +211,7 @@ class PlannerLogicTest {
         allocation.run(office, one.getId());
         assertEquals(ApplicationStatus.SELECTED, app(one, a).getStatus());
         allocation.run(office, two.getId());
-        assertEquals(ApplicationStatus.NOT_SELECTED, app(two, a).getStatus()); assertNull(app(two, a).getCreditEarned(), "left out, so the credits stay as they were");
+        assertEquals(ApplicationStatus.NOT_SELECTED, app(two, a).getStatus()); assertNull(app(two, a).getCredit(), "left out, so the credits stay as they were");
         assertEquals(ApplicationStatus.SELECTED, app(two, b).getStatus());
         assertTrue(notes(a, "ALLOCATION_NOT_SELECTED").get(0).getMessage().contains("You have a seat at Plantation at that time"));
         allocation.run(office, evening.getId());
@@ -274,7 +274,7 @@ class PlannerLogicTest {
         // everybody of the zone can see the free seat, also somebody who was not asked
         mvc.perform(as(get("/api/student/events"), silent)).andExpect(jsonPath("$[?(@.id==" + e.getId() + ")].openSeats", contains(1)));
         answer(e, f1, "ACCEPTED").andExpect(status().isOk()).andExpect(jsonPath("$.myStatus").value("SELECTED")).andExpect(jsonPath("$.confirmed").value(true));
-        assertNotNull(app(e, f1).getCreditEarned());
+        assertNotNull(app(e, f1).getCredit());
         answer(e, f2, "ACCEPTED").andExpect(status().isConflict()).andExpect(status().reason(containsString("Somebody was faster")));
         mvc.perform(as(get("/api/student/events"), f2)).andExpect(jsonPath("$[?(@.id==" + e.getId() + ")]", hasSize(0)));
         answer(e, busy, "ACCEPTED").andExpect(status().isConflict());

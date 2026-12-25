@@ -218,7 +218,7 @@ public class AttendanceService {
             applications.findByEventAndStudent(e, a.getStudent()).ifPresent(app -> c.setCount(app.getReportCount())); c.setVerifiedAt(Instant.now());
             contributions.save(c);
             notifications.save(new Notification(a.getStudent().getId(), "CONTRIBUTION", e.getId(),
-                    "Your attendance at " + e.getTitle() + " was added as a verified contribution."));
+                    "Thank you for coming to " + e.getTitle() + "! Your certificate is ready." + (e.homeVisit() ? "" : " Your credits start again, and the next one is for others first.")));
             return true;
         }
         existing.ifPresent(c -> {
@@ -414,7 +414,7 @@ public class AttendanceService {
     // ---------------- the student's day ----------------
 
     /** Today's volunteering for the card on every page of the student: when, where, am I marked, and my own QR for later. */
-    @Transactional(readOnly = true)
+    @Transactional
     public Map<String, Object> today(User student) {
         Instant now = Instant.now();
         java.time.LocalDate today = Ist.today();
@@ -439,7 +439,8 @@ public class AttendanceService {
         boolean over = e.getStatus() == EventStatus.COMPLETED && e.getEndAt().isAfter(now.minus(EventService.DETAILS_AFTER));
         if (!open && !later && !over) return;
         Map<String, Object> m = new LinkedHashMap<>();
-        m.put("id", e.getId()); m.put("title", e.getTitle()); m.put("venue", e.getVenue()); m.put("locationLink", e.getLocationLink());
+        HomeVisitService.Place place = e.homeVisit() ? homeVisits.placeFor(e, app, student) : null;       // the address of a home only after "I'm coming", and only until the visit is over
+        m.put("id", e.getId()); m.put("title", e.getTitle()); m.put("venue", place != null ? place.venue() : e.getVenue()); m.put("locationLink", place != null ? place.link() : e.getLocationLink()); m.put("home", e.homeVisit());
         m.put("startAt", e.getStartAt()); m.put("endAt", e.getEndAt()); m.put("status", e.getStatus());
         m.put("opensAt", e.getStartAt().minus(EventAutomation.OPEN_BEFORE));
         m.put("mark", a == null ? null : a.getStatus()); m.put("at", a == null ? null : a.getCheckInAt());
@@ -462,11 +463,12 @@ public class AttendanceService {
         if (app.getSaidThereAt() == null) {
             app.setSaidThereAt(Instant.now()); applications.save(app);
             if (!e.practice()) for (User u : notifier.eventOfficials(e)) if (u.getRole() == Role.ZONE_INCHARGE)
-                notifications.save(new Notification(u.getId(), "SAID_THERE", e.getId(), nameOf(student) + " says they were at " + e.getTitle() + ". Open Attendance and tap Present if that is right."));
+                notifications.save(new Notification(u.getId(), "SAID_THERE", e.getId(), nameOf(student) + (e.homeVisit() ? " says the visit is done: " : " says they were at ") + e.getTitle() + ". Open Attendance and tap Present if that is right."));
         }
         return Map.of("present", false, "told", true);
     }
     @org.springframework.beans.factory.annotation.Autowired private Notifier notifier;
+    @org.springframework.beans.factory.annotation.Autowired @org.springframework.context.annotation.Lazy private HomeVisitService homeVisits;
 
     // ---------------- manual (walk-ins and corrections) ----------------
 

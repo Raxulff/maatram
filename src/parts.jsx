@@ -37,15 +37,15 @@ export function PageHead({ kicker, title, sub, children, art }) {
   </header>;
 }
 /** Counts up once. It writes the number itself, so nothing else on the page is drawn again. */
-export function CountUp({ value }) {
+export function CountUp({ value, comma }) {
   const el = useRef(null), from = useRef(0);
   useEffect(() => {
     const target = Number(value) || 0, start = from.current, t0 = performance.now(); let raf;
     const step = t => { const k = Math.min(1, (t - t0) / 600), v = Math.round(start + (target - start) * (1 - Math.pow(1 - k, 3)));
-      if (el.current) el.current.textContent = v; if (k < 1) raf = requestAnimationFrame(step); else from.current = target; };
+      if (el.current) el.current.textContent = comma ? v.toLocaleString("en-IN") : v; if (k < 1) raf = requestAnimationFrame(step); else from.current = target; };
     raf = requestAnimationFrame(step); return () => cancelAnimationFrame(raf);
   }, [value]);
-  return <bdi ref={el}>{Number(value) || 0}</bdi>;
+  return <bdi ref={el}>{comma ? (Number(value) || 0).toLocaleString("en-IN") : Number(value) || 0}</bdi>;
 }
 export function Kpi({ label, value, hint, tone = "", onClick }) {
   const Tag = onClick ? "button" : "div";
@@ -68,6 +68,12 @@ const LINES = {
   share: "M8 12h.01M12 3v12M7.5 7.5 12 3l4.5 4.5M5 13v6a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-6",
   chat: "M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z",
   info: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18ZM12 11v5M12 8h.01",
+  seat: "M7 11V5.5A1.5 1.5 0 0 1 8.5 4h7A1.5 1.5 0 0 1 17 5.5V11M5 11.5A1.5 1.5 0 0 1 6.5 10 1.5 1.5 0 0 1 8 11.5V14h8v-2.5a1.5 1.5 0 0 1 3 0V17H5v-5.5ZM7 17v3M17 17v3",
+  coin: "M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17ZM12 7.8v8.4M9.6 10.2 12 7.8l2.4 2.4",
+  office: "M4 20V8l8-4 8 4v12M4 20h16M9.5 20v-5h5v5M8.5 10.5h.01M12 10.5h.01M15.5 10.5h.01",
+  shield: "M9 12.5l2.2 2.2L15.5 10M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3Z",
+  phone: "M8.5 3h7A1.5 1.5 0 0 1 17 4.5v15a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 19.5v-15A1.5 1.5 0 0 1 8.5 3ZM11 18h2",
+  cap: "M3 9.5 12 5l9 4.5-9 4.5-9-4.5ZM7 11.8V16c0 1.4 2.4 2.7 5 2.7s5-1.3 5-2.7v-4.2M21 9.5V15",
 };
 export const Ico = ({ n }) => <svg className="ico" viewBox="0 0 24 24" aria-hidden="true"><path d={LINES[n]}/></svg>;
 /** The day as a small calendar leaf. */
@@ -85,38 +91,53 @@ export function inTime(iso) {
 }
 export const TickMark = () => <svg className="tickSvg" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7"/></svg>;
 export const eagerName = k => (EAGER.find(x => x[0] === k) || ["", "Medium"])[1];
-/* Credits are whole numbers here: a seat costs 100. */
-export const whole = c => Math.round(c * 100);
+/* ---------- credits: waiting time. A yes without a seat brings 10, a seat uses them all, and they are never below 0 ---------- */
+export const WAIT = 10;
 export const signed = v => v > 0 ? `+${v}` : v < 0 ? `\u2212${Math.abs(v)}` : "0";
-export const creditText = c => { const v = whole(c); return v < 0 ? `\u2212${Math.abs(v)}` : `${v}`; };
-const num = v => v < 0 ? `\u2212${Math.abs(v)}` : String(v ?? 0), times = n => n === 1 ? "once" : `${n} times`;
-/** "Why did I get this seat?" Said to the student, with the numbers of the moment the seats were given (see SeatReason on the server). */
+export const creditTone = c => c > 0 ? "up" : "level";
+export const Credit = ({ n }) => <span className={`credit ${creditTone(n)}`} title="Credits">{n}</span>;
+const times = n => n === 1 ? "once" : `${n} times`;
+const TURN = { ZONE: ["the zones take turns", "zone"], COLLEGE: ["the colleges take turns", "college"], YEAR: ["the years take turns", "year"] };
+/** "Why did I get this seat?" Said to the student, with the numbers of the moment the seats were given (see SeatReason on the server): what decided, and what else to know. */
 export function whyMe(w, seat) {
-  const c = num(w.credits), e = num(w.edge), before = w.asked > 0 ? `Before this you said yes ${times(w.asked)} and had ${w.seats === 0 ? "no seat" : seats(w.seats)}${w.missed > 0 ? `, and ${times(w.missed)} you did not come` : ""}.` : "You are new here, so you started with 0 credits.";
+  const c = w.credits, e = w.edge, came = w.gain > 0 ? `This yes brought you ${w.gain} credits, so your turn comes sooner.` : null;
+  const before = w.asked > 0 ? `Before this you said yes ${times(w.asked)} and had ${w.seats === 0 ? "no seat" : seats(w.seats)}.` : "You are new here, so you started with 0 credits.";
   switch (w.by) {
-    case "ROOM": return ["There was a seat for everybody who said yes."];
+    case "ROOM": return ["There was a seat for everybody who said yes.", "So it cost nobody any credits."];
+    case "LEFT": return ["You had a seat not long ago, but there was still room after all the others."];
     case "MOVED": return ["Somebody gave a seat back, and you were next in line."];
     case "FIRST": return ["A seat was free, and you were the first to say yes."];
     case "ADDED": return ["Your zone in-charge gave you this seat."];
-    case "CREDITS": return seat ? [`You had ${c} credits, more than those who are waiting.`, before] : [`You had ${c} credits. The last seat went to somebody with ${e}.`, `${before} This yes earned you credits, so your turn comes sooner.`];
-    case "POINTS": return seat ? [`Others had the same credits as you. You have more volunteering points (${w.points}), so you went first.`, before] : [`You had the same credits as the last student with a seat, who has more volunteering points: ${e}, and you have ${w.points}.`, "This yes earned you credits, so your turn comes sooner."];
-    case "DRAW": return seat ? ["You and others were exactly level, so a draw decided. It was you!", before] : ["You and others were exactly level, so a draw decided. This time it was not you.", "This yes earned you credits, so your turn comes sooner."];
-    case "EXPERIENCE": return seat ? [`Here the most experienced students go first, and you have ${w.points} volunteering points.`] : [`Here the most experienced students go first. The last seat went to somebody with ${e} points, and you have ${w.points}.`];
-    case "WISH": return seat ? ["You had the same points as others, and you wanted it more."] : ["You had the same points as others, and they wanted it more."];
-    case "EARLIER": return seat ? ["You had the same points as others, and you said yes earlier."] : ["You had the same points as others, and they said yes earlier."];
+    case "REST": return seat ? ["You were not there the last time, so you went before those who were.", before] : ["You had a seat not long ago, so this time the others went first.", came];
+    case "CREDITS": return seat ? [`You had ${c} credits, more than those who are waiting.`, before] : [`You had ${c} credits. The last seat went to somebody with ${e}.`, came];
+    case "ZONE": case "COLLEGE": case "YEAR": { const [t, one] = TURN[w.by]; return seat ? [`You and others had the same credits. Then ${t}, and it was the turn of your ${one}.`, before] : [`You and others had the same credits. Then ${t}, and this time it was the turn of another ${one}.`, came]; }
+    case "POINTS": return seat ? [`You and others had the same credits. You have more volunteering points (${w.points}), so you went first.`, before] : [`You had the same credits as the last student with a seat, who has more volunteering points: ${e}, and you have ${w.points}.`, came];
+    case "NAME": return seat ? ["You and others were exactly level, so it went from A to Z.", before] : ["You and others were exactly level, so it went from A to Z, and the seats ended before you.", came];
+    case "NEAR": return seat ? ["You live nearest to this home."] : ["Somebody who lives nearer goes there."];
+    case "DRAW": return seat ? ["You and others were exactly level, so a draw decided. It was you!", before] : ["You and others were exactly level, so a draw decided. This time it was not you.", came];
+    case "EXPERIENCE": return seat ? [`Here the most experienced students go first, and you have ${w.points} volunteering points.`] : [`Here the most experienced students go first. The last seat went to somebody with ${e} points, and you have ${w.points}.`, came];
+    case "WISH": return seat ? ["You had the same points as others, and you wanted it more."] : ["You had the same points as others, and they wanted it more.", came];
+    case "EARLIER": return seat ? ["You had the same points as others, and you said yes earlier."] : ["You had the same points as others, and they said yes earlier.", came];
     default: return null;
   }
 }
 /** The same for the office, short enough for a list. */
 export function whyThem(w, seat) {
-  const c = num(w.credits), e = num(w.edge);
+  const c = w.credits, e = w.edge;
   switch (w.by) {
     case "ROOM": return "Seats for everybody";
+    case "LEFT": return "Was there last time, but a seat was still free";
     case "MOVED": return "Moved up from the waiting list";
     case "FIRST": return "First to take a free seat";
     case "ADDED": return "Added by hand";
+    case "REST": return seat ? "Was not there last time" : "Was there last time, so the others go first";
     case "CREDITS": return seat ? `${c} credits, more than those waiting` : `${c} credits, the last seat went to ${e}`;
+    case "ZONE": return seat ? "Same credits, the turn of this zone" : "Same credits, the turn of another zone";
+    case "COLLEGE": return seat ? "Same credits, the turn of this college" : "Same credits, the turn of another college";
+    case "YEAR": return seat ? "Same credits, the turn of this year" : "Same credits, the turn of another year";
     case "POINTS": return seat ? `Same credits, more points (${w.points})` : `Same credits, fewer points (${w.points}, not ${e})`;
+    case "NAME": return seat ? "Exactly level, from A to Z" : "Exactly level, later from A to Z";
+    case "NEAR": return seat ? "Lives nearest" : "Somebody lives nearer";
     case "DRAW": return seat ? "Exactly level, won the draw" : "Exactly level, lost the draw";
     case "EXPERIENCE": return seat ? `${w.points} volunteering points` : `${w.points} points, the last seat went to ${e}`;
     case "WISH": return seat ? "Same points, wanted it more" : "Same points, others wanted it more";
@@ -124,7 +145,20 @@ export function whyThem(w, seat) {
     default: return "";
   }
 }
-export const creditTone = c => c > 0 ? "up" : c < 0 ? "down" : "level";
+const LINE = { WAITED: ["Said yes, no seat", "up"], SEAT: ["Had a seat, that uses all credits", "zero"], FREE: ["Had a seat. There was one for everybody, so it cost nothing", "zero"], MISSED: ["Had a seat and did not come", "bad"] };
+/** Every line of a student's account, the newest first: the student and the officials see the same one. */
+export function Passbook({ lines, most = 8 }) {
+  const [all, setAll] = useState(false), shown = all ? lines : lines.slice(0, most);
+  return <><ul className="passbook">{shown.map(l => { const [text, tone] = LINE[l.what] || ["", ""]; return <li key={l.eventId} className={`pb-${tone}`}><DateTile iso={l.startAt}/><div><b>{l.title}</b><small>{text}</small></div><span className="pbChange">{l.what === "FREE" ? "0" : l.what === "WAITED" ? signed(l.change) : "to 0"}</span><span className="pbNow">{l.credits}</span></li>; })}</ul>
+    {lines.length > shown.length && <button type="button" className="b light" onClick={() => setAll(true)}>Show all {lines.length}</button>}</>;
+}
+/** One plain sentence about where a student stands. a: {credits, asked, rest, restMissed, restAt}. */
+export function standing(a) {
+  const next = a.restAt ? <>At <b>{a.restAt}</b> the others go first.</> : "At the next volunteering the others go first.";
+  return a.rest ? (a.restMissed ? ["Now the others go first", <>You had a seat at <b>{a.rest}</b> and did not come. So at two volunteering the others go first.</>] : ["You were just there", <>You got a seat at <b>{a.rest}</b>, so your credits start again. {next} After that it can be you again.</>])
+    : a.credits > 0 ? ["Your turn comes closer", `You waited ${times(Math.round(a.credits / WAIT))} since your last seat. Most credits go first.`]
+    : a.asked ? ["You are back in the line", "Say yes to the next one: you get a seat, or 10 credits."] : ["Everybody starts at 0", "Say yes to a volunteering: you get a seat, or 10 credits."];
+}
 /* ---------- year-wise previous work (physical verification by place, tele-verification calls) ---------- */
 const YEARLY = ["PHYSICAL_VERIFICATION", "TELE_VERIFICATION"];
 export const contribMeta = c => [c.kind === "OUTSIDE" ? "Outside Maatram" : (CATEGORIES.find(x => x[0] === c.category) || [0, "Other"])[1], c.year ? String(c.year) : c.date, c.place,

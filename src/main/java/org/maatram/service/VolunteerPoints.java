@@ -4,8 +4,8 @@ import org.maatram.model.*;
 import java.util.Collection;
 
 /**
- * Points for accepted volunteering. They make a student's seat credits grow faster (up to double, see Allocator),
- * and go first when credits are equal. Nobody needs points to get a seat.
+ * Points for accepted volunteering. Between students who waited equally long, more points go first (see Allocator). Nobody
+ * needs points to get a seat, and they bring no credits.
  *   physical verification 10, tele-verification 3, palm seeds 10, school visit 10, other volunteering 15.
  *   Claimed volunteering gets the points of its type. A Maatram volunteering attended gives no points.
  */
@@ -25,6 +25,12 @@ public final class VolunteerPoints {
         return cat == ContributionCategory.TELE_VERIFICATION ? 3 : 10;
     }
     public static int total(Collection<Contribution> cs) { int t = 0; for (Contribution c : cs) t += of(c); return t; }
+    /** The points of every student who has some. */
+    public static java.util.Map<Long, Integer> byStudent(Collection<org.maatram.repository.ContributionRepository.Work> accepted) {
+        java.util.Map<Long, Integer> m = new java.util.HashMap<>();
+        for (var c : accepted) m.merge(c.studentId(), of(c.kind(), c.source(), c.category()), Integer::sum);
+        return m;
+    }
     /** Eagerness as points: Low 1, Medium 2, High 3. */
     public static int eagerness(Eagerness e) { return e == null ? 2 : e.ordinal() + 1; }
 }

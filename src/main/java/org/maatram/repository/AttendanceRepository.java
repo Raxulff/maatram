@@ -27,6 +27,10 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
     List<Count> perStudent(AttendanceStatus status, Instant after);
     @org.springframework.data.jpa.repository.Query("select new org.maatram.repository.AttendanceRepository$Count(a.event.id, count(a)) from Attendance a where a.status = ?1 group by a.event.id")
     List<Count> perEvent(AttendanceStatus status);
+    /** Who had a seat somewhere and did not come. */
+    record Missed(Long studentId, Long eventId) {}
+    @org.springframework.data.jpa.repository.Query("select new org.maatram.repository.AttendanceRepository$Missed(a.student.id, a.event.id) from Attendance a where a.status = org.maatram.model.AttendanceStatus.ABSENT")
+    List<Missed> missed();
     @EntityGraph(attributePaths = {"event", "student"}, type = EntityGraph.EntityGraphType.LOAD)
     List<Attendance> findByStudent(User student);
 }

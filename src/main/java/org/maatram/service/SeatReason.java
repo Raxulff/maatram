@@ -1,8 +1,8 @@
 package org.maatram.service;
 
-import org.maatram.allocation.Allocator;
+import org.maatram.allocation.Allocator.By;
 import org.maatram.model.*;
-import org.maatram.service.AllocationService.Share;
+import org.maatram.service.CreditService.Account;
 import java.util.*;
 
 /**
@@ -13,36 +13,23 @@ import java.util.*;
 public final class SeatReason {
     private SeatReason() {}
     /** There were seats for everybody. */ public static final String ROOM = "ROOM";
-    /** Equal chance: credits, then points, then the draw. */ public static final String CREDITS = "CREDITS", POINTS = "POINTS", DRAW = "DRAW";
+    /** Equal chance (see Allocator): had a seat last time, credits, the zone's, college's or year's turn, points, A to Z. */
+    public static final String REST = By.REST.name(), CREDITS = By.CREDITS.name(), ZONE = By.ZONE.name(), COLLEGE = By.COLLEGE.name(), YEAR = By.YEAR.name(), POINTS = By.POINTS.name(), NAME = By.NAME.name();
+    /** Had a seat last time, but all the others have one too and there was still room. */ public static final String LEFT = "LEFT";
     /** More points first: points, then who wants it more, then who said yes earlier. */ public static final String EXPERIENCE = "EXPERIENCE", WISH = "WISH", EARLIER = "EARLIER";
+    /** A home visit: whoever lives nearest. */ public static final String NEAR = "NEAR";
     /** Later: moved up from the waiting list, took a free seat, added by the in-charge. */ public static final String MOVED = "MOVED", FIRST = "FIRST", ADDED = "ADDED";
 
-    /** One student at that moment. */
-    record Numbers(int credits, int points, int score, int wish, Share share) {}
-
-    /** place counts from 1; seats is how many there were for these students. */
-    static String write(List<Allocator.Result> order, int place, int seats, boolean experienced, Map<Long, Numbers> of) {
-        Allocator.Result me = order.get(place - 1);
-        Numbers m = of.get(me.id());
-        boolean in = place <= seats;
-        Numbers other = order.size() <= seats || seats < 1 ? null : of.get(order.get(in ? seats : seats - 1).id());        // the first one without a seat, or the last one with a seat
-        String by; int edge = 0;
-        if (order.size() <= seats) by = ROOM;
-        else if (experienced) {
-            by = other == null || m.score() != other.score() ? EXPERIENCE : m.wish() != other.wish() ? WISH : EARLIER;
-            edge = other == null ? 0 : other.points();
-        } else {
-            by = other == null || m.credits() != other.credits() ? CREDITS : m.points() != other.points() ? POINTS : DRAW;
-            edge = other == null ? 0 : by.equals(POINTS) ? other.points() : other.credits();
-        }
-        Share s = m.share();
-        return "by=" + by + ";credits=" + m.credits() + ";points=" + m.points() + ";edge=" + edge + ";place=" + place + ";yes=" + order.size() + ";places=" + seats
-                + (s == null ? "" : ";asked=" + s.asked() + ";seats=" + s.seats() + ";missed=" + s.noShows());
+    /** other: the student on the other side of the line; place counts from 1; gain: what this yes brings without a seat. */
+    static String write(String by, Account me, Account other, int place, int yes, int seats, int gain) {
+        int edge = other == null ? 0 : by.equals(CREDITS) ? other.credits() : by.equals(POINTS) || by.equals(EXPERIENCE) ? other.points() : 0;
+        return "by=" + by + ";credits=" + me.credits() + ";points=" + me.points() + ";edge=" + edge + ";place=" + place + ";yes=" + yes + ";places=" + seats
+                + ";asked=" + me.asked() + ";seats=" + me.seats() + ";missed=" + me.missed() + ";gain=" + gain;
     }
     /** The reason changed later; the numbers stay. */
     static String later(String why, String by) { return why == null ? "by=" + by : why.replaceFirst("^by=[A-Z]+", "by=" + by); }
 
-    /** For the page: {by: "CREDITS", credits: 84, points: 23, edge: 40, place: 3, yes: 37, places: 30, asked: 3, seats: 1, missed: 0}; null when nothing was written down. */
+    /** For the page: {by: "CREDITS", credits: 24, points: 23, edge: 10, place: 3, yes: 37, places: 30, asked: 3, seats: 1, missed: 0, gain: 14}; null when nothing was written down. */
     public static Map<String, Object> read(EventApplication a) {
         if (a == null || a.getWhy() == null) return null;
         Map<String, Object> m = new LinkedHashMap<>();

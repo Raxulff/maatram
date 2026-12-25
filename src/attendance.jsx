@@ -49,8 +49,8 @@ export function useFullScreen() {
   const can = document.fullscreenEnabled && window.matchMedia("(min-width: 900px)").matches;
   return [on, can ? () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}) : null];
 }
-/** foot: buttons under the names (the practice run uses them). pace: how often the names are read again. */
-export function ShowQr({ ev, onClose, onAdd, foot, pace = 3000 }) {
+/** foot: buttons under the names, who: whose turn it is (the practice run uses both). pace: how often the names are read again. */
+export function ShowQr({ ev, onClose, onAdd, foot, who, pace = 3000 }) {
   const [live, setLive] = useState(null), [codes, setCodes] = useState(null), [off, setOff] = useState(false), [, beat] = useState(0);
   const ref = useRef(null), seen = useRef(null), [isFull, toggleFull] = useFullScreen();
   useAwake(); useBackToClose(onClose);
@@ -75,7 +75,7 @@ export function ShowQr({ ev, onClose, onAdd, foot, pace = 3000 }) {
     catch (e) { snack(e.message); }
   }
   return createPortal(<div className="nu full showQr" role="dialog" aria-modal="true" aria-label={`Attendance QR for ${ev.title}`}>
-    <header><div><small>{ev.title}</small><b>{live ? <><span key={live.present} className="pop">{live.present}</span> of {live.seats} present</> : "Getting the QR…"}</b></div>
+    <header><div>{who}<small>{ev.title}</small><b>{live ? <><span key={live.present} className="pop">{live.present}</span> of {live.seats} present</> : "Getting the QR…"}</b></div>
       <div className="sqTools">{toggleFull && <button type="button" className="b light fullBtn" onClick={toggleFull}>{isFull ? "Smaller" : "Full screen"}</button>}<button type="button" className="x" onClick={onClose} aria-label="Close">&#10005;</button></div></header>
     <div className="sqMain">
       {codes && !code ? <p className="sqOff">No internet for a while, so the QR has stopped. Close this and tap Present in the list. It is sent later by itself.</p>

@@ -24,7 +24,11 @@ public class PracticeController {
     public Map<String, Object> current(Authentication a) { User u = me(a); return practice.current(u).map(e -> practice.state(u, e.getId())).orElse(Map.of()); }
     @PostMapping("/api/office/practice")
     @PreAuthorize(LEADS)
-    public Map<String, Object> start(Authentication a) { User u = me(a); return practice.state(u, practice.start(u).getId()); }
+    public Map<String, Object> start(Authentication a, @RequestBody(required = false) PracticeService.Plan plan) { User u = me(a); return practice.state(u, practice.start(u, plan).getId()); }
+    /** 1,000 students, a few seats: who goes, time after time. */
+    @GetMapping("/api/office/practice/thousand")
+    @PreAuthorize(LEADS)
+    public org.maatram.allocation.TurnShow.Show thousand(@RequestParam(defaultValue = "50") int seats) { return PracticeService.thousand(seats); }
     @GetMapping("/api/office/practice/{id}")
     @PreAuthorize(LEADS)
     public Map<String, Object> state(Authentication a, @PathVariable Long id) { return practice.state(me(a), id); }

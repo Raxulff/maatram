@@ -8,7 +8,7 @@ The planner does that coordination for them. **Each person has one short job; th
 |---|---|---|
 | **Student** | Tap free days once (or "every Saturday"), choose how far they can go, tap *I can come* | Shows what fits their days and their distance; says yes for them if they want; a fair seat; one scan to check in; a reminder the day before |
 | **Anchor** (one per college) | Verify new students, one at a time, with a checklist | Weekly reminders to students who haven't shared free days; Excel of the college's students any time |
-| **Zone in-charge** | Plan a volunteering from a template on the best day; show one QR at the venue | Seats given fairly; free seats offered to students who are free that day; attendance opens and closes by itself; Excel report when it ends |
+| **Zone in-charge** | Plan a volunteering from a template on the best day; show one QR at the venue | Everybody gets a turn; free seats offered to students who are free that day; attendance opens and closes by itself; Excel report when it ends |
 | **Office (moderator)** | Oversee | Reports, exports, officials, all volunteering |
 
 **Live:** https://maatram-ecru.vercel.app (officials: `/admin`) · API on Render · details in [DEPLOY.md](DEPLOY.md).
@@ -17,18 +17,40 @@ The planner does that coordination for them. **Each person has one short job; th
 
 1. **Plan:** the zone in-charge picks a template (e.g. *Palm seed plantation*). The planner shows how many verified students can come on each of the next 30 days (free, near enough, and without another seat then). They pick the best day, add the place and publish.
 2. **Say yes:** the students it suits are told, first of all those who are free that day. What is too far is labelled, not hidden. Students who switched on *Say yes for me* are added when the day is free and the place is in range, and they can still say no. If too few say yes, the app asks other students who are free that day, once.
-3. **Fair seats:** everybody who says yes earns credits (10 seats for 40 students = 25 credits each). A seat uses 100 credits, not coming uses 100 more, and those who wait keep theirs and go first next time. **Volunteering points make credits grow faster**, up to double at 50 points, so volunteering pays off while everyone still gets a turn. With the same credits more points go first, then a random draw. For work that needs experience the zone in-charge can choose *More points first* instead. Everyone sees who said yes and their own place in the order (names and colleges only).
+3. **Everybody gets a turn:** however many students there are, the seats go in this order. (1) Whoever had a seat last time stands behind the others: the next one is for them. (2) **Most credits first.** Credits are waiting time: every yes without a seat brings 10, a seat uses them all, and they are never below 0. (3) With the same credits the zones, the colleges and the years take turns. (4) Then more volunteering points, then A to Z. With **1,000 students and 50 seats** everybody has been there once after 20 volunteering, and nobody twice (`Allocator`, `TurnShow`, `CreditService`). For work that needs experience the zone in-charge can choose *More points first* instead. Everyone sees who said yes and their own place in the order (names and colleges only).
 4. **No silent drop-outs, no empty seats:** a seat is confirmed with *I'm coming* before a deadline (normally 48 hours). A seat nobody confirms goes to the next student by itself. When nobody is waiting, a free seat is offered to students who are free that day, and the first yes has it. Nobody ever holds two seats at the same time. The day before, students get a reminder.
 5. **At the venue:** attendance opens by itself an hour before the start. The in-charge shows **one QR**; students scan it with the phone's own camera and are present. **One scan is enough.** No camera: type the 4 digits under the QR. No internet: show *My QR* to the in-charge, it is made on the phone itself. The in-charge can also tap *Present*, and marks made without internet are sent later by themselves.
 6. **After:** it finishes by itself 3 hours after the end. Everybody who came gets a **certificate (PDF)**; its QR opens a page that says whether it is real. Students write what they did (up to two days after). The zone in-charge and the office get a notification and an Excel report (summary, attendance, college by college).
 
+## Credits: how they go and how they come back
+
+Every student has a **Credits** page: one number, what it means right now, and every line of the account.
+
+| What happened | Credits |
+|---|---|
+| Said yes, got no seat | +10 |
+| Got a seat | back to 0, and at the next volunteering the others go first |
+| Got a seat and did not come | back to 0, and at the next two the others go first |
+| There was a seat for everybody | nothing changes |
+| Gave the seat back in time | nothing changes |
+
+Nobody needs credits to say yes; they only decide who goes first. Points bring no credits, or the same students would come back again and again. Anchors, zone in-charges and the office see the same account in each student's profile, and can sort their students by who has waited longest.
+
 ## Why did I get this seat?
 
-When the seats are given, the reason is written down for every student with the numbers of that moment, and shown in one sentence: *"You had 84 credits, more than those who are waiting"*, *"Others had the same credits as you. You have more volunteering points (23), so you went first"*, or *"You and others were exactly level, so a draw decided"*. It names the step of the rule that really decided (`SeatReason`), also for those who did not get a seat.
+When the seats are given, the reason is written down for every student with the numbers of that moment, and shown in one sentence: *"You had 20 credits, more than those who are waiting"*, *"You and others had the same credits. Then the colleges take turns, and it was the turn of your college"*, or *"You had a seat not long ago, so this time the others went first"*. It names the step of the rule that really decided (`SeatReason`), also for those who did not get a seat.
+
+## Physical verification: private and fast
+
+A home visit is for one student for each home, and it does not wait:
+
+- Students can say yes for two hours. Then **whoever lives nearest is asked first** and has **one hour** to answer (never at night). No answer: the next nearest is asked by itself. The in-charge sees who was asked, can call them, or ask the next one at once.
+- **The address is shown to one student only**, after *I'm coming*, and it is gone from the phone when the visit is over. Whoever did not answer has never seen it. It is not in lists, messages, files or on the pages of other officials.
+- Home visits use no credits and bring none.
 
 ## Show it to somebody: the practice run
 
-**Volunteering → Show how it works** leads through a whole volunteering in about five minutes with one single account: sample students say yes, the seats are given with their reasons, one can't come and the next moves up, they scan the QR at the venue while the count goes up on the big screen, and the report and certificates follow. **Everybody in the room can join with a phone** by scanning a QR; no account is needed. It runs through the same code as a real volunteering (`PracticeService`). No real student hears about it, it touches nobody's credits or reports, its certificates are stamped SAMPLE, and it is deleted with one tap or by itself after 8 hours.
+**Volunteering → Show how it works** tells the whole way as a story, one screen and one button at a time, with one single account. It always says whose turn it is: the **office** plans a volunteering, the **zone in-charge** sends it to the students, the **anchor** checks somebody new, the **students** say yes, the seats fill, one can't come and the next moves up, they scan the QR at the venue, get their certificate, and everybody sees what happened to the credits and who goes the next time. At the end, 1,000 students and 50 seats as moving dots. **Everybody in the room can join with a phone** by scanning a QR; no account is needed. It runs through the same code as a real volunteering (`PracticeService`). No real student hears about it, it touches nobody's credits or reports, its certificates are stamped SAMPLE, and it is deleted with one tap or by itself after 8 hours.
 
 ## Impact page
 
@@ -50,7 +72,7 @@ Anchors and zone in-charges download, any time: their students; all volunteering
 
 ## Points
 
-Physical verification 10 · tele-verification 3 · school visit 10 · palm seed plantation 10 · other volunteering 15. Points come from volunteering that was claimed and checked; a Maatram volunteering attended through this planner gives no points.
+Physical verification 10 · tele-verification 3 · school visit 10 · palm seed plantation 10 · other volunteering 15. Points come from volunteering that was claimed and checked; a Maatram volunteering attended through this planner gives no points. Between students who waited equally long, more points go first.
 
 ## Joining and verification
 

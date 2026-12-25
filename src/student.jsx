@@ -8,7 +8,7 @@ import { CATEGORIES, CAT_ICONS, contribMeta, CountUp, DeleteAccount, YearSummary
 import { StudentEvents, WaitingForVerification } from "./volunteering.jsx";
 import { isGuest } from "./guest.js";
 
-const Planner = lazy(() => import("./planner.jsx"));
+const Planner = lazy(() => import("./planner.jsx")), Credits = lazy(() => import("./credits.jsx"));
 
 /* Courses offered in Tamil Nadu colleges, with how many years each takes (the server sends the same list). */
 const COURSES_FALLBACK = [
@@ -639,7 +639,7 @@ function PhoneAlerts({ compact = false }) {
   </section>;
 }
 /* Announcements and seat messages pop up as soon as the student opens the app, so nobody misses them. */
-const POPUP_TYPES = /ANNOUNCE|CONFIRM|DAY_BEFORE|SELECTED|WAITLIST|RELEASED|PROMOTED|OPEN_SEAT/;
+const POPUP_TYPES = /ANNOUNCE|CONFIRM|DAY_BEFORE|SELECTED|WAITLIST|RELEASED|PROMOTED|OPEN_SEAT|CONTRIBUTION/;
 const ANN_ART = {
   ann: <svg viewBox="0 0 48 48" width="42" height="42"><rect x="7" y="18" width="8" height="12" rx="2" className="aiFill"/><path d="M15 18L33 9V39L15 30Z" className="aiFill"/><path d="M13 30L16 39H20L18 30Z" className="aiFill"/><path d="M37 19Q40.5 24 37 29" className="aiWave"/><path d="M40.5 15Q47 24 40.5 33" className="aiWave w2"/></svg>,
   cal: <svg viewBox="0 0 48 48" width="42" height="42"><rect x="8" y="11" width="32" height="29" rx="5" className="aiFill"/><rect x="8" y="11" width="32" height="8" rx="4" className="aiTop"/><rect x="15" y="7" width="3.4" height="8" rx="1.7" className="aiFill"/><rect x="29.6" y="7" width="3.4" height="8" rx="1.7" className="aiFill"/><path d="M17 28.5L22 33.5L31.5 23.5" className="aiCheck"/></svg>,
@@ -673,7 +673,7 @@ export default function StudentDashboard({ me, onLogout, top }) {
   const [stats,setStats]=useState(before || {submittedCount:0,verifiedCount:0,currentContributionUnlocked:false});
   const [celebrate,setCelebrate]=useState(false);
   const [notice,setNotice]=useState("");
-  const [tab, sub, goTab] = useHashTab("profile", ["profile","contribution","events","availability","settings"]); const setTab = t => goTab(t);
+  const [tab, sub, goTab] = useHashTab("profile", ["profile","contribution","events","credits","availability","settings"]); const setTab = t => goTab(t);
   const [contacts,setContacts]=useState(null);
   const [loadState,setLoadState]=useState(before ? "ready" : "loading");
   async function load() {
@@ -688,12 +688,12 @@ export default function StudentDashboard({ me, onLogout, top }) {
   const more = () => { api("/api/student/contributions").then(l => { setContributions(l); setLost(false); }).catch(() => setLost(true)); api("/api/student/contacts").then(setContacts).catch(() => {}); };
   const reload = () => { load(); more(); };
   useEffect(reload, []);
-  useEffect(() => { const t = setTimeout(() => import("./planner.jsx").catch(() => {}), 2000); return () => clearTimeout(t); }, []);        // so the calendar opens at once
+  useEffect(() => { const t = setTimeout(() => { import("./planner.jsx").catch(() => {}); import("./credits.jsx").catch(() => {}); }, 2000); return () => clearTimeout(t); }, []);        // so the calendar opens at once
   const celebKey = `maatram_celebrated_${me?.id||me?.email||""}`;
   useEffect(()=>{ if (!guest && profile && profile.status==="VERIFIED" && !localStorage.getItem(celebKey)) setCelebrate(true); },[profile]);
   const verified = (profile?.status || me.profileStatus)==="VERIFIED";
-  const NAV=[["profile","profile","Profile"],["contribution","contribution","Contribution"],["events","events","Volunteering"],["availability","availability","Availability"],["settings","settings","Settings"]]
-    .filter(([k])=>!(k==="contribution" && verified));   // once verified, contributions come from the volunteering itself
+  const NAV=[["profile","profile","Profile"],["contribution","contribution","Contribution"],["events","events","Volunteering"],["credits","credits","Credits"],["availability","availability","Availability"],["settings","settings","Settings"]]
+    .filter(([k])=>k!==(verified ? "contribution" : "credits"));   // once verified, contributions come from the volunteering itself, and credits begin
   const frame = { top, lang: true, onLogout, title: "Student planner", person: profile?.name || me.name, detail: profile?.college || me.college };
   if (loadState==="none") return <Shell {...frame}><ProfileForm onCreated={reload}/></Shell>;
   if (guest) return <Shell {...frame} title="Practice run" detail="" onLogout={null}>
@@ -845,7 +845,8 @@ export default function StudentDashboard({ me, onLogout, top }) {
     </div>}
     {tab==="profile" && <OutsideVolunteering locked={profile.status!=="VERIFIED"} list={contributions.filter(c=>c.kind==="OUTSIDE")} onAdded={reload}/>}
     {tab==="availability" && <Suspense fallback={<Skeleton rows={4}/>}><Planner onOpen={id => goTab("events", String(id))}/></Suspense>}
-    {tab==="events" && (profile.status==="VERIFIED" ? <StudentEvents spocFor={stats.spocFor||[]} onSetAvailability={()=>setTab("availability")} openId={sub} onOpen={id=>goTab("events", String(id))} onBack={()=>goTab("events")} onLost={()=>goTab("events", null, true)} onMoved={loadToday}/> :
+    {tab==="credits" && (profile.status==="VERIFIED" ? <Suspense fallback={<Skeleton rows={4}/>}><Credits onVolunteering={()=>setTab("events")}/></Suspense> : <WaitingForVerification status={profile.status} onProfile={()=>setTab("profile")}/>)}
+    {tab==="events" && (profile.status==="VERIFIED" ? <StudentEvents spocFor={stats.spocFor||[]} onSetAvailability={()=>setTab("availability")} onCredits={()=>setTab("credits")} openId={sub} onOpen={id=>goTab("events", String(id))} onBack={()=>goTab("events")} onLost={()=>goTab("events", null, true)} onMoved={loadToday}/> :
       <WaitingForVerification status={profile.status} onProfile={()=>setTab("profile")}/>)}
   </Shell>;
 }

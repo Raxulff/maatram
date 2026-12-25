@@ -92,7 +92,7 @@ public class ReportController {
             long selected = byStatus.getOrDefault(ApplicationStatus.SELECTED, 0L);
             long present = att.getOrDefault(AttendanceStatus.PRESENT, 0L);
             Map<String, Object> r = new LinkedHashMap<>();
-            r.put("id", e.getId()); r.put("title", e.getTitle()); r.put("venue", e.getVenue()); r.put("status", e.getStatus());
+            r.put("id", e.getId()); r.put("title", e.getTitle()); r.put("venue", e.shownVenue()); r.put("status", e.getStatus());
             r.put("startAt", e.getStartAt()); r.put("capacity", e.getCapacity()); r.put("buffer", e.getBuffer());
             r.put("accepted", accepted); r.put("selected", selected);
             r.put("waitlisted", byStatus.getOrDefault(ApplicationStatus.WAITLISTED, 0L));
@@ -184,7 +184,7 @@ public class ReportController {
         Event e = events.findById(id).orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.NOT_FOUND, "This volunteering does not exist any more"));
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("id", e.getId()); out.put("title", e.getTitle()); out.put("status", e.getStatus()); out.put("startAt", e.getStartAt());
-        out.put("capacity", e.getCapacity()); out.put("buffer", e.getBuffer()); out.put("zone", e.getZone()); out.put("venue", e.getVenue());
+        out.put("capacity", e.getCapacity()); out.put("buffer", e.getBuffer()); out.put("zone", e.getZone()); out.put("venue", e.shownVenue());
         out.put("rows", roster(e));
         return out;
     }

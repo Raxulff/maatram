@@ -163,11 +163,11 @@ class OfficeFeaturesTest {
         Event ev = events.findById(id).orElseThrow();
         assertEquals(ApplicationStatus.SELECTED, apps.findByEventAndStudent(ev, experienced).orElseThrow().getStatus());
         assertEquals(1, apps.findByEvent(ev).stream().filter(a -> a.getStatus() == ApplicationStatus.SELECTED).count());
-        mvc.perform(as(get("/api/office/events/" + id + "/board"), mod)).andExpect(jsonPath("$[*].credits").value(org.hamcrest.Matchers.contains(0.0, 0.0)));
+        mvc.perform(as(get("/api/office/events/" + id + "/board"), mod)).andExpect(jsonPath("$[*].credits").value(org.hamcrest.Matchers.contains(0, 0)));
     }
 
     @Test
-    void aStudentBelowTheirFairShareGetsTheNextSeat() throws Exception {
+    void theStudentWhoWaitedLongestGetsTheNextSeat() throws Exception {
         User mod = user(Role.MODERATOR);
         User unlucky = student("C");
         User lucky = student("C");
@@ -194,11 +194,11 @@ class OfficeFeaturesTest {
         for (int i = 0; i < 6; i++) others.add(student("C"));
         others.add(unlucky); others.add(lucky);
         for (User s : others) mvc.perform(as(json(post("/api/student/events/" + id + "/respond"), "{\"response\":\"ACCEPTED\"}"), s)).andExpect(status().isOk());
-        // each earned 3 x 1/2 = 1.5; lucky used 3 seats and wasted one, so unlucky is first and lucky last
+        // unlucky waited three times: 30 credits. Lucky always had the seat and starts again at 0
         mvc.perform(as(get("/api/student/events/" + id + "/board"), unlucky))
-                .andExpect(jsonPath("$[0].me").value(true)).andExpect(jsonPath("$[0].credits").value(1.5)).andExpect(jsonPath("$[0].asked").value(3)).andExpect(jsonPath("$[0].seatsHad").value(0));
+                .andExpect(jsonPath("$[0].me").value(true)).andExpect(jsonPath("$[0].credits").value(30)).andExpect(jsonPath("$[0].asked").value(3)).andExpect(jsonPath("$[0].seatsHad").value(0));
         mvc.perform(as(get("/api/student/events/" + id + "/board"), lucky))
-                .andExpect(jsonPath("$[7].me").value(true)).andExpect(jsonPath("$[7].credits").value(-2.5)).andExpect(jsonPath("$[7].noShows").value(1));
+                .andExpect(jsonPath("$[?(@.me == true)].credits").value(org.hamcrest.Matchers.contains(0))).andExpect(jsonPath("$[?(@.me == true)].noShows").value(org.hamcrest.Matchers.contains(1))).andExpect(jsonPath("$[?(@.me == true)].seatsHad").value(org.hamcrest.Matchers.contains(3)));
         mvc.perform(as(post("/api/office/events/" + id + "/close-applications"), mod)).andExpect(status().isOk());
         mvc.perform(as(post("/api/office/events/" + id + "/run-allocation"), mod)).andExpect(status().isOk());
         assertEquals(ApplicationStatus.SELECTED, apps.findByEventAndStudent(events.findById(id).orElseThrow(), unlucky).orElseThrow().getStatus());

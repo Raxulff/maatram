@@ -17,7 +17,7 @@ export async function api(path, { quiet, ...options } = {}) {
 }
 /* What the server said last time is shown at once; the newest replaces it as soon as it is here. A student's own data also stays on the phone,
    so the planner opens even without internet. Lists of the office stay in memory only. */
-const OWN = ["/api/me", "/api/student/dashboard", "/api/student/events", "/api/student/availability"], kept = new Map(), shelf = path => "maatram_kept_" + path;
+const OWN = ["/api/me", "/api/student/dashboard", "/api/student/events", "/api/student/availability", "/api/student/credits"], kept = new Map(), shelf = path => "maatram_kept_" + path;
 const who = () => (localStorage.getItem("maatram_token") || "").slice(-16);
 export function last(path) {
   if (!kept.has(path) && OWN.includes(path)) try { const x = JSON.parse(localStorage.getItem(shelf(path))); if (x && Date.now() - x.at < 3 * 864e5) kept.set(path, x); } catch {}

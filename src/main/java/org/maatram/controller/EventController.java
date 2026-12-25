@@ -175,8 +175,13 @@ public class EventController {
         return allocation.run(current(auth), id);
     }
 
+    /** Nobody waits any longer: seats that are not confirmed go to the next students now. */
+    @PostMapping("/api/office/events/{id}/pass-on")
+    @PreAuthorize(RUNNERS)
+    public Map<String, Object> passOn(Authentication auth, @PathVariable Long id) { scoped(auth, id); return Map.of("passed", allocation.passOn(current(auth), id)); }
+
     public record PriorityRequest(String mode) {}
-    /** Equal chance (fewer points first) or More points first; used the next time seats are given. */
+    /** Equal chance (everybody gets a turn) or More points first; used the next time seats are given. */
     @PostMapping("/api/office/events/{id}/priority")
     @PreAuthorize(RUNNERS)
     public Event setPriority(Authentication auth, @PathVariable Long id, @RequestBody PriorityRequest r) {

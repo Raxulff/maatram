@@ -25,8 +25,12 @@ class PracticeRunTest extends ShowBase {
     void theWholeWayInAFewMinutes() throws Exception {
         User real = student("Rahul"), stranger = student("Somebody else");
         long usersBefore = users.count(), notesBefore = notes.count();
-        JsonNode s = call(post("/api/office/practice"), lead, null).body(); long id = s.get("id").asLong(); String code = s.get("join").asText();
-        assertEquals("PUBLISHED", s.get("status").asText()); assertEquals(0, s.get("rows").size());
+        // the office plans it, the zone in-charge sends it: before that nobody can see it
+        assertEquals(400, call(post("/api/office/practice"), lead, "{\"seats\":0}").status());
+        JsonNode s = call(post("/api/office/practice"), lead, "{\"title\":\"Lake day\",\"venue\":\"Lake, cheennai\",\"seats\":8}").body(); long id = s.get("id").asLong(); String code = s.get("join").asText();
+        assertEquals("DRAFT", s.get("status").asText()); assertEquals(0, s.get("rows").size()); assertEquals("Practice: Lake day", s.get("title").asText()); assertEquals("Lake, Chennai", s.get("venue").asText()); assertFalse(s.get("newcomer").get("checked").asBoolean());
+        s = step(id, "send", 1).body(); assertEquals("PUBLISHED", s.get("status").asText());
+        s = step(id, "verify", 1).body(); assertTrue(s.get("newcomer").get("checked").asBoolean());                     // the anchor
 
         // the presenter's own phone and a guest without an account join with the QR
         assertEquals(410, call(get("/api/auth/practice/abc-defghijklm"), null, null).status());
@@ -51,11 +55,13 @@ class PracticeRunTest extends ShowBase {
 
         // sample students say yes until there are none left
         int rounds = 0; do { s = step(id, "yes", 4).body(); } while (s.get("more").asBoolean() && ++rounds < 20);
-        assertEquals(PracticeService.PEOPLE + 2, s.get("rows").size()); assertEquals(2, count(s, r -> r.get("phone").asBoolean()));
+        assertEquals(PracticeService.PEOPLE + 3, s.get("rows").size()); assertEquals(1, count(s, r -> r.get("name").asText().equals("Nila K")));        // the new one too
+        assertEquals(PracticeService.PEOPLE + 3, rows(s).stream().map(r -> r.get("id").asLong()).distinct().count());
+        assertEquals(2, count(s, r -> r.get("phone").asBoolean()));
 
         // the seat rule gives the seats, everybody has a reason
         s = step(id, "seats", 1).body();
-        assertEquals("ALLOCATED", s.get("status").asText()); assertEquals(PracticeService.SEATS, count(s, r -> r.get("status").asText().equals("SELECTED"))); assertEquals(PracticeService.WAITING, count(s, r -> r.get("status").asText().equals("WAITLISTED")));
+        assertEquals("ALLOCATED", s.get("status").asText()); assertEquals(PracticeService.SEATS, count(s, r -> r.get("status").asText().equals("SELECTED"))); assertEquals(4, count(s, r -> r.get("status").asText().equals("WAITLISTED")));
         for (JsonNode r : rows(s)) assertNotNull(r.get("why").get("by"));
         for (int i = 0; i < 40 && s.get("more").asBoolean(); i++) s = step(id, "coming", 1).body();
         assertEquals(1, count(s, r -> r.get("gaveBack").asBoolean())); assertEquals(1, count(s, r -> r.get("why").get("by").asText().equals("MOVED"))); assertEquals(PracticeService.SEATS, count(s, r -> r.get("status").asText().equals("SELECTED")));
@@ -77,11 +83,26 @@ class PracticeRunTest extends ShowBase {
         assertTrue(paper.get("sample").asBoolean()); assertEquals("Judge bOneb", paper.get("name").asText());
         assertTrue(call(get("/api/catalog/certificate/" + paper.get("number").asText()), null, null).body().get("sample").asBoolean());
 
+        // what happened to the credits: whoever had a seat starts again and lets the others go first, whoever waited has 10
+        for (JsonNode r : rows(s)) if (r.has("credits") && !r.get("gaveBack").asBoolean()) { boolean went = r.get("status").asText().equals("SELECTED"); assertEquals(went ? 0 : 10, r.get("credits").asInt(), r.toString()); assertEquals(went, r.get("rest").asBoolean()); }
+        assertEquals(PracticeService.SEATS, s.get("had").asInt());
+        // the next ones: everybody says yes again, and after a few everybody has been there
+        Set<Long> last = new HashSet<>(); for (JsonNode r : rows(s)) if (r.get("status").asText().equals("SELECTED")) last.add(r.get("id").asLong());
+        for (int round = 2; round <= 3; round++) {
+            s = step(s.get("id").asLong(), "again", 1).body(); assertEquals(round, s.get("round").asInt()); assertEquals("ALLOCATED", s.get("status").asText()); assertEquals(code, s.get("join").asText());
+            Set<Long> now = new HashSet<>(); for (JsonNode r : rows(s)) if (r.get("status").asText().equals("SELECTED")) now.add(r.get("id").asLong());
+            assertEquals(PracticeService.SEATS, now.size()); assertTrue(Collections.disjoint(last, now), "nobody goes twice in a row"); last = now;
+        }
+        assertEquals(PracticeService.PEOPLE + 3, s.get("had").asInt(), "21 people, 8 seats: after the third one everybody had a turn");
+        assertEquals(3, callAs(get("/api/student/events"), guest, null).body().size());                                 // on the phones too
+        assertEquals(s.get("id").asLong(), call(get("/api/office/practice"), lead, null).body().get("id").asLong());
+
         // nothing of it counts anywhere
         assertEquals(1, call(get("/api/office/events"), lead, null).body().size());                                     // only the real one
         assertTrue(contributions.findByStudent(real).isEmpty());
         Event next = event("Next", EventStatus.APPLICATIONS_CLOSED, 100, 1); yes(next, real); yes(next, stranger); allocation.run(office, next.getId());
-        assertEquals("DRAW", SeatReason.read(apps.findByEventAndStudent(next, real).orElseThrow()).get("by"));          // still level with somebody who never took part
+        assertEquals("NAME", SeatReason.read(apps.findByEventAndStudent(next, real).orElseThrow()).get("by"));          // still level with somebody who never took part
+        assertEquals(0, call(get("/api/student/credits"), real, null).body().get("asked").asInt() - 1);
         assertTrue(notes.findByUserIdOrderByIdDesc(lead.getId()).stream().noneMatch(n -> n.getEventId() != null && n.getEventId() == id));
         assertEquals(0, call(get("/api/office/home"), lead, null).body().get("upcomingEvents").findValuesAsText("title").stream().filter(t -> t.startsWith("Practice")).count());
 
@@ -90,29 +111,40 @@ class PracticeRunTest extends ShowBase {
         assertEquals(200, call(delete("/api/office/practice/" + id), lead, null).status());
         assertEquals(401, callAs(get("/api/me"), guest, null).status()); assertEquals(410, call(get("/api/auth/practice/" + code), null, null).status());
         assertFalse(call(get("/api/catalog/certificate/" + paper.get("number").asText()), null, null).body().get("real").asBoolean());
-        assertTrue(events.findById(id).isEmpty()); assertTrue(notes.findByEventId(id).isEmpty()); assertEquals(usersBefore + 1, users.count());        // the intruder of this test
+        assertTrue(events.findById(id).isEmpty()); assertTrue(events.practices().stream().noneMatch(x -> lead.getId().equals(x.getCreatedBy())), "the next ones are gone too"); assertTrue(notes.findByEventId(id).isEmpty()); assertEquals(usersBefore + 1, users.count());        // the intruder of this test
         assertTrue(notes.count() - notesBefore <= 6);                                                                    // only what the real volunteering above told
     }
 
     @Test
+    void aThousandStudentsForTheBigScreen() throws Exception {
+        JsonNode x = call(get("/api/office/practice/thousand"), lead, null).body();
+        assertEquals(1000, x.get("students").asInt()); assertEquals(50, x.get("seats").asInt()); assertEquals(20, x.get("turns").size()); assertEquals(1, x.get("most").asInt()); assertEquals(20, x.get("points").size());
+        assertEquals(403, call(get("/api/office/practice/thousand"), student("No"), null).status());
+    }
+
+    @Test
     void aForgottenOneIsDeletedByItself() {
-        Event e = practice.start(lead); assertEquals(0, practice.clearOld());
+        Event e = practice.start(lead, null); assertEquals(0, practice.clearOld()); assertEquals(PracticeService.SEATS, e.getCapacity());
         e.setPracticeFrom(Instant.now().minus(PracticeService.LASTS).minus(Duration.ofMinutes(1))); events.save(e);
         assertTrue(practice.current(lead).isEmpty()); assertEquals(1, practice.clearOld()); assertTrue(events.findById(e.getId()).isEmpty());
-        Event first = practice.start(lead), second = practice.start(lead);                                                // starting again replaces the old one
+        Event first = practice.start(lead, null), second = practice.start(lead, null);                                                // starting again replaces the old one
         assertTrue(events.findById(first.getId()).isEmpty()); practice.clear(second);
     }
 
     @Test
-    void sampleStudentsWithAHistoryShowEveryPartOfTheRule() {
-        List<User> all = new ArrayList<>();
-        for (int i = 0; i < 24; i++) { User u = i % 6 == 0 ? withPoints("P" + i, 1) : student("S" + i); u.setEmail("h" + i + "-" + zone.substring(5) + Who.SAMPLE); all.add(users.save(u)); }
-        Event old = event("Old", EventStatus.APPLICATIONS_CLOSED, 50, 9); for (int i = 0; i < 24; i++) if (i % 6 != 0 && i % 6 != 1) yes(old, all.get(i));
+    void theSampleStudentsComeFromManyCollegesAndStartWithNothing() {
+        List<User> all = new ArrayList<>(); for (int c = 1; c < 6; c++) colleges.save(new College(c + " " + college, zone));
+        for (int i = 0; i < 24; i++) {
+            User u = i % 6 == 0 ? withPoints("P" + i, 1) : student("S" + i); u.setEmail("h" + i + "-" + zone.substring(5) + Who.SAMPLE); all.add(users.save(u));
+            StudentProfile p = profiles.findByUser(u).orElseThrow(); if (i % 6 > 0) p.setCollege(i % 6 + " " + college); p.setBatchStart(2023 + i / 6); profiles.save(p);
+        }
+        Event old = event("Old", EventStatus.APPLICATIONS_CLOSED, 50, 9); for (int i = 0; i < 24; i++) yes(old, all.get(i));
         allocation.run(office, old.getId()); old.setStatus(EventStatus.COMPLETED); events.save(old);
-        Event e = practice.start(lead); for (int i = 0; i < 10; i++) practice.step(lead, e.getId(), "yes", 6);
+        Event e = practice.start(lead, null); practice.step(lead, e.getId(), "send", 1); for (int i = 0; i < 10; i++) practice.step(lead, e.getId(), "yes", 6);
         practice.step(lead, e.getId(), "seats", 1);
-        Set<Object> reasons = new HashSet<>(); for (EventApplication a : apps.findByEvent(e)) reasons.add(SeatReason.read(a).get("by"));
-        assertTrue(reasons.contains("CREDITS"), reasons.toString());
+        Set<Object> reasons = new HashSet<>(); Set<String> from = new HashSet<>();
+        for (EventApplication a : apps.findByEvent(e)) { var why = SeatReason.read(a); reasons.add(why.get("by")); assertEquals(0, why.get("credits"), "what they did for real does not count here"); if (a.getStatus() == ApplicationStatus.SELECTED) from.add(profiles.findByUser(a.getStudent()).orElseThrow().getCollege()); }
+        assertTrue(reasons.contains("COLLEGE") || reasons.contains("YEAR"), reasons.toString()); assertEquals(6, from.size(), "8 seats, and every one of the 6 colleges has one");
         assertEquals(PracticeService.PEOPLE, apps.findByEvent(e).size()); practice.clear(e);
         assertEquals(24, users.findAll().stream().filter(u -> u.getEmail().endsWith(zone.substring(5) + Who.SAMPLE)).count());        // the sample students themselves stay
     }

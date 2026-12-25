@@ -67,11 +67,16 @@ function pdfOf(pages) {
 const jpeg = (cv, quality) => new Promise((ok, no) => cv.toBlob(async b => b ? ok({ jpeg: new Uint8Array(await b.arrayBuffer()), w: cv.width, h: cv.height }) : no(new Error("The certificate could not be drawn. Please try again.")), "image/jpeg", quality));
 const fileName = c => `maatram-certificate-${c.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-")}.pdf`;
 
+/** One certificate as a picture. */
+export function Paper({ c }) {
+  const box = useRef(null);
+  useEffect(() => { let live = true; draw(c, 1240).then(cv => { if (live && box.current) { cv.setAttribute("role", "img"); cv.setAttribute("aria-label", `Certificate for ${c.name}`); box.current.replaceChildren(cv); } }).catch(() => {}); return () => { live = false; }; }, [c]);
+  return <div ref={box} style={{ height: "100%" }}/>;
+}
 /** For the student who was there: see it, download it, share it. */
 export function MyCertificate({ ev }) {
-  const [c, setC] = useState(null), [busy, setBusy] = useState(false), box = useRef(null);
+  const [c, setC] = useState(null), [busy, setBusy] = useState(false);
   useEffect(() => { let live = true; api(`/api/student/events/${ev.id}/certificate`, { quiet: true }).then(x => live && setC(x)).catch(() => {}); return () => { live = false; }; }, [ev.id]);
-  useEffect(() => { if (!c) return; let live = true; draw(c, 1240).then(cv => { if (live && box.current) { cv.setAttribute("role", "img"); cv.setAttribute("aria-label", `Certificate for ${c.name}`); box.current.replaceChildren(cv); } }).catch(() => {}); return () => { live = false; }; }, [c]);
   if (!c) return null;
   const make = async () => new File([pdfOf([await jpeg(await draw(c), .92)])], fileName(c), { type: "application/pdf" });
   const canShare = !!navigator.canShare && window.matchMedia("(pointer: coarse)").matches;
@@ -82,7 +87,7 @@ export function MyCertificate({ ev }) {
       if (share && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: "My Maatram certificate" }); else { saveFile(f, f.name); showTick("Certificate saved"); }
     } catch (e) { if (e?.name !== "AbortError") snack(e.message || "Please try again."); } finally { setBusy(false); }
   }
-  return <section className="card certCard"><h2>Your certificate</h2><div className="certPaper" ref={box}/><p className="dim">{c.sample ? "A sample from the practice run. A real one has no red stamp." : "The QR on it proves that it is real."}</p>
+  return <section className="card certCard"><h2>Your certificate</h2><div className="certPaper"><Paper c={c}/></div><p className="dim">{c.sample ? "A sample from the practice run. A real one has no red stamp." : "The QR on it proves that it is real."}</p>
     <div className="do"><button type="button" className="b gold big" disabled={busy} onClick={() => get(false)}>{busy ? "One moment…" : "Download (PDF)"}</button>{canShare && <button type="button" className="b light" disabled={busy} onClick={() => get(true)}>Share</button>}</div></section>;
 }
 

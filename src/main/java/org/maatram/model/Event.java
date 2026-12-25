@@ -24,11 +24,13 @@ public class Event {
     private Double venueLng;
     /** A home visit (physical verification): one student, and the address stays hidden until a student is assigned. */
     private Boolean privateVisit;
-    /** Who gets seats first: EQUAL (fewer points first, everyone gets a turn; the default) or MORE_POINTS (experienced first). */
+    /** Who gets seats first: EQUAL (everybody gets a turn, see Allocator; the default) or MORE_POINTS (experienced first). */
     @Column(length = 16) private String priority;
     @Enumerated(EnumType.STRING) @Column(nullable = false)
     private EventStatus status = EventStatus.DRAFT;
     private Long createdBy;
+    /** When the seats were given the first time: the order in which credits come and go. */
+    private Instant seatsAt;
     /** Set for a practice run (see PracticeService): sample students go through the whole way in a few minutes. It is left out of everything that counts. */
     private Instant practiceFrom;
 
@@ -36,8 +38,11 @@ public class Event {
     @com.fasterxml.jackson.annotation.JsonIgnore public boolean homeVisit() { return Boolean.TRUE.equals(privateVisit); } public void setPrivateVisit(Boolean v) { privateVisit = v; }
     public Boolean getPrivateVisit() { return privateVisit; }
     public String getPriority() { return "MORE_POINTS".equals(priority) ? "MORE_POINTS" : "EQUAL"; } public void setPriority(String v) { priority = v; }
+    public Instant getSeatsAt() { return seatsAt; } public void setSeatsAt(Instant v) { seatsAt = v; }
     public Instant getPracticeFrom() { return practiceFrom; } public void setPracticeFrom(Instant v) { practiceFrom = v; }
     public boolean practice() { return practiceFrom != null; }
+    /** The place for lists, files and messages: the address of a home visit is never in them. */
+    @com.fasterxml.jackson.annotation.JsonIgnore public String shownVenue() { return homeVisit() ? "Home visit, private address" : venue; }
     /** Its day is over and nobody ever got a seat. */
     @com.fasterxml.jackson.annotation.JsonIgnore public boolean notHeld() { return (status == EventStatus.DRAFT || status == EventStatus.PUBLISHED || status == EventStatus.APPLICATIONS_CLOSED) && endAt.isBefore(Instant.now()); }
     @com.fasterxml.jackson.annotation.JsonIgnore public boolean morePointsFirst() { return "MORE_POINTS".equals(priority); }

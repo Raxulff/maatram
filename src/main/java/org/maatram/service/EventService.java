@@ -54,20 +54,21 @@ public class EventService {
 
     /**
      * Smart defaults for a new event: ends 3 hours after the start, applications close 48 hours before the start
-     * (6 hours when that is already past), and the waitlist buffer is 30% of the seats.
+     * (6 hours when that is already past; two hours from now for a home visit, which has to move fast), and the waitlist
+     * buffer is 30% of the seats.
      */
     static EventRequest withDefaults(EventRequest r, String zone) {
         Instant now = Instant.now();
         Instant end = r.endAt() != null ? r.endAt() : r.startAt().plus(java.time.Duration.ofHours(3));
         Instant deadline = r.applyDeadline();
         if (deadline == null) {
-            deadline = r.startAt().minus(java.time.Duration.ofHours(48));
+            deadline = Boolean.TRUE.equals(r.privateVisit()) && r.startAt().isAfter(now.plus(HomeVisitService.ANSWER)) ? HomeVisitService.openUntil(now, r.startAt()) : r.startAt().minus(java.time.Duration.ofHours(48));
             if (!deadline.isAfter(now)) deadline = r.startAt().minus(java.time.Duration.ofHours(6));
             if (!deadline.isAfter(now)) throw err(HttpStatus.BAD_REQUEST, "This volunteering starts too soon to take applications. Choose a start at least 6 hours from now, or set the closing time yourself.");
         }
         boolean visit = Boolean.TRUE.equals(r.privateVisit());
         Integer capacity = visit ? Integer.valueOf(1) : r.capacity();                 // a home visit is done by one student
-        Integer buffer = r.buffer() != null ? r.buffer() : visit ? 2 : (int) Math.ceil(r.capacity() * 0.3);
+        Integer buffer = r.buffer() != null ? r.buffer() : visit ? 5 : (int) Math.ceil(r.capacity() * 0.3);
         return new EventRequest(r.title(), r.description(), r.venue(), zone, r.startAt(), end, deadline, capacity, buffer,
                 r.whatsappLink(), r.locationLink(), r.venueLat(), r.venueLng(), r.privateVisit());
     }
@@ -286,7 +287,7 @@ public class EventService {
         List<EventApplication> all = applications.findByEvent(e);
         Map<Long, StudentProfile> profileOf = new HashMap<>();
         for (StudentProfile p : profiles.findByUserIn(all.stream().map(EventApplication::getStudent).toList())) profileOf.put(p.getUser().getId(), p);
-        var shares = e.morePointsFirst() ? Map.<Long, AllocationService.Share>of() : allocation.sharesFor(e, all);
+        var accounts = allocation.accountsFor(e, all);
         for (EventApplication a : all) {
             var p = profileOf.get(a.getStudent().getId());
             Map<String, Object> m = new LinkedHashMap<>();
@@ -297,7 +298,8 @@ public class EventService {
             m.put("rank", a.getPriorityRank()); m.put("spoc", spocs.contains(a.getStudent().getId()));
             m.put("confirmed", a.isConfirmed()); m.put("confirmBy", a.getConfirmBy());
             m.put("confirmedAt", a.getConfirmedAt()); m.put("lateDrop", a.isLateDrop()); m.put("releasedAt", a.getReleasedAt());
-            AllocationService.putShare(m, shares.get(a.getStudent().getId())); m.put("why", SeatReason.read(a));
+            CreditService.put(m, accounts.get(a.getStudent().getId())); m.put("why", SeatReason.read(a));
+            if (a.getStatus() == ApplicationStatus.SELECTED || a.getReleasedAt() != null) m.put("phone", p == null ? null : p.getPhone());        // for a call when somebody does not answer
             out.add(m);
         }
         return out;
@@ -312,32 +314,34 @@ public class EventService {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false) private HomeVisitService homeVisits;
     @org.springframework.beans.factory.annotation.Autowired(required = false) private HomeVisitRepository homeVisitRepo;
-    private StudentEventView view(Event e, EventApplication a, User student) { return view(e, a, student, availability.planOf(student), attendanceRepo.findByEventAndStudent(e, student).map(Attendance::completed).orElse(false)); }
-    private StudentEventView view(Event e, EventApplication a, User student, AvailabilityService.Plan plan, boolean present) {
+    @org.springframework.beans.factory.annotation.Autowired private CreditService credits;
+    private StudentEventView view(Event e, EventApplication a, User student) { return view(e, a, student, availability.planOf(student), attendanceRepo.findByEventAndStudent(e, student).map(Attendance::completed).orElse(false), credits.own(student, applications.findByStudent(student))); }
+    private StudentEventView view(Event e, EventApplication a, User student, AvailabilityService.Plan plan, boolean present, CreditService.Own own) {
         String fit = AvailabilityService.fit(plan.days(), AvailabilityService.days(e.getStartAt(), e.getEndAt()));
         var reach = AvailabilityService.reach(plan.days(), plan.college(), e);
         boolean mine = a != null && a.getStatus() == ApplicationStatus.SELECTED;
         String clash = e.getStatus() == EventStatus.COMPLETED ? null : SeatClash.among(plan.seats(), e).map(EventApplicationRepository.SeatTime::title).orElse(null);
-        // a home visit shows no place until this student is assigned to it
-        boolean assigned = a != null && a.getStatus() == ApplicationStatus.SELECTED && e.getStatus() != EventStatus.PUBLISHED && e.getStatus() != EventStatus.DRAFT;
-        boolean hide = e.homeVisit() && !assigned;
+        // a home visit shows no place until this student has it and says "I'm coming" (see HomeVisitService)
+        HomeVisitService.Place place = e.homeVisit() ? homeVisits.placeFor(e, a, student) : null;
+        boolean hide = place != null && !place.state().equals("SHOWN") && !place.state().equals("ASKED");
         Boolean within = reach == null ? null : !reach.tooFar();
-        String venue = hide ? "Address shared after you are assigned" : e.getVenue(), link = hide ? null : e.getLocationLink();
-        if (!hide && e.homeVisit() && homeVisits != null && homeVisits.hasHomes(e)) {          // a drive with many homes: show only this student's home
-            var h = homeVisits.homeOf(e, student);
-            venue = h.map(v -> v.getFamily() + " family, " + v.getAddress()).orElse("Your home is being assigned");
-            link = h.map(HomeVisit::getMapLink).orElse(null);
-        }
+        String venue = place != null ? place.venue() : e.getVenue(), link = place != null ? place.link() : e.getLocationLink();
+        Double km = hide ? null : place != null && place.km() != null ? place.km() : reach == null ? null : reach.distanceKm();
+        // before the seats are given: do the others go first this time, and what does a yes bring?
+        boolean open = e.getStatus() == EventStatus.PUBLISHED || e.getStatus() == EventStatus.APPLICATIONS_CLOSED;
+        CreditService.Account mineNow = open ? own.at(e) : null;
         return new StudentEventView(e.getId(), e.getTitle(), e.getDescription(), venue, e.getZone(), link, e.getStartAt(),
                 e.getEndAt(), e.getApplyDeadline(), e.getStatus().name(),
                 a == null ? null : a.getResponse().name(), a == null ? null : a.getStatus().name(),
                 a == null || a.getEagerness() == null ? null : a.getEagerness().name(),
                 a == null ? MAX_EDITS : Math.max(0, MAX_EDITS - a.getEditCount()), fit,
-                reach == null || hide ? null : reach.distanceKm(), reach == null ? null : reach.travelKm(), reach == null || hide ? null : reach.from(),
+                km, reach == null ? null : reach.travelKm(), reach == null || hide ? null : reach.from(),
                 e.getCapacity(), applications.countByEventAndResponse(e, ApplicationResponse.ACCEPTED),
                 a != null && a.isAutoJoined(),
                 a == null || a.getConfirmedAt() != null ? null : a.getConfirmBy(), a != null && a.isConfirmed(), a != null && a.isLateDrop(),
-                e.homeVisit(), within, e.getPriority(), mine ? 0 : allocation.openSeats(e), clash, SeatReason.read(a), e.practice(), present);
+                e.homeVisit(), within, e.getPriority(), mine ? 0 : allocation.openSeats(e), clash, SeatReason.read(a), e.practice(), present,
+                place == null ? null : place.state(), mineNow == null || mineNow.rest() == null ? null : mineNow.rest().title(), mineNow != null && mineNow.rest() != null && mineNow.rest().missed(),
+                mineNow == null ? null : mineNow.credits(), mineNow == null || e.homeVisit() ? 0 : org.maatram.allocation.Allocator.WAIT);
     }
 
     /** The numbers of the office list, for every volunteering: who said yes, who has a seat, who confirmed it, who is waiting, and on the day who is present. */
@@ -425,15 +429,17 @@ public class EventService {
         for (Attendance a : attendanceRepo.findByStudent(student)) if (a.completed()) { there.add(a.getEvent().getId()); if (listed.add(a.getEvent().getId())) visible.add(a.getEvent()); }        // came without a seat and was added at the venue
         visible.sort(Comparator.comparing(Event::getStartAt));
         List<StudentEventView> out = new ArrayList<>();
-        var plan = availability.planOf(student);
-        for (Event e : visible) out.add(view(e, mine.get(e.getId()), student, plan, there.contains(e.getId())));
+        var plan = availability.planOf(student); var own = credits.own(student, new ArrayList<>(mine.values()));
+        for (Event e : visible) out.add(view(e, mine.get(e.getId()), student, plan, there.contains(e.getId()), own));
         return out;
     }
 
     @org.springframework.beans.factory.annotation.Autowired private NotificationRepository notificationRepo;
     /** A practice run is only there for its sample students and for whoever joined it with its QR. */
     private boolean inPractice(Event e, User student) {
-        return Who.sample(student) || (Who.guest(student) ? student.getEmail().startsWith(e.getId() + "-") : notificationRepo.existsByUserIdAndEventIdAndType(student.getId(), e.getId(), PracticeService.INVITE));
+        if (Who.sample(student)) return true;
+        Long first = events.firstOf(e.getPracticeFrom());
+        return Who.guest(student) ? student.getEmail().startsWith(first + "-") : notificationRepo.existsByUserIdAndEventIdAndType(student.getId(), first, PracticeService.INVITE);
     }
 
     @Transactional

@@ -32,5 +32,8 @@ public class EventDtos {
                                    /** Seats nobody has: the first student who says yes has one. */ int openSeats,
                                    /** Another volunteering at that time where the student has a seat. */ String clash,
                                    /** Why the student has a seat or not (see SeatReason). */ java.util.Map<String, Object> why, /** A practice run: nothing here counts. */ boolean practice,
-                                   /** Marked present, with or without a seat: this student has a certificate. */ boolean present) {}
+                                   /** Marked present, with or without a seat: this student has a certificate. */ boolean present,
+                                   /** Home visits only: HIDDEN, ASKED, SHOWN or GONE (see HomeVisitService). */ String address,
+                                   /** Before the seats are given: the volunteering this student has a seat at, so the others go first here. */ String rest, boolean restMissed,
+                                   /** Before the seats are given: my credits, and what a yes without a seat brings. */ Integer credits, int gain) {}
 }

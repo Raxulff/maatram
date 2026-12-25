@@ -6,16 +6,67 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZonedDateTime;
 import java.util.*;
 
 /**
- * Physical verification with many homes: the drive has one seat per home, fair seats pick the students,
- * and each selected student is given one home - the nearest free one they can reach. A student sees only
- * their own home's family and address; if they drop out, the home goes to whoever takes their seat.
+ * Physical verification: one student for one home, private and fast.
+ *  - One seat for each home. The nearest student who said yes goes; whoever did the last one stands behind the others.
+ *  - Asked students answer within an hour (never at night). No answer: the next nearest is asked, by itself.
+ *  - The address shows to one student only, after "I'm coming", and is gone when the visit is over. Whoever did not
+ *    answer has never seen it.
+ * With many homes in one drive everybody gets the nearest one that is still free; if somebody drops out, the home goes to
+ * whoever takes the seat.
  */
 @Service
 public class HomeVisitService {
     public static final int MAX_HOMES = 500;
+    /** This long to say "I'm coming". */
+    public static final Duration ANSWER = Duration.ofMinutes(60);
+    /** Said yes until this long after it was sent, so somebody can go the same day. */
+    public static final Duration OPEN_FOR = Duration.ofHours(2);
+    /** The visit can still go to somebody else until this long before it starts. */
+    public static final Duration MOVE_UNTIL = Duration.ofMinutes(30);
+    /** One hour from now; an hour that would end at night ends at 8 in the morning. */
+    static Instant answerBy(Instant now) {
+        ZonedDateTime t = now.plus(ANSWER).atZone(Ist.ZONE);
+        if (t.getHour() >= 8 && t.getHour() < 22) return t.toInstant();
+        return (t.getHour() >= 22 ? t.toLocalDate().plusDays(1) : t.toLocalDate()).atTime(8, 0).atZone(Ist.ZONE).toInstant();
+    }
+    /** Until when students can say yes to a new visit, when nobody chose a time: two hours, or half of the time that is left. */
+    static Instant openUntil(Instant now, Instant start) {
+        Instant by = now.plus(OPEN_FOR); return by.isBefore(start.minus(ANSWER.multipliedBy(2))) ? by : now.plus(Duration.between(now, start).dividedBy(2));
+    }
+
+    /** What a student may know about the place. state: HIDDEN until the visit is theirs, ASKED until they say they are coming, SHOWN, GONE when it is over. */
+    public record Place(String state, String venue, String link, Double km) {}
+    @Transactional
+    public Place placeFor(Event e, EventApplication a, User student) {
+        boolean mine = a != null && a.getStatus() == ApplicationStatus.SELECTED && e.getStatus() != EventStatus.PUBLISHED && e.getStatus() != EventStatus.DRAFT;
+        if (mine && e.getStatus() == EventStatus.COMPLETED) return new Place("GONE", "The visit is over, the address is gone", null, null);
+        if (!mine) return new Place("HIDDEN", "Address shared after you are assigned", null, null);
+        HomeVisit h = hasHomes(e) ? homeOf(e, student).orElse(null) : null;
+        Double lat = h == null ? e.getVenueLat() : h.getLat(), lng = h == null ? e.getVenueLng() : h.getLng();
+        Double km = lat == null || lng == null ? null : distance(student, lat, lng);
+        if (!a.isConfirmed()) return new Place("ASKED", "You see the address when you say you are coming", null, km);
+        if (hasHomes(e)) return new Place("SHOWN", h == null ? "Your home is being assigned" : h.getFamily() + " family, " + h.getAddress(), h == null ? null : h.getMapLink(), km);
+        return new Place("SHOWN", e.getVenue(), e.getLocationLink(), km);
+    }
+    private Double distance(User s, double lat, double lng) {
+        Object[] n = AvailabilityService.nearest(availability.findByUser(s).orElse(null), profiles.findByUser(s).map(p -> CollegePlaces.of(p.getCollege())).orElse(null), lat, lng);
+        return n == null ? null : Math.round((double) n[0] * 10) / 10.0;
+    }
+    /** How far each of these students is from the visit, or from the nearest home of the drive. Unknown places are left out. */
+    public Map<Long, Double> distances(Event e, List<User> students) {
+        List<double[]> at = new ArrayList<>();
+        for (HomeVisit h : homes.findByEventOrderByIdAsc(e)) if (h.getLat() != null && h.getLng() != null) at.add(new double[]{h.getLat(), h.getLng()});
+        if (at.isEmpty() && e.getVenueLat() != null && e.getVenueLng() != null) at.add(new double[]{e.getVenueLat(), e.getVenueLng()});
+        Map<Long, Double> out = new HashMap<>();
+        for (User s : students) for (double[] p : at) { Double d = distance(s, p[0], p[1]); if (d != null) out.merge(s.getId(), d, Math::min); }
+        return out;
+    }
     private final HomeVisitRepository homes;
     private final EventRepository events;
     private final EventApplicationRepository applications;

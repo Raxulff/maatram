@@ -276,7 +276,7 @@ public class StaffController {
                 if (a.getStatus() == ApplicationStatus.WAITLISTED) waitlisted++;
             }
             Map<String, Object> m = new LinkedHashMap<>();
-            m.put("id", e.getId()); m.put("title", e.getTitle()); m.put("startAt", e.getStartAt()); m.put("status", e.getStatus()); m.put("venue", e.getVenue());
+            m.put("id", e.getId()); m.put("title", e.getTitle()); m.put("startAt", e.getStartAt()); m.put("status", e.getStatus()); m.put("venue", e.shownVenue());
             m.put("accepted", accepted); m.put("selected", selected); m.put("waitlisted", waitlisted);
             evs.add(m);
         }
@@ -335,7 +335,10 @@ public class StaffController {
         // officials see every student they are responsible for; search narrows the list
         Map<Long, Long> accepted = new HashMap<>();
         for (Contribution c : contributions.findByStatus(ContributionStatus.VERIFIED)) accepted.merge(c.getStudent().getId(), 1L, Long::sum);
-        for (StudentProfile p : profiles.findAll()) {
+        List<StudentProfile> all0 = profiles.findAll(); Map<Long, StudentProfile> who = new HashMap<>();
+        for (StudentProfile p : all0) if (p.getStatus() == ProfileStatus.VERIFIED && visible(actor, p)) who.put(p.getUser().getId(), p);
+        var accounts = credits.now(null, who, org.maatram.service.VolunteerPoints.byStudent(contributions.accepted()));        // who has waited how long, and who was there last
+        for (StudentProfile p : all0) {
             if (!visible(actor, p)) continue;
             String hay = (p.getName() + " " + p.getUser().getEmail() + " " + p.getCollege() + " " + p.getBranch() + " " + p.getDegree()).toLowerCase();
             // every word typed must appear somewhere, in any order and case, so "kumar asha" or "asha vels" still find the student
@@ -351,6 +354,7 @@ public class StaffController {
             m.put("volunteeringType", p.getVolunteeringType()); m.put("volunteeringDetails", p.getVolunteeringDetails());
             m.put("status", p.getStatus()); m.put("verifiedContributions", verified);
             m.put("welfareNote", p.getWelfareNote()); m.put("sample", org.maatram.service.Who.sample(p.getUser()));
+            var a = accounts.get(p.getUser().getId()); if (a != null) { m.put("credits", a.credits()); m.put("rest", a.rest() != null); m.put("seatsHad", a.seats()); m.put("asked", a.asked()); }
             out.add(m);
         }
         return out;
@@ -398,8 +402,10 @@ public class StaffController {
         }
         evs.sort(Comparator.comparing((Map<String, Object> x) -> (java.time.Instant) x.get("startAt")).reversed());
         m.put("events", evs);
+        if (p.getStatus() == ProfileStatus.VERIFIED) m.put("account", credits.book(u));                  // the same account the student sees
         return m;
     }
+    @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.CreditService credits;
 
     @org.springframework.beans.factory.annotation.Autowired private AttendanceRepository attendanceRepo;
 
