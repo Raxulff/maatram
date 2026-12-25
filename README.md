@@ -20,7 +20,23 @@ The planner does that coordination for them. **Each person has one short job; th
 3. **Fair seats:** everybody who says yes earns credits (10 seats for 40 students = 25 credits each). A seat uses 100 credits, not coming uses 100 more, and those who wait keep theirs and go first next time. **Volunteering points make credits grow faster**, up to double at 50 points, so volunteering pays off while everyone still gets a turn. With the same credits more points go first, then a random draw. For work that needs experience the zone in-charge can choose *More points first* instead. Everyone sees who said yes and their own place in the order (names and colleges only).
 4. **No silent drop-outs, no empty seats:** a seat is confirmed with *I'm coming* before a deadline (normally 48 hours). A seat nobody confirms goes to the next student by itself. When nobody is waiting, a free seat is offered to students who are free that day, and the first yes has it. Nobody ever holds two seats at the same time. The day before, students get a reminder.
 5. **At the venue:** attendance opens by itself an hour before the start. The in-charge shows **one QR**; students scan it with the phone's own camera and are present. **One scan is enough.** No camera: type the 4 digits under the QR. No internet: show *My QR* to the in-charge, it is made on the phone itself. The in-charge can also tap *Present*, and marks made without internet are sent later by themselves.
-6. **After:** it finishes by itself 3 hours after the end. Students write what they did (up to two days after). The zone in-charge and the office get a notification and an Excel report (summary, attendance, college by college).
+6. **After:** it finishes by itself 3 hours after the end. Everybody who came gets a **certificate (PDF)**; its QR opens a page that says whether it is real. Students write what they did (up to two days after). The zone in-charge and the office get a notification and an Excel report (summary, attendance, college by college).
+
+## Why did I get this seat?
+
+When the seats are given, the reason is written down for every student with the numbers of that moment, and shown in one sentence: *"You had 84 credits, more than those who are waiting"*, *"Others had the same credits as you. You have more volunteering points (23), so you went first"*, or *"You and others were exactly level, so a draw decided"*. It names the step of the rule that really decided (`SeatReason`), also for those who did not get a seat.
+
+## Show it to somebody: the practice run
+
+**Volunteering → Show how it works** leads through a whole volunteering in about five minutes with one single account: sample students say yes, the seats are given with their reasons, one can't come and the next moves up, they scan the QR at the venue while the count goes up on the big screen, and the report and certificates follow. **Everybody in the room can join with a phone** by scanning a QR; no account is needed. It runs through the same code as a real volunteering (`PracticeService`). No real student hears about it, it touches nobody's credits or reports, its certificates are stamped SAMPLE, and it is deleted with one tap or by itself after 8 hours.
+
+## Impact page
+
+`/impact` is open to everybody: hours, students, colleges, seeds and trees, homes, calls. Only what was checked counts, and real people and the sample students of the app are never mixed.
+
+## Tamil and English
+
+Students switch with one tap. The pages are written in English; in Tamil every text goes through one word list, [src/words/ta.js](src/words/ta.js), one line for each text (`English => தமிழ்`). To correct a word, change the right side of its line. The officials' pages are in English.
 
 ## Reaching students without WhatsApp groups
 
@@ -40,7 +56,7 @@ Physical verification 10 · tele-verification 3 · school visit 10 · palm seed 
 
 - Sign-up is four steps: name and phone → college (scroll and search, grouped by zone) → degree and branch (scroll lists) → the year they joined. The end year is worked out from the course length (lateral entry supported).
 - New students enter their **previous contributions once** in a step-by-step wizard (physical verification per year, tele-verification, palm seed, school visits, other). They cannot delete them later.
-- The **anchor** reviews one student at a time: profile, contributions and photo links, a checklist, then *Verify*. Rejecting takes one tap on a reason (the student sees it and can fix and resend). The next student opens automatically.
+- The **anchor** reviews one student at a time: profile, contributions and photo links, a checklist, then *Verify*. Rejecting takes one tap on a reason; the student sees it, corrects the profile and sends it again. The next student opens automatically.
 - **Outside volunteering** claims by verified students go to the zone in-charge.
 
 ## Security
