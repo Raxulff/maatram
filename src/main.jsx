@@ -13,7 +13,7 @@ import "./styles.css";
 import "./next.css";
 
 const studentPages = () => import("./student.jsx"), officePages = () => import("./office.jsx"), StudentDashboard = lazy(studentPages), OfficeDashboard = lazy(officePages);
-const openPages = () => import("./open.jsx"), CheckCertificate = lazy(() => openPages().then(m => ({ default: m.CheckCertificate }))), Impact = lazy(() => openPages().then(m => ({ default: m.Impact }))), JoinPractice = lazy(() => openPages().then(m => ({ default: m.JoinPractice })));
+const openPages = () => import("./open.jsx"), CheckCertificate = lazy(() => openPages().then(m => ({ default: m.CheckCertificate }))), Impact = lazy(() => openPages().then(m => ({ default: m.Impact }))), JoinPractice = lazy(() => openPages().then(m => ({ default: m.JoinPractice }))), Ask = lazy(() => import("./ask.jsx").then(m => ({ default: m.AskPage })));
 if (localStorage.getItem("maatram_token")) (localStorage.getItem("maatram_portal") === "ADMIN" ? officePages : studentPages)().catch(() => {});        // while the server is asked who this is
 
 /* The site's own Google sign-in id. It is public (Google shows it to every visitor); having it here means the button never waits for the server. */
@@ -167,6 +167,7 @@ function AuthPage({ portal }) {
               <a href="/admin">Officials sign in</a></>}
       </div>
       <DemoPicker/>
+      <a className="impactLink" href="/ask" onClick={e => { e.preventDefault(); go("/ask"); }}>Judge or guest? Ask the AI how it works &rarr;</a>
       <a className="impactLink" href="/impact" onClick={e => { e.preventDefault(); go("/impact"); }}>What our students did together &rarr;</a>
     </section>
   </main>;
@@ -207,11 +208,11 @@ class Safe extends React.Component {
   }
 }
 function App() {
-  const path = usePath(), scan = /^\/c\/([^/]+)$/.exec(path), proof = /^\/v\/([^/]+)$/.exec(path), join = /^\/p\/([^/]+)$/.exec(path), known = !!(scan || proof || join) || ["/", "/login", "/admin", "/impact"].includes(path);
+  const path = usePath(), scan = /^\/c\/([^/]+)$/.exec(path), proof = /^\/v\/([^/]+)$/.exec(path), join = /^\/p\/([^/]+)$/.exec(path), known = !!(scan || proof || join) || ["/", "/login", "/admin", "/impact", "/ask"].includes(path);
   useEffect(() => { if (!known) go("/login", { replace: true }); }, [known]);
   useEffect(() => { refresh(); }, [path]);                                   // the officials' pages are in English
   return <Safe><DialogHost/><TickHost/><SnackHost/>
-    {scan ? <CheckInPage code={scan[1]}/> : path === "/login" ? <AuthPage key="student" portal="STUDENT"/> : path === "/admin" ? <AuthPage key="admin" portal="ADMIN"/> : path === "/" ? <Dashboard/> : <Suspense fallback={null}>{proof ? <CheckCertificate number={proof[1]}/> : join ? <JoinPractice code={join[1]}/> : path === "/impact" ? <Impact/> : null}</Suspense>}</Safe>;
+    {scan ? <CheckInPage code={scan[1]}/> : path === "/login" ? <AuthPage key="student" portal="STUDENT"/> : path === "/admin" ? <AuthPage key="admin" portal="ADMIN"/> : path === "/" ? <Dashboard/> : <Suspense fallback={null}>{proof ? <CheckCertificate number={proof[1]}/> : join ? <JoinPractice code={join[1]}/> : path === "/impact" ? <Impact/> : path === "/ask" ? <Ask/> : null}</Suspense>}</Safe>;
 }
 /* After an update an open page may ask for a file that is gone: load the new page once. */
 window.addEventListener("vite:preloadError", e => {

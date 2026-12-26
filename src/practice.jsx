@@ -7,6 +7,7 @@ import { QrImage } from "./qr.jsx";
 import { AllCertificates, Paper } from "./certificate.jsx";
 import { CreditHero } from "./credits.jsx";
 import Thousand from "./thousand.jsx";
+import { AskPanel } from "./ask.jsx";
 import "./show.css";
 
 /* The practice run on the big screen: the whole way of a volunteering as a story, one screen and one gold button at a time. On top it always says
@@ -16,6 +17,10 @@ const ROLES = { office: ["office", "Maatram office"], zone: ["pin", "Zone in-cha
 export const Role = ({ k }) => <p className={`role r-${k}`}><Ico n={ROLES[k][0]}/>{ROLES[k][1]}</p>;
 const SCENES = [["plan", "Plan"], ["send", "Send"], ["check", "Check"], ["yes", "Say yes"], ["seats", "Seats"], ["coming", "Coming?"], ["venue", "Attendance"], ["papers", "Certificate"], ["credits", "Credits"], ["next", "Next turn"]];
 const pause = ms => new Promise(r => setTimeout(r, ms)), plain = t => t.replace(/^Practice: /, ""), first = n => n.split(" ")[0];
+const ORDER = "The order is always the same: who went last time lets the others go first, then most credits, then the zones, colleges and years take turns, then more points, then A to Z.";
+/** What the AI may read about the run: the names on the screen with their numbers. Samples and guests only, never real students. */
+const asText = (s, step) => [`Practice run on the screen: ${plain(s.title)}, volunteering number ${s.round} of this run. ${seatsOf(s.capacity)}, ${s.rows.filter(r => !r.gaveBack && r.status).length} students said yes. The story is at the step "${step}".`,
+  ...[...s.rows].sort((a, b) => (a.place ?? 99) - (b.place ?? 99)).map(r => `${r.place ?? "-"}. ${r.name}${r.phone ? " (a guest in this room)" : `, ${r.college}`}: ${r.gaveBack ? "gave the seat back in time" : r.mark === "PRESENT" ? "was there" : r.mark === "ABSENT" ? "had a seat and did not come" : r.status === "SELECTED" ? "has a seat" : r.why ? "waits" : "said yes, the seats are not given yet"}${r.why?.credits != null ? `; ${r.why.credits} credits and ${r.why.points ?? 0} points when the seats were given; what decided: ${whyThem(r.why, r.status === "SELECTED")}` : ""}${r.credits != null ? `; ${r.credits} credits now` : ""}`)].join("\n");
 /** Where the story is. Most of it the server knows; what is only looked at (coming, credits) is remembered here. */
 function sceneOf(s, look) {
   if (s.round > 1) return "next";
@@ -42,7 +47,7 @@ const Bar = ({ n, of }) => <div className="prBar" aria-hidden="true"><i style={{
 const Phone = ({ name, tone = "", children }) => <figure className={`prPhone ${tone}`}><div>{children}</div><figcaption>{name}</figcaption></figure>;
 
 export default function Practice({ go }) {
-  const [s, setS] = useState(undefined), [failed, setFailed] = useState(false), [busy, setBusy] = useState(false), [playing, setPlaying] = useState(null), [look, setLook] = useState(null), [plan, setPlan] = useState(null), [big, setBig] = useState(false), [paper, setPaper] = useState(null);
+  const [s, setS] = useState(undefined), [failed, setFailed] = useState(false), [busy, setBusy] = useState(false), [playing, setPlaying] = useState(null), [look, setLook] = useState(null), [plan, setPlan] = useState(null), [big, setBig] = useState(false), [paper, setPaper] = useState(null), [asking, setAsking] = useState(false);
   const here = useRef(true), now = useRef(null), playingRef = useRef(null), [isFull, toggleFull] = useFullScreen(); playingRef.current = playing;
   useEffect(() => { here.current = true; return () => { here.current = false; now.current = null; }; }, []);
   const url = s?.id && `/api/office/practice/${s.id}`, leave = () => { if (isFull) toggleFull(); go("events"); };
@@ -69,16 +74,16 @@ export default function Practice({ go }) {
     <button type="button" className="back" onClick={() => go("events")}>&larr; All volunteering</button>
     <section className="card act next"><h1>Show how it works</h1><p>One volunteering from the first idea to the certificate, in five minutes. Everybody in the room can join with a phone.</p>
       <ol className="psSteps">{[["office", "plans it"], ["zone", "sends it to the students"], ["anchor", "checks somebody new"], ["students", "say yes, come, and get a certificate"], ["auto", "seats fill, credits come and go"]].map(([k, t]) => <li key={k} className={`s-${k}`}><Ico n={ROLES[k][0]}/><small>{ROLES[k][1]}</small><b>{t}</b></li>)}</ol>
-      <div className="do"><button type="button" className="b gold big" onClick={() => setPlan(blank)}>Start the story</button><button type="button" className="b light big" onClick={() => setBig(true)}>1,000 students, 50 seats</button></div></section>
+      <div className="do"><button type="button" className="b gold big" onClick={() => setPlan(blank)}>Start the story</button><button type="button" className="b light big" onClick={() => setBig(true)}>1,000 students, 50 seats</button><button type="button" className="b light big" onClick={() => setAsking(true)}><Ico n="spark"/>Ask the AI</button></div></section>{asking && createPortal(<AskPanel onClose={() => setAsking(false)}/>, document.body)}
     <p className="dim">The students are samples and the rules are the real ones. No real student hears about it and nothing counts. You delete it with one tap, or it goes by itself after 8 hours.</p></div>;
 
   const at = s ? SCENES.findIndex(x => x[0] === scene) : 0;
   const steps = <ol className="prSteps" aria-label="Steps">{SCENES.map(([k, t], i) => <li key={k} className={i < at ? "done" : i === at ? "now" : ""} aria-current={i === at ? "step" : undefined}><i>{i < at ? "\u2713" : i + 1}</i><span>{t}</span></li>)}</ol>;
-  const frame = (title, main, side, foot, tools) => createPortal(<div className={`nu full practice in-${scene || "plan"}`} role="dialog" aria-modal="true" aria-label="Practice run">
+  const frame = (title, main, side, foot, tools, more) => createPortal(<div className={`nu full practice in-${scene || "plan"}`} role="dialog" aria-modal="true" aria-label="Practice run">
     <header><div><small>Practice run, nothing here counts</small><b>{title}</b></div>{steps}
       <div className="sqTools">{tools}{toggleFull && <button type="button" className="b light fullBtn" onClick={toggleFull}>{isFull ? "Smaller" : "Full screen"}</button>}<button type="button" className="x" onClick={s ? leave : () => setPlan(null)} aria-label="Close">&#10005;</button></div></header>
     <div className="prBody"><section className="prMain" key={`${scene}${s?.round || 0}`}>{main}</section>{side}</div>
-    <footer>{foot}</footer></div>, document.body);
+    <footer>{foot}</footer>{more}</div>, document.body);
 
   if (s === null) {                                                                        // the office writes it down
     const set = (k, v) => setPlan(p => ({ ...p, [k]: v })), day = new Date(); day.setDate(day.getDate() + 2); day.setHours(9, 0, 0, 0);
@@ -101,7 +106,11 @@ export default function Practice({ go }) {
   const list = scene === "yes" ? [...rows].sort((a, b) => String(b.at).localeCompare(String(a.at))) : scene === "papers" ? rows.filter(r => r.status === "SELECTED" || r.mark).sort((a, b) => (a.mark === "ABSENT") - (b.mark === "ABSENT")) : [...rows].sort((a, b) => (b.status === "SELECTED") - (a.status === "SELECTED") || (a.place ?? 99) - (b.place ?? 99));
   const line = ["seats", "coming", "next"].includes(scene), names = <section className="prList" aria-live="polite">{!list.length ? <p className="dim">The names appear here.</p> : <ol key={scene === "yes" ? "yes" : `${scene}${s.round}`}>{list.map((r, i) => { const t = tag(r);
     return <li key={r.id} className={`${t ? `t-${t[0]}` : ""} ${r.phone ? "phone" : ""}`} style={{ "--i": line && scene !== "coming" ? i : 0 }}>{line && <i>{r.place ?? "+"}</i>}<div><b>{r.name}{r.phone && <em>in this room</em>}{scene === "yes" && r.name === new1?.name && <em className="new">just checked</em>}</b><small>{line && r.gaveBack ? "Gave the seat back in time, that costs nothing" : line && r.why ? whyThem(r.why, r.status === "SELECTED") : r.college}</small></div>{line && scene !== "coming" && r.why?.credits != null && <Credit n={r.why.credits}/>}{t && <span className="prTag">{t[1]}</span>}</li>; })}</ol>}</section>;
-  const tools = <button type="button" className="b light fullBtn" disabled={busy} onClick={again}>Start again</button>, show = (main, side, foot) => frame(plain(s.title), main, side, foot, tools);
+  // questions about the names on the screen; the planner's own reason is the answer when the AI is not there
+  const why = (r, q) => r && ({ q, say: `**${r.name}:** ${whyThem(r.why, r.status === "SELECTED")}.\n${ORDER}` }), given = rows.filter(r => r.why?.by && !r.gaveBack), rests = given.find(r => r.status !== "SELECTED" && r.why.by === "REST"), waits = given.find(r => r.status !== "SELECTED" && r.why.by !== "REST"), goes = [...given].reverse().find(r => r.status === "SELECTED");
+  const own = !line ? [] : [rests && why(rests, `Why does ${first(rests.name)} not go again?`), waits && why(waits, `Why does ${first(waits.name)} have to wait?`), goes && why(goes, `Why does ${first(goes.name)} have a seat?`)].filter(Boolean).slice(0, 2);
+  const tools = <><button type="button" className="b light fullBtn askBtn" onClick={() => setAsking(true)}><Ico n="spark"/>Ask the AI</button><button type="button" className="b light fullBtn" disabled={busy} onClick={again}>Start again</button></>;
+  const show = (main, side, foot) => frame(plain(s.title), main, side, foot, tools, asking && <AskPanel own={own} list={() => asText(s, SCENES[at][1])} onClose={() => setAsking(false)}/>);
   const everybody = s.had >= rows.length;
 
   switch (scene) {

@@ -31,9 +31,11 @@
         <dependency><groupId>nl.martijndwars</groupId><artifactId>web-push</artifactId><version>5.1.1</version>
             <exclusions><exclusion><groupId>org.bouncycastle</groupId><artifactId>bcprov-jdk15on</artifactId></exclusion></exclusions></dependency>
         <dependency><groupId>org.bouncycastle</groupId><artifactId>bcprov-jdk18on</artifactId><version>1.79</version></dependency>
+        <!-- answers questions about the planner (Claude); without ANTHROPIC_API_KEY the prepared answers are used -->
+        <dependency><groupId>com.anthropic</groupId><artifactId>anthropic-java</artifactId><version>3.27.0</version></dependency>
         <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
     </dependencies>
     <build><plugins><plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId></plugin>
       <plugin><groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId>
-        <configuration><systemPropertyVariables><maatram.otp-dev-echo>true</maatram.otp-dev-echo><maatram.automation.enabled>false</maatram.automation.enabled><maatram.deadline-scan-ms>86400000</maatram.deadline-scan-ms><maatram.push.enabled>false</maatram.push.enabled><spring.datasource.url>jdbc:h2:mem:maatramtest;DB_CLOSE_DELAY=-1</spring.datasource.url></systemPropertyVariables></configuration></plugin></plugins></build>
+        <configuration><systemPropertyVariables><maatram.otp-dev-echo>true</maatram.otp-dev-echo><maatram.automation.enabled>false</maatram.automation.enabled><maatram.deadline-scan-ms>86400000</maatram.deadline-scan-ms><maatram.push.enabled>false</maatram.push.enabled><maatram.ai.enabled>false</maatram.ai.enabled><spring.datasource.url>jdbc:h2:mem:maatramtest;DB_CLOSE_DELAY=-1</spring.datasource.url></systemPropertyVariables></configuration></plugin></plugins></build>
 </project>

@@ -12,6 +12,9 @@
 2. (Done 2026-11-29) Google Cloud Console -> Credentials -> OAuth client -> Authorised JavaScript origins ->
    add `https://maatram-ecru.vercel.app` so student Google sign-in works on the live site.
 3. Before real use, set `SEED_DEMO=false` on Render (it only matters for a fresh database).
+4. The AI for judges (`/ask`): create a key at https://platform.claude.com/keys/api-keys (a Claude Console account with some credit),
+   then Render -> maatram-api -> Environment -> add `ANTHROPIC_API_KEY`. Without it the page shows the prepared answers.
+   Set a monthly spend limit in the Console too. The key belongs only there: never in the code, in chat or in the website.
 
 Commits must be authored by the GitHub account owner (Vercel Hobby blocks other authors);
 this repository's git config is already set to that.

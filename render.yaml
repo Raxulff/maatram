@@ -28,6 +28,9 @@ services:
         sync: false
       - key: JWT_SECRET
         generateValue: true
+      # The AI for judges on /ask (Claude). Without it the page shows the prepared answers.
+      - key: ANTHROPIC_API_KEY
+        sync: false
       - key: MAATRAM_SEED_DIR
         value: /app/seed
       - key: SEED_STUDENTS

@@ -52,6 +52,21 @@ A home visit is for one student for each home, and it does not wait:
 
 **Volunteering → Show how it works** tells the whole way as a story, one screen and one button at a time, with one single account. It always says whose turn it is: the **office** plans a volunteering, the **zone in-charge** sends it to the students, the **anchor** checks somebody new, the **students** say yes, the seats fill, one can't come and the next moves up, they scan the QR at the venue, get their certificate, and everybody sees what happened to the credits and who goes the next time. At the end, 1,000 students and 50 seats as moving dots. **Everybody in the room can join with a phone** by scanning a QR; no account is needed. It runs through the same code as a real volunteering (`PracticeService`). No real student hears about it, it touches nobody's credits or reports, its certificates are stamped SAMPLE, and it is deleted with one tap or by itself after 8 hours.
 
+## Ask the AI: for judges and guests
+
+`/ask` is open to everybody. A judge taps a question or writes an own one, in English or Tamil, and **Claude** (Anthropic) answers in a few short sentences. The same helper opens next to the practice run (*Ask the AI*), where it explains the names on the screen: *"Why does Gokul have to wait?"*
+
+- **It explains, it decides nothing.** Who gets a seat is a fixed rule (`Allocator`), and every reason is written down by the planner itself.
+- **It knows only what we wrote down:** [ask/facts.txt](src/main/resources/ask/facts.txt) and [ask/answers.json](src/main/resources/ask/answers.json). If the answer is not there, it says so. It never gets data of real students; next to a practice run it gets the list on the screen (samples and guests).
+- **It never leaves a judge alone.** No key, no credit or no internet to the AI: the page shows our own prepared answers from the same `answers.json`, and says that they are not from the AI.
+- **The credit can't run away:** 12 questions a minute for one address, 200 a day for everybody together (`AI_QUESTIONS_A_DAY`), short answers, and the facts are read from the cache.
+
+The website never sees the key; only the server calls Claude, with the official Java library (`AskService`). To turn it on, set `ANTHROPIC_API_KEY` on the server (see [DEPLOY.md](DEPLOY.md)). `AI_MODEL` takes another Claude model. On your own computer:
+
+```powershell
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+```
+
 ## Impact page
 
 `/impact` is open to everybody: hours, students, colleges, seeds and trees, homes, calls. Only what was checked counts, and real people and the sample students of the app are never mixed.
@@ -120,10 +135,11 @@ Copy `.env.example` to `.env` and set `JWT_SECRET` (and mail settings for OTP em
 
 - `src/main/java/org/maatram/`
   - `controller/`: REST endpoints (`/api/student/**`, `/api/office/**`, `/api/auth/**`)
-  - `service/`: `AllocationService` (fair seats, waiting list), `SeatFiller` (no empty seats), `SeatClash` (nobody in two places), `AttendanceService` and `AttendanceCodes` (QR), `AvailabilityService` (free days, distance), `AutoJoinService`, `EventAutomation` (what happens by itself), `EventService`, `StudentService`, `VolunteerPoints`
+  - `service/`: `AllocationService` (fair seats, waiting list), `SeatFiller` (no empty seats), `SeatClash` (nobody in two places), `AttendanceService` and `AttendanceCodes` (QR), `AvailabilityService` (free days, distance), `AskService` (the AI for judges), `AutoJoinService`, `EventAutomation` (what happens by itself), `EventService`, `StudentService`, `VolunteerPoints`
   - `config/`: seeds, schema clean-up for old databases, safe error handling
 - `src/`: the React website
   - `main.jsx` (sign-in and start), `shell.jsx` (the frame with the menu), `shared.jsx` and `parts.jsx` (used everywhere)
+  - `ask.jsx` (ask the AI), `open.jsx` (pages without signing in)
   - students: `student.jsx`, `volunteering.jsx`, `planner.jsx` (free days), `checkin.jsx` (attendance)
   - officials, loaded only for them: `office.jsx`, `office-events.jsx`, `attendance.jsx`
   - `public/sw.js`: phone alerts, and the files kept on the phone so the site opens without internet

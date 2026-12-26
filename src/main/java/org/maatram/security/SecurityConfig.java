@@ -29,6 +29,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/auth/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/check-in/hold").permitAll()     // a scanned QR, before signing in
                 .requestMatchers(HttpMethod.GET, "/api/catalog/**", "/api/colleges").permitAll()
+                .requestMatchers("/api/ask").permitAll()                                // questions about the planner, no data of anybody
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers("/api/**").authenticated()
                 .anyRequest().permitAll())
