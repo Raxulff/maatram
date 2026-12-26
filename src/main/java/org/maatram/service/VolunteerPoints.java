@@ -4,20 +4,25 @@ import org.maatram.model.*;
 import java.util.Collection;
 
 /**
- * Points for accepted volunteering. Between students who waited equally long, more points go first (see Allocator). Nobody
- * needs points to get a seat, and they bring no credits.
- *   physical verification 10, tele-verification 3, palm seeds 10, school visit 10, other volunteering 15.
- *   Claimed volunteering gets the points of its type. A Maatram volunteering attended gives no points.
+ * Points are the record of what a student did.
+ *   The work: physical verification 10, tele-verification 3, palm seeds 10, school visit 10, other volunteering 15.
+ *   Claimed volunteering gets the points of its type, once it is checked.
+ *   A Maatram volunteering attended gives 5 for coming and the points of its work on top, so 8, 15 or 20.
+ * They do not decide whose turn it is (see Allocator), except between students who are level in everything else, and where
+ * the zone in-charge asks for experienced students.
  */
 public final class VolunteerPoints {
     private VolunteerPoints() {}
+    /** For coming to a Maatram volunteering, whatever the work is. */
+    public static final int COMING = 5;
+    /** What coming to a Maatram volunteering with this work gives. */
+    public static int forComing(ContributionCategory work) { return COMING + forCategory(work); }
     public static int of(Contribution c) {
         return c.getStatus() != ContributionStatus.VERIFIED ? 0 : of(c.getKind(), c.getSource(), c.getCategory());
     }
     /** The points of one accepted entry. */
     public static int of(ContributionKind kind, ContributionSource source, ContributionCategory category) {
-        if (kind == ContributionKind.CURRENT || source == ContributionSource.APP_ATTENDANCE) return 0;   // Maatram volunteering attended
-        return forCategory(category);
+        return kind == ContributionKind.CURRENT || source == ContributionSource.APP_ATTENDANCE ? forComing(category) : forCategory(category);
     }
     /** The points one accepted entry of this type is worth. */
     public static int forCategory(ContributionCategory cat) {

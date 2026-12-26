@@ -13,7 +13,7 @@ import java.util.*;
  * Uses the free days of the students so that no seat stays empty.
  * Before the closing time: too few said yes, so students who are free that day and have not answered are asked, once.
  * After the seats are given: a free seat goes to whoever is waiting; when nobody is, it is offered to students who are
- * free that day, first those who had the fewest seats, and the first yes has it.
+ * free that day, first those with the lowest count (see TurnService), and the first yes has it.
  */
 @Service
 public class SeatFiller {
@@ -25,11 +25,12 @@ public class SeatFiller {
     private final NotificationRepository notifications;
     private final AvailabilityService availability;
     private final AllocationService allocation;
+    private final TurnService turns;
 
     public SeatFiller(EventRepository events, EventApplicationRepository applications, NotificationRepository notifications,
-                      AvailabilityService availability, AllocationService allocation) {
+                      AvailabilityService availability, AllocationService allocation, TurnService turns) {
         this.events = events; this.applications = applications; this.notifications = notifications;
-        this.availability = availability; this.allocation = allocation;
+        this.availability = availability; this.allocation = allocation; this.turns = turns;
     }
 
     private long yes(Event e) { return applications.countByEventAndResponse(e, ApplicationResponse.ACCEPTED); }
@@ -81,7 +82,7 @@ public class SeatFiller {
         if (!everybody && before.stream().anyMatch(n -> n.getCreatedAt().isAfter(now.minus(NEXT_ROUND)))) return 0;
         Set<Long> told = new HashSet<>();
         for (Notification n : before) told.add(n.getUserId());
-        Map<Long, Integer> had = allocation.seatsHad(e);
+        Map<Long, Integer> had = turns.counts(e);
         List<Match> who = unanswered(e, availability.people()).stream().filter(m -> !told.contains(m.user().getId()))
                 .sorted(Comparator.comparing((Match m) -> had.getOrDefault(m.user().getId(), 0)).thenComparing(m -> m.reach() == null ? 1e6 : m.reach().distanceKm()))
                 .limit(everybody ? Long.MAX_VALUE : Math.max(5, 3L * open)).toList();

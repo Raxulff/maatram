@@ -80,23 +80,21 @@ public final class Allocator {
     // ---------------- turns (Equal chance) ----------------
     /*
      * Everybody gets a turn, however many students there are:
-     *  1. Whoever had a seat last time stands behind all the others, because the next one is for them.
-     *  2. Most credits first. Credits are waiting time: every yes that gets no seat brings 10, for everybody the same. A seat
-     *     uses them all, so they start again at 0. They are never below 0, and nobody needs any to say yes.
-     *  3. The same credits: the zones take turns, in each zone the colleges, in each college the years.
+     *  1. Lowest count first. The count says how often a student was at a volunteering (see TurnService). So everybody goes
+     *     once before anybody goes twice, and seats that stay free go to those who went already.
+     *  2. The same count: whoever had a seat and did not come stands behind the others, and whoever was there last time
+     *     lets the others go first.
+     *  3. Still the same: the zones take turns, in each zone the colleges, in each college the years.
      *  4. The same there too: more volunteering points, then the names from A to Z.
-     * If everybody always says yes, nobody goes a second time before everybody has gone once: 1,000 students and 50 seats
-     * take 20 volunteering (see TurnShow). Points never bring credits, or the same students would come back again and again.
+     * If everybody always says yes, 1,000 students and 50 seats take 20 volunteering until everybody has been there once,
+     * and nobody twice (see TurnShow).
      */
-    /** What one yes without a seat brings. */
-    public static final int WAIT = 10;
-
-    /** One student in the line. year: the year they joined college. */
-    public record Turn(long id, boolean rest, int credits, int points, String zone, String college, int year, String name) {}
+    /** One student in the line. count: how often they went; missed: had a seat and did not come; last: was there last time; year: the year they joined college. */
+    public record Turn(long id, int count, boolean missed, boolean last, int points, String zone, String college, int year, String name) {}
     /** What decided between two students. */
-    public enum By { REST, CREDITS, ZONE, COLLEGE, YEAR, POINTS, NAME }
+    public enum By { COUNT, MISSED, REST, ZONE, COLLEGE, YEAR, POINTS, NAME }
 
-    private static final Comparator<Turn> LINE = Comparator.comparing(Turn::rest).thenComparing(Comparator.comparingInt(Turn::credits).reversed());
+    private static final Comparator<Turn> LINE = Comparator.comparingInt(Turn::count).thenComparing(Turn::missed).thenComparing(Turn::last);
     private static final Comparator<Turn> EQUALS = Comparator.comparingInt(Turn::points).reversed().thenComparing(Turn::name, String.CASE_INSENSITIVE_ORDER).thenComparingLong(Turn::id);
 
     private static final class Count { int n; }
@@ -109,7 +107,7 @@ public final class Allocator {
         }
         /** What decides between two students who both still wait. */
         By against(Spot o) {
-            return t.rest() != o.t.rest() ? By.REST : t.credits() != o.t.credits() ? By.CREDITS : zone.n != o.zone.n ? By.ZONE : college.n != o.college.n ? By.COLLEGE : year.n != o.year.n ? By.YEAR
+            return t.count() != o.t.count() ? By.COUNT : t.missed() != o.t.missed() ? By.MISSED : t.last() != o.t.last() ? By.REST : zone.n != o.zone.n ? By.ZONE : college.n != o.college.n ? By.COLLEGE : year.n != o.year.n ? By.YEAR
                     : t.points() != o.t.points() ? By.POINTS : By.NAME;
         }
     }
@@ -128,7 +126,7 @@ public final class Allocator {
         sorted.sort(LINE.thenComparing(EQUALS));
         List<Spot> spots = spots(sorted);
         for (int i = 0, j; i < spots.size(); i = j) {
-            // everybody with the same credits; of each college and year only the first one can be next
+            // everybody who is level so far; of each college and year only the first one can be next
             Map<Count, Deque<Spot>> groups = new LinkedHashMap<>();
             for (j = i; j < spots.size() && LINE.compare(sorted.get(i), sorted.get(j)) == 0; j++) groups.computeIfAbsent(spots.get(j).year(), k -> new ArrayDeque<>()).add(spots.get(j));
             while (!groups.isEmpty()) {

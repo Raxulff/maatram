@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { api, Failed, fresh, last, post, askConfirm, askText, clock, dueText, ExcelButton, localInput, longDay, Notice, safeUrl, showTick, shownEmail, Skeleton, snack, useWhileVisible } from "./shared.jsx";
-import { Credit, DateTile, eagerName, Ico, inTime, notHeld, Pill, seats, STATUS_TEXT, whyThem } from "./parts.jsx";
+import { Count, DateTile, eagerName, Ico, inTime, notHeld, often, Pill, seats, STATUS_TEXT, whyThem } from "./parts.jsx";
 import { coordsFromLink } from "./places.js";
 
 /* Volunteering for the office and the zone in-charges: a short list, and one page for each. The page says first what to do next. */
@@ -149,7 +149,7 @@ function SeatOrder({ ev, onSaved }) {
     try { await post(`/api/office/events/${ev.id}/priority`, { mode: m }); await onSaved(); snack(ev.status === "ALLOCATED" ? "Saved. Press “Give the seats again” to use the new order." : "Saved."); } catch (e) { snack(e.message); } finally { setBusy(null); }
   }
   return <section className="card"><h2>Who gets seats first?</h2><div className="order" role="radiogroup" aria-label="Who gets seats first">
-    {[["EQUAL", "Equal chance", "Everybody gets a turn. Whoever went last time lets the others go first."], ["MORE_POINTS", "More points first", "The most experienced students go first."]].map(([k, t, d]) => <button type="button" role="radio" key={k} aria-checked={(busy || mode) === k} onClick={() => pick(k)}><i aria-hidden="true"/><span><b>{t}</b><small>{d}</small></span></button>)}</div></section>;
+    {[["EQUAL", "Equal chance", "Everybody goes once before anybody goes twice."], ["MORE_POINTS", "More points first", "The most experienced students go first."]].map(([k, t, d]) => <button type="button" role="radio" key={k} aria-checked={(busy || mode) === k} onClick={() => pick(k)}><i aria-hidden="true"/><span><b>{t}</b><small>{d}</small></span></button>)}</div></section>;
 }
 
 /** How many more students are free that day, and one tap to ask them. */
@@ -174,7 +174,7 @@ function Applicants({ ev, onChanged }) {
   if (!rows) return err ? <p className="bad">{err}</p> : <Skeleton rows={5}/>;
   const kind = a => ["SELECTED", "APPLIED", "WAITLISTED", "NOT_SELECTED"].includes(a.status) ? a.status : "NO", n = k => rows.filter(a => kind(a) === k).length;
   const lists = LISTS.filter(([k]) => n(k) > 0), now = lists.some(([k]) => k === list) ? list : lists[0]?.[0], word = q.trim().toLowerCase(), can = ["APPLICATIONS_CLOSED", "ALLOCATED", "ONGOING"].includes(ev.status), seatsOut = ["ALLOCATED", "ONGOING"].includes(ev.status);
-  const nameOf = a => a.name || shownEmail(a.email) || "Student", shown = rows.filter(a => word ? `${nameOf(a)} ${a.college || ""}`.toLowerCase().includes(word) : kind(a) === now).sort((a, b) => (a.rank ?? 1e6) - (b.rank ?? 1e6) || (b.credits ?? 0) - (a.credits ?? 0) || nameOf(a).localeCompare(nameOf(b)));
+  const nameOf = a => a.name || shownEmail(a.email) || "Student", shown = rows.filter(a => word ? `${nameOf(a)} ${a.college || ""}`.toLowerCase().includes(word) : kind(a) === now).sort((a, b) => (a.rank ?? 1e6) - (b.rank ?? 1e6) || (a.count ?? 0) - (b.count ?? 0) || nameOf(a).localeCompare(nameOf(b)));
   const after = async text => { snack(text); await load(); onChanged(); };
   async function takeOut(a) {
     const reason = await askText("Why? It is saved in the history.", { title: `Take ${nameOf(a)} out?`, placeholder: "Reason", confirmText: "Take out", danger: true }); if (!reason) return;
@@ -190,10 +190,10 @@ function Applicants({ ev, onChanged }) {
       {missing && !ev.privateVisit && <div className="hint"><span>A SPOC helps at the venue. One student for each college.</span><button type="button" className="b light" onClick={allSpocs}>Choose SPOCs</button></div>}
       {!shown.length ? <p className="dim">Nobody here.</p> : <ul className="people">{shown.map(a => { const open = openId === a.id;
         return <li key={a.id} className={open ? "open" : ""}><button type="button" className="who" aria-expanded={open} onClick={() => setOpenId(open ? null : a.id)}><b>{nameOf(a)}</b><small>{a.college}</small>
-            <span className="tags">{word && <em>{LISTS.find(l => l[0] === kind(a))[1]}</em>}{a.spoc && <em className="gold">SPOC</em>}{a.status === "SELECTED" && ev.status === "ALLOCATED" && <em className={a.confirmed ? "ok" : "warn"}>{a.confirmed ? "Confirmed" : "Not confirmed yet"}</em>}{a.rest && ["APPLIED", "WAITLISTED", "NOT_SELECTED"].includes(a.status) && <em>Was there last time</em>}{a.status === "REMOVED" && <em>Taken out</em>}{a.source === "MANUAL" && a.status !== "REMOVED" && <em>Added by hand</em>}{a.lateDrop && <em className="warn">Gave the seat back late</em>}</span></button>
-          {a.credits != null && ev.priority !== "MORE_POINTS" && !ev.privateVisit && kind(a) !== "NO" && <Credit n={a.credits}/>}
+            <span className="tags">{word && <em>{LISTS.find(l => l[0] === kind(a))[1]}</em>}{a.spoc && <em className="gold">SPOC</em>}{a.status === "SELECTED" && ev.status === "ALLOCATED" && <em className={a.confirmed ? "ok" : "warn"}>{a.confirmed ? "Confirmed" : "Not confirmed yet"}</em>}{a.missed > 0 && ["APPLIED", "WAITLISTED", "NOT_SELECTED"].includes(a.status) && <em className="warn">Missed a seat</em>}{a.rest && (ev.privateVisit || ev.priority === "MORE_POINTS") && ["APPLIED", "WAITLISTED", "NOT_SELECTED"].includes(a.status) && <em>Was there last time</em>}{a.status === "REMOVED" && <em>Taken out</em>}{a.source === "MANUAL" && a.status !== "REMOVED" && <em>Added by hand</em>}{a.lateDrop && <em className="warn">Gave the seat back late</em>}</span></button>
+          {a.count != null && ev.priority !== "MORE_POINTS" && !ev.privateVisit && kind(a) !== "NO" && <Count n={a.count}/>}
           {a.why && a.response === "ACCEPTED" && ["SELECTED", "WAITLISTED", "NOT_SELECTED"].includes(a.status) && <p className="whyLine">{whyThem(a.why, a.status === "SELECTED")}</p>}
-          {open && <div className="moreOf"><p className="dim">{[a.eagerness && `Wants it: ${eagerName(a.eagerness).toLowerCase()}`, a.credits != null && ev.priority !== "MORE_POINTS" && (a.asked ? `said yes ${a.asked} time${a.asked === 1 ? "" : "s"} before, had ${seats(a.seatsHad)}${a.noShows ? `, did not come ${a.noShows} time${a.noShows === 1 ? "" : "s"}` : ""}` : "first time")].filter(Boolean).join(", ") || "Said no."}</p>
+          {open && <div className="moreOf"><p className="dim">{[a.eagerness && `Wants it: ${eagerName(a.eagerness).toLowerCase()}`, a.count != null && [a.went ? `was there ${often(a.went)}` : "was not there yet", a.next && `has a seat at ${a.next}`, a.noShows > 0 && `did not come ${often(a.noShows)}`, a.points > 0 && `${a.points} points`].filter(Boolean).join(", ")].filter(Boolean).join(", ") || "Said no."}</p>
             <div className="do">{a.status === "SELECTED" && seatsOut && <button type="button" className="b light" onClick={() => spoc(a)}>{a.spoc ? "No SPOC any more" : "Make SPOC"}</button>}{can && !["REMOVED", "WITHDRAWN"].includes(a.status) && <button type="button" className="b light del" onClick={() => takeOut(a)}>Take out</button>}</div></div>}
         </li>; })}</ul>}</>}
     {can && <AddStudent ev={ev} onAdded={name => after(`${name} has a seat.`)}/>}

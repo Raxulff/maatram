@@ -337,7 +337,7 @@ public class StaffController {
         for (Contribution c : contributions.findByStatus(ContributionStatus.VERIFIED)) accepted.merge(c.getStudent().getId(), 1L, Long::sum);
         List<StudentProfile> all0 = profiles.findAll(); Map<Long, StudentProfile> who = new HashMap<>();
         for (StudentProfile p : all0) if (p.getStatus() == ProfileStatus.VERIFIED && visible(actor, p)) who.put(p.getUser().getId(), p);
-        var accounts = credits.now(null, who, org.maatram.service.VolunteerPoints.byStudent(contributions.accepted()));        // who has waited how long, and who was there last
+        var accounts = turns.now(null, who, org.maatram.service.VolunteerPoints.byStudent(contributions.accepted()));        // who was there how often
         for (StudentProfile p : all0) {
             if (!visible(actor, p)) continue;
             String hay = (p.getName() + " " + p.getUser().getEmail() + " " + p.getCollege() + " " + p.getBranch() + " " + p.getDegree()).toLowerCase();
@@ -354,7 +354,7 @@ public class StaffController {
             m.put("volunteeringType", p.getVolunteeringType()); m.put("volunteeringDetails", p.getVolunteeringDetails());
             m.put("status", p.getStatus()); m.put("verifiedContributions", verified);
             m.put("welfareNote", p.getWelfareNote()); m.put("sample", org.maatram.service.Who.sample(p.getUser()));
-            var a = accounts.get(p.getUser().getId()); if (a != null) { m.put("credits", a.credits()); m.put("rest", a.rest() != null); m.put("seatsHad", a.seats()); m.put("asked", a.asked()); }
+            var a = accounts.get(p.getUser().getId()); if (a != null) { m.put("count", a.count()); m.put("missed", a.missed()); m.put("points", a.points()); }
             out.add(m);
         }
         return out;
@@ -402,10 +402,10 @@ public class StaffController {
         }
         evs.sort(Comparator.comparing((Map<String, Object> x) -> (java.time.Instant) x.get("startAt")).reversed());
         m.put("events", evs);
-        if (p.getStatus() == ProfileStatus.VERIFIED) m.put("account", credits.book(u));                  // the same account the student sees
+        if (p.getStatus() == ProfileStatus.VERIFIED) m.put("account", turns.book(u));                  // the same page the student sees
         return m;
     }
-    @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.CreditService credits;
+    @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.TurnService turns;
 
     @org.springframework.beans.factory.annotation.Autowired private AttendanceRepository attendanceRepo;
 

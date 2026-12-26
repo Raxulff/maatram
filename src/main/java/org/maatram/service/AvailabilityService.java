@@ -160,7 +160,10 @@ public class AvailabilityService {
         boolean now = a != null && a.nowFresh();
         m.put("nowLat", now ? a.getNowLat() : null); m.put("nowLng", now ? a.getNowLng() : null);
         m.put("nowUntil", now ? a.getNowAt().plus(java.time.Duration.ofDays(3)) : null);
-        m.put("autoJoin", a != null && Boolean.TRUE.equals(a.getAutoJoin()));
+        boolean auto = a != null && a.autoOn(today);
+        m.put("autoJoin", auto);
+        m.put("autoUntil", auto && a.getAutoUntil() != null ? a.getAutoUntil().toString() : null);
+        m.put("autoMore", auto && moreWeek(a, today));
         m.put("autoEagerness", a == null || a.getAutoEagerness() == null ? "MEDIUM" : a.getAutoEagerness().name());
         return m;
     }
@@ -186,12 +189,20 @@ public class AvailabilityService {
         a.setTravelKm(km);
         return view(repo.save(a));
     }
-    public record AutoRequest(Boolean on, Eagerness eagerness) {}
+    /** "Say yes for me" is on for this many days, then it turns off by itself. */
+    public static final int AUTO_DAYS = 7;
+    /** One more week can be added when this one is not longer than a week any more: so it never runs on for a month unseen. */
+    private static boolean moreWeek(Availability a, LocalDate today) { return a.getAutoUntil() != null && !a.getAutoUntil().isAfter(today.plusDays(AUTO_DAYS)); }
+    /** on: the switch. week: "One more week", which also switches it on again when it has just turned off. */
+    public record AutoRequest(Boolean on, Eagerness eagerness, Boolean week) {}
     @Transactional
     public Map<String, Object> saveAuto(User student, AutoRequest r) {
         Availability a = repo.findByUser(student).orElseGet(() -> { Availability x = new Availability(); x.setUser(student); return x; });
-        boolean on = r != null && Boolean.TRUE.equals(r.on());
+        LocalDate today = today(); boolean was = a.autoOn(today), more = r != null && Boolean.TRUE.equals(r.week()), on = more || (r != null && Boolean.TRUE.equals(r.on()));
         if (on && a.getTravelKm() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Set your travel range first.");
+        if (!on) { a.setAutoUntil(null); a.setAutoToldAt(null); }
+        else if (!was || a.getAutoUntil() == null) { a.setAutoUntil(today.plusDays(AUTO_DAYS)); a.setAutoToldAt(null); }
+        else if (more && moreWeek(a, today)) { a.setAutoUntil(a.getAutoUntil().plusDays(AUTO_DAYS)); a.setAutoToldAt(null); }
         a.setAutoJoin(on);
         if (r != null && r.eagerness() != null) a.setAutoEagerness(r.eagerness());
         return view(repo.save(a));

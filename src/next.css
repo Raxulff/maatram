@@ -150,7 +150,7 @@ body:has(.nu.full) { overflow:hidden; }
 .ph { display:flex; align-items:center; justify-content:space-between; gap:14px 24px; flex-wrap:wrap; } .nu .ph h1 { font-size:34px; } .nu .ph p { margin-top:4px; color:var(--muted); font-size:16px; line-height:1.45; }
 .nu .back { min-height:42px; font-weight:750; color:var(--gold-deep); } .backBar { position:sticky; top:var(--head); z-index:6; margin:-10px 0 -8px; background:var(--bg); }
 
-.credit, .pts { flex:none; padding:4px 11px; border-radius:999px; font-size:13px; font-weight:800; font-variant-numeric:tabular-nums; background:#f1ebdb; color:#54492f; } .credit.up { background:#e3f5ea; color:#155c33; } .credit.down { background:#fdeadb; color:#7d420f; }
+.times, .pts { flex:none; white-space:nowrap; padding:4px 11px; border-radius:999px; font-size:13px; font-weight:800; font-variant-numeric:tabular-nums; background:#f1ebdb; color:#54492f; } .times.none { background:#e3f5ea; color:#155c33; }
 
 /* ---------- volunteering: a list, and one page for each ---------- */
 .vol, .ofList, .evForm2 { display:grid; grid-template-columns:minmax(0,1fr); gap:18px; } .vol section > h2, .evForm2 h2 { font-size:20px; } .vol > section > h2 { display:flex; align-items:baseline; gap:10px; margin:8px 0 10px; font-size:22px; } .vol > section > h2 small { font-family:"Plus Jakarta Sans Variable",sans-serif; font-size:14px; font-weight:500; color:var(--muted); letter-spacing:0; }
@@ -231,7 +231,7 @@ html[lang=ta] { --serif:"Fraunces Variable","Noto Serif Tamil","Nirmala UI","Tam
 html[lang=ta] body.serverWaking::after { content:"சேவையகம் எழுகிறது. ஒரு நிமிடம் ஆகலாம். இந்தப் பக்கத்தைத் திறந்தே வைத்திருங்கள்."; }
 @media (max-width:767px) { .bar:has(.langBtn) .brand small { display:none; } .langBtn, .nu .langBtn { min-height:38px; padding:0 13px; font-size:13.5px; } }
 
-/* ---------- credits in the lists, home visits ---------- */
+/* ---------- what coming brings, home visits ---------- */
 .nu .deal { display:flex; align-items:center; gap:10px; font-size:16px; } .deal .ico { flex:none; width:22px; height:22px; color:var(--gold-deep); }
 .nu .again { min-height:36px; font-weight:750; color:var(--gold-deep); }
 .dirSort { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:8px; } .dirSort .resultCount { margin:0; }

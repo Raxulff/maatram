@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { api, askConfirm, ExcelButton, Failed, post, showTick, Skeleton, snack, useWhileVisible } from "./shared.jsx";
-import { CountUp, Credit, DateTile, Ico, seats as seatsOf, whyThem, WAIT } from "./parts.jsx";
+import { Count, CountUp, DateTile, Ico, points, seats as seatsOf, whyThem } from "./parts.jsx";
 import { ShowQr, useFullScreen } from "./attendance.jsx";
 import { QrImage } from "./qr.jsx";
 import { AllCertificates, Paper } from "./certificate.jsx";
-import { CreditHero } from "./credits.jsx";
+import { TurnHero } from "./turn.jsx";
 import Thousand from "./thousand.jsx";
 import { AskPanel } from "./ask.jsx";
 import "./show.css";
@@ -15,13 +15,13 @@ import "./show.css";
    everybody in the room can join with a phone, and all of it runs through the same rules as a real volunteering (see PracticeService). */
 const ROLES = { office: ["office", "Maatram office"], zone: ["pin", "Zone in-charge"], anchor: ["shield", "Anchor"], students: ["people", "Students"], auto: ["bolt", "By itself"] };
 export const Role = ({ k }) => <p className={`role r-${k}`}><Ico n={ROLES[k][0]}/>{ROLES[k][1]}</p>;
-const SCENES = [["plan", "Plan"], ["send", "Send"], ["check", "Check"], ["yes", "Say yes"], ["seats", "Seats"], ["coming", "Coming?"], ["venue", "Attendance"], ["papers", "Certificate"], ["credits", "Credits"], ["next", "Next turn"]];
+const SCENES = [["plan", "Plan"], ["send", "Send"], ["check", "Check"], ["yes", "Say yes"], ["seats", "Seats"], ["coming", "Coming?"], ["venue", "Attendance"], ["papers", "Certificate"], ["count", "Count"], ["next", "Next turn"]];
 const pause = ms => new Promise(r => setTimeout(r, ms)), plain = t => t.replace(/^Practice: /, ""), first = n => n.split(" ")[0];
-const ORDER = "The order is always the same: who went last time lets the others go first, then most credits, then the zones, colleges and years take turns, then more points, then A to Z.";
+const ORDER = "The order is always the same: the lowest count goes first. With the same count, whoever missed a seat or was there last time stands behind the others, then the zones, colleges and years take turns, then more points, then A to Z.";
 /** What the AI may read about the run: the names on the screen with their numbers. Samples and guests only, never real students. */
 const asText = (s, step) => [`Practice run on the screen: ${plain(s.title)}, volunteering number ${s.round} of this run. ${seatsOf(s.capacity)}, ${s.rows.filter(r => !r.gaveBack && r.status).length} students said yes. The story is at the step "${step}".`,
-  ...[...s.rows].sort((a, b) => (a.place ?? 99) - (b.place ?? 99)).map(r => `${r.place ?? "-"}. ${r.name}${r.phone ? " (a guest in this room)" : `, ${r.college}`}: ${r.gaveBack ? "gave the seat back in time" : r.mark === "PRESENT" ? "was there" : r.mark === "ABSENT" ? "had a seat and did not come" : r.status === "SELECTED" ? "has a seat" : r.why ? "waits" : "said yes, the seats are not given yet"}${r.why?.credits != null ? `; ${r.why.credits} credits and ${r.why.points ?? 0} points when the seats were given; what decided: ${whyThem(r.why, r.status === "SELECTED")}` : ""}${r.credits != null ? `; ${r.credits} credits now` : ""}`)].join("\n");
-/** Where the story is. Most of it the server knows; what is only looked at (coming, credits) is remembered here. */
+  ...[...s.rows].sort((a, b) => (a.place ?? 99) - (b.place ?? 99)).map(r => `${r.place ?? "-"}. ${r.name}${r.phone ? " (a guest in this room)" : `, ${r.college}`}: ${r.gaveBack ? "gave the seat back in time" : r.mark === "PRESENT" ? "was there" : r.mark === "ABSENT" ? "had a seat and did not come" : r.status === "SELECTED" ? "has a seat" : r.why ? "waits" : "said yes, the seats are not given yet"}${r.why?.count != null ? `; a count of ${r.why.count} and ${r.why.points ?? 0} points when the seats were given; what decided: ${whyThem(r.why, r.status === "SELECTED")}` : ""}${r.count != null ? `; a count of ${r.count} now` : ""}`)].join("\n");
+/** Where the story is. Most of it the server knows; what is only looked at (coming, count) is remembered here. */
 function sceneOf(s, look) {
   if (s.round > 1) return "next";
   switch (s.status) {
@@ -29,7 +29,7 @@ function sceneOf(s, look) {
     case "PUBLISHED": return s.newcomer && !s.newcomer.checked && !s.rows.length ? "check" : "yes";
     case "ALLOCATED": return look === "coming" || s.rows.some(r => r.gaveBack || (r.sure && !r.phone)) ? "coming" : "seats";
     case "ONGOING": return "venue";
-    default: return look === "credits" ? "credits" : "papers";
+    default: return look === "count" ? "count" : "papers";
   }
 }
 
@@ -73,7 +73,7 @@ export default function Practice({ go }) {
   if (s === null && !plan) return <div className="nu practiceStart">
     <button type="button" className="back" onClick={() => go("events")}>&larr; All volunteering</button>
     <section className="card act next"><h1>Show how it works</h1><p>One volunteering from the first idea to the certificate, in five minutes. Everybody in the room can join with a phone.</p>
-      <ol className="psSteps">{[["office", "plans it"], ["zone", "sends it to the students"], ["anchor", "checks somebody new"], ["students", "say yes, come, and get a certificate"], ["auto", "seats fill, credits come and go"]].map(([k, t]) => <li key={k} className={`s-${k}`}><Ico n={ROLES[k][0]}/><small>{ROLES[k][1]}</small><b>{t}</b></li>)}</ol>
+      <ol className="psSteps">{[["office", "plans it"], ["zone", "sends it to the students"], ["anchor", "checks somebody new"], ["students", "say yes, come, and get a certificate"], ["auto", "fills the seats, so everybody gets a turn"]].map(([k, t]) => <li key={k} className={`s-${k}`}><Ico n={ROLES[k][0]}/><small>{ROLES[k][1]}</small><b>{t}</b></li>)}</ol>
       <div className="do"><button type="button" className="b gold big" onClick={() => setPlan(blank)}>Start the story</button><button type="button" className="b light big" onClick={() => setBig(true)}>1,000 students, 50 seats</button><button type="button" className="b light big" onClick={() => setAsking(true)}><Ico n="spark"/>Ask the AI</button></div></section>{asking && createPortal(<AskPanel onClose={() => setAsking(false)}/>, document.body)}
     <p className="dim">The students are samples and the rules are the real ones. No real student hears about it and nothing counts. You delete it with one tap, or it goes by itself after 8 hours.</p></div>;
 
@@ -102,12 +102,12 @@ export default function Practice({ go }) {
     <button type="button" className={`b big ${s.more ? "light" : "gold"}`} disabled={playing === "finish"} onClick={() => next("finish")}>Finish the volunteering</button></>}/>;
 
   /** The students in their order, each with what decided. */
-  const tag = r => scene === "yes" ? null : r.gaveBack ? ["no", "Can't come"] : scene === "papers" ? (r.mark === "PRESENT" ? ["yes", "Present"] : r.mark === "ABSENT" ? ["no", "Absent"] : null) : r.status === "SELECTED" ? (scene === "coming" ? (r.sure ? ["yes", "Coming"] : ["ask", "Asked"]) : ["yes", "Seat"]) : r.rested ? ["off", "Was there"] : r.status === "WAITLISTED" ? ["ask", "Waiting"] : ["off", "Next time"];
+  const tag = r => scene === "yes" ? null : r.gaveBack ? ["no", "Can't come"] : scene === "papers" ? (r.mark === "PRESENT" ? ["yes", "Present"] : r.mark === "ABSENT" ? ["no", "Absent"] : null) : r.status === "SELECTED" ? (scene === "coming" ? (r.sure ? ["yes", "Coming"] : ["ask", "Asked"]) : ["yes", "Seat"]) : r.before > 0 ? ["off", "Was there"] : r.status === "WAITLISTED" ? ["ask", "Waiting"] : ["off", "Next time"];
   const list = scene === "yes" ? [...rows].sort((a, b) => String(b.at).localeCompare(String(a.at))) : scene === "papers" ? rows.filter(r => r.status === "SELECTED" || r.mark).sort((a, b) => (a.mark === "ABSENT") - (b.mark === "ABSENT")) : [...rows].sort((a, b) => (b.status === "SELECTED") - (a.status === "SELECTED") || (a.place ?? 99) - (b.place ?? 99));
   const line = ["seats", "coming", "next"].includes(scene), names = <section className="prList" aria-live="polite">{!list.length ? <p className="dim">The names appear here.</p> : <ol key={scene === "yes" ? "yes" : `${scene}${s.round}`}>{list.map((r, i) => { const t = tag(r);
-    return <li key={r.id} className={`${t ? `t-${t[0]}` : ""} ${r.phone ? "phone" : ""}`} style={{ "--i": line && scene !== "coming" ? i : 0 }}>{line && <i>{r.place ?? "+"}</i>}<div><b>{r.name}{r.phone && <em>in this room</em>}{scene === "yes" && r.name === new1?.name && <em className="new">just checked</em>}</b><small>{line && r.gaveBack ? "Gave the seat back in time, that costs nothing" : line && r.why ? whyThem(r.why, r.status === "SELECTED") : r.college}</small></div>{line && scene !== "coming" && r.why?.credits != null && <Credit n={r.why.credits}/>}{t && <span className="prTag">{t[1]}</span>}</li>; })}</ol>}</section>;
+    return <li key={r.id} className={`${t ? `t-${t[0]}` : ""} ${r.phone ? "phone" : ""}`} style={{ "--i": line && scene !== "coming" ? i : 0 }}>{line && <i>{r.place ?? "+"}</i>}<div><b>{r.name}{r.phone && <em>in this room</em>}{scene === "yes" && r.name === new1?.name && <em className="new">just checked</em>}</b><small>{line && r.gaveBack ? "Gave the seat back in time, that costs nothing" : line && r.why ? whyThem(r.why, r.status === "SELECTED") : r.college}</small></div>{line && scene !== "coming" && r.why?.count != null && <Count n={r.why.count}/>}{t && <span className="prTag">{t[1]}</span>}</li>; })}</ol>}</section>;
   // questions about the names on the screen; the planner's own reason is the answer when the AI is not there
-  const why = (r, q) => r && ({ q, name: first(r.name), say: `**${r.name}:** ${whyThem(r.why, r.status === "SELECTED")}.\n${ORDER}` }), given = rows.filter(r => r.why?.by && !r.gaveBack), rests = given.find(r => r.status !== "SELECTED" && r.why.by === "REST"), waits = given.find(r => r.status !== "SELECTED" && r.why.by !== "REST"), goes = [...given].reverse().find(r => r.status === "SELECTED");
+  const why = (r, q) => r && ({ q, name: first(r.name), say: `**${r.name}:** ${whyThem(r.why, r.status === "SELECTED")}.\n${ORDER}` }), given = rows.filter(r => r.why?.by && !r.gaveBack), rests = given.find(r => r.status !== "SELECTED" && r.why.by === "COUNT"), waits = given.find(r => r.status !== "SELECTED" && r.why.by !== "COUNT"), goes = [...given].reverse().find(r => r.status === "SELECTED");
   const own = !line ? [] : [rests && why(rests, `Why does ${first(rests.name)} not go again?`), waits && why(waits, `Why does ${first(waits.name)} have to wait?`), goes && why(goes, `Why does ${first(goes.name)} have a seat?`)].filter(Boolean).slice(0, 2);
   const tools = <><button type="button" className="b light fullBtn askBtn" onClick={() => setAsking(true)}><Ico n="spark"/>Ask the AI</button><button type="button" className="b light fullBtn" disabled={busy} onClick={again}>Start again</button></>;
   const show = (main, side, foot) => frame(plain(s.title), main, side, foot, tools, asking && <AskPanel own={own} people={given.map(r => why(r, ""))} list={() => asText(s, SCENES[at][1])} onClose={() => setAsking(false)}/>);
@@ -125,23 +125,23 @@ export default function Practice({ go }) {
       <>{s.more && <button type="button" className={`b big ${yes.length < s.capacity ? "gold" : "light"}`} disabled={!!playing} onClick={() => run("yes", 1, 420)}>{playing === "yes" ? "They are answering…" : "Let the students answer"}</button>}
         <button type="button" className={`b big ${yes.length < s.capacity ? "light" : "gold"}`} disabled={!yes.length || playing === "seats"} onClick={() => next("seats")}>Fill the seats</button></>);
     case "seats": return show(<><Role k="auto"/><h1>{seatsOf(s.capacity)}, {yes.length} students. Who goes?</h1><Seats s={s} rows={rows}/>
-        <ol className="prRule"><li><b>Who went last time</b> lets the others go first.</li><li><b>Most credits first.</b> Credits are waiting time.</li><li><b>The same credits?</b> The colleges take turns, then the years, then more points, then A to Z.</li></ol></>, names,
+        <ol className="prRule"><li><b>The lowest count first.</b> It says how often somebody was there.</li><li><b>The same count?</b> Whoever missed a seat, or was there last time, goes behind.</li><li><b>Still the same?</b> The colleges take turns, then the years, then more points, then A to Z.</li></ol></>, names,
       <button type="button" className="b gold big" onClick={() => { setLook("coming"); run("coming", 1, 900); }}>Ask them: are you coming?</button>);
     case "coming": return show(<><Role k="students"/><h1>{sure} of {s.capacity} are coming</h1><Seats s={s} rows={rows} ticks/><p className="prSay">{back ? <><b>{back.name}</b> can't come. The next student has the seat at once.</> : "Everybody with a seat is asked: are you coming?"}</p></>, names,
       <>{s.more && !playing && <button type="button" className="b light big" onClick={() => run("coming", 1, 900)}>Ask the others</button>}<button type="button" className="b gold big" disabled={playing === "day"} onClick={() => next("day")}>Start the volunteering</button></>);
     case "papers": return show(<><Role k="students"/><h1>{came.length} came. Each one gets a certificate from Maatram.</h1>{paper?.of === s.id && paper.list[0] ? <div className="certPaper big"><Paper c={paper.list[0]}/></div> : <Skeleton rows={4}/>}
         <div className="do"><AllCertificates ev={ev}/><ExcelButton className="b light" path={`/api/office/events/${s.id}/report.xlsx`} name="maatram-practice-report.xlsx" label="The report (Excel)"/></div></>, names,
-      <button type="button" className="b gold big" onClick={() => setLook("credits")}>And the credits?</button>);
-    case "credits": { const was = came.find(r => r.status === "SELECTED" && r.credits === 0) || seated[0], wait = waited.find(r => r.credits > 0) || waited[0];
-      return show(<><Role k="students"/><h1>What happened to the credits?</h1><ul className="prWays">
-          <li className="zero"><span>0</span><div><b>{came.filter(r => r.status === "SELECTED").length} were there</b><p>The seat used their credits. The next one is for others first.</p></div></li>
-          <li className="up"><span>+{WAIT}</span><div><b>{waited.length} got no seat</b><p>Their yes was not for nothing: their turn comes sooner.</p></div></li>
-          {away.length > 0 && <li className="bad"><span>0</span><div><b>{away.map(r => first(r.name)).join(", ")} did not come</b><p>At the next two the others go first.</p></div></li>}</ul>
-          <p className="prSay"><b>And how do they come back?</b> Say yes again: you get a seat, or {WAIT} more credits. Nobody needs credits to say yes.</p></>,
-        <section className="prSide phones2">{was && <Phone name={`${first(was.name)} was there`}><CreditHero small a={{ credits: was.credits ?? 0, asked: 1, rest: plain(s.title) }}/></Phone>}{wait && <Phone name={`${first(wait.name)} got no seat`} tone="up"><CreditHero small a={{ credits: wait.credits ?? 0, asked: 1 }}/></Phone>}</section>,
+      <button type="button" className="b gold big" onClick={() => setLook("count")}>What do they get for it?</button>);
+    case "count": { const was = came.find(r => r.count > 0) || seated[0], wait = waited.find(r => !r.count) || waited[0];
+      return show(<><Role k="students"/><h1>Points, and a higher count</h1><ul className="prWays">
+          <li className="up"><span>+1</span><div><b>{came.length} were there</b><p>Their count goes up, and each one gets {points(s.worth)}: 5 for coming, {s.worth - 5} for the work.</p></div></li>
+          <li className="zero"><span>0</span><div><b>{waited.length} got no seat</b><p>Their count stays the lowest, so they go first the next time.</p></div></li>
+          {away.length > 0 && <li className="bad"><span>0</span><div><b>{away.map(r => first(r.name)).join(", ")} did not come</b><p>With the same count the others go first, until {away.length === 1 ? "this student comes" : "they come"}.</p></div></li>}</ul>
+          <p className="prSay"><b>So everybody goes once before anybody goes twice.</b> Points show what somebody did. They never beat a lower count.</p></>,
+        <section className="prSide phones2">{was && <Phone name={`${first(was.name)} was there`} tone="up"><TurnHero small a={{ count: was.count ?? 1 }}/></Phone>}{wait && <Phone name={`${first(wait.name)} got no seat`}><TurnHero small a={{ count: wait.count ?? 0 }}/></Phone>}</section>,
         <button type="button" className="b gold big" disabled={!!playing} onClick={() => run("again")}>The next volunteering</button>); }
     default: return show(<><Role k="auto"/><h1>The next one: {plain(s.title)}. Who goes now?</h1><Seats s={s} rows={rows}/><div className="prNum small"><b><CountUp value={s.had}/></b><span>of {rows.length} have had a turn</span></div><Bar n={s.had} of={rows.length}/>
-        <p className="prSay">{everybody ? <><b>After {s.round} volunteering everybody had a turn.</b> Nobody was forgotten.</> : "Whoever was there last time stands behind the others. So it is somebody else's turn."}</p></>, names,
+        <p className="prSay">{everybody ? <><b>After {s.round} volunteering everybody had a turn.</b> Nobody was forgotten.</> : "Whoever was there has a higher count now. So it is somebody else's turn."}</p></>, names,
       everybody ? <button type="button" className="b gold big" onClick={() => setBig(true)}>And with 1,000 students?</button> : <button type="button" className="b gold big" disabled={!!playing} onClick={() => run("again")}>And the next one</button>);
   }
 }

@@ -163,11 +163,11 @@ class OfficeFeaturesTest {
         Event ev = events.findById(id).orElseThrow();
         assertEquals(ApplicationStatus.SELECTED, apps.findByEventAndStudent(ev, experienced).orElseThrow().getStatus());
         assertEquals(1, apps.findByEvent(ev).stream().filter(a -> a.getStatus() == ApplicationStatus.SELECTED).count());
-        mvc.perform(as(get("/api/office/events/" + id + "/board"), mod)).andExpect(jsonPath("$[*].credits").value(org.hamcrest.Matchers.contains(0, 0)));
+        mvc.perform(as(get("/api/office/events/" + id + "/board"), mod)).andExpect(jsonPath("$[*].count").value(org.hamcrest.Matchers.contains(0, 0)));
     }
 
     @Test
-    void theStudentWhoWaitedLongestGetsTheNextSeat() throws Exception {
+    void theStudentWhoHasNotBeenThereGetsTheNextSeat() throws Exception {
         User mod = user(Role.MODERATOR);
         User unlucky = student("C");
         User lucky = student("C");
@@ -182,7 +182,7 @@ class OfficeFeaturesTest {
             EventApplication b = new EventApplication(); b.setEvent(old); b.setStudent(lucky); b.setResponse(ApplicationResponse.ACCEPTED);
             b.setStatus(ApplicationStatus.SELECTED); b.setSource(ApplicationSource.ALGORITHM); b.setPriorityRank(1); b.setAppliedAt(a.getAppliedAt());
             apps.save(b);
-            if (i == 3) { Attendance x = new Attendance(); x.setEvent(old); x.setStudent(lucky); x.setStatus(AttendanceStatus.ABSENT); x.setMethod(AttendanceMethod.QR); x.setMarkedAt(old.getEndAt()); attendanceRepo.save(x); }
+            Attendance x = new Attendance(); x.setEvent(old); x.setStudent(lucky); x.setStatus(i == 3 ? AttendanceStatus.ABSENT : AttendanceStatus.PRESENT); x.setMethod(AttendanceMethod.QR); x.setMarkedAt(old.getEndAt()); attendanceRepo.save(x);
         }
         Instant start = Instant.now().plus(10, ChronoUnit.DAYS);
         String res = mvc.perform(as(json(post("/api/office/events"),
@@ -194,14 +194,14 @@ class OfficeFeaturesTest {
         for (int i = 0; i < 6; i++) others.add(student("C"));
         others.add(unlucky); others.add(lucky);
         for (User s : others) mvc.perform(as(json(post("/api/student/events/" + id + "/respond"), "{\"response\":\"ACCEPTED\"}"), s)).andExpect(status().isOk());
-        // unlucky waited three times: 30 credits. Lucky always had the seat and starts again at 0
+        // unlucky was never there, like the six new ones; the same count, so A to Z. Lucky was there twice, and missed the last one
         mvc.perform(as(get("/api/student/events/" + id + "/board"), unlucky))
-                .andExpect(jsonPath("$[0].me").value(true)).andExpect(jsonPath("$[0].credits").value(30)).andExpect(jsonPath("$[0].asked").value(3)).andExpect(jsonPath("$[0].seatsHad").value(0));
+                .andExpect(jsonPath("$[?(@.me == true)].count").value(org.hamcrest.Matchers.contains(0))).andExpect(jsonPath("$[7].me").value(false));
         mvc.perform(as(get("/api/student/events/" + id + "/board"), lucky))
-                .andExpect(jsonPath("$[?(@.me == true)].credits").value(org.hamcrest.Matchers.contains(0))).andExpect(jsonPath("$[?(@.me == true)].noShows").value(org.hamcrest.Matchers.contains(1))).andExpect(jsonPath("$[?(@.me == true)].seatsHad").value(org.hamcrest.Matchers.contains(3)));
+                .andExpect(jsonPath("$[7].me").value(true)).andExpect(jsonPath("$[7].count").value(2)).andExpect(jsonPath("$[7].noShows").value(1)).andExpect(jsonPath("$[7].missed").value(1));
         mvc.perform(as(post("/api/office/events/" + id + "/close-applications"), mod)).andExpect(status().isOk());
         mvc.perform(as(post("/api/office/events/" + id + "/run-allocation"), mod)).andExpect(status().isOk());
-        assertEquals(ApplicationStatus.SELECTED, apps.findByEventAndStudent(events.findById(id).orElseThrow(), unlucky).orElseThrow().getStatus());
+        assertNotEquals(ApplicationStatus.SELECTED, apps.findByEventAndStudent(events.findById(id).orElseThrow(), lucky).orElseThrow().getStatus());
     }
 
     @Test
@@ -217,7 +217,12 @@ class OfficeFeaturesTest {
         assertEquals(15, pts.apply(ContributionKind.PREVIOUS, ContributionCategory.OTHER));
         assertEquals(3, pts.apply(ContributionKind.OUTSIDE, ContributionCategory.TELE_VERIFICATION));   // claimed: by its type
         assertEquals(15, pts.apply(ContributionKind.OUTSIDE, ContributionCategory.OTHER));
-        assertEquals(0, pts.apply(ContributionKind.CURRENT, ContributionCategory.OTHER));               // Maatram volunteering attended
+        // Maatram volunteering attended: 5 for coming, and the points of the work
+        assertEquals(8, pts.apply(ContributionKind.CURRENT, ContributionCategory.TELE_VERIFICATION));
+        assertEquals(15, pts.apply(ContributionKind.CURRENT, ContributionCategory.PALM_SEED));
+        assertEquals(15, pts.apply(ContributionKind.CURRENT, ContributionCategory.SCHOOL_VISIT));
+        assertEquals(15, pts.apply(ContributionKind.CURRENT, ContributionCategory.PHYSICAL_VERIFICATION));
+        assertEquals(20, pts.apply(ContributionKind.CURRENT, ContributionCategory.OTHER));
 
         // a claim keeps the type the student chose
         User s = student("C");

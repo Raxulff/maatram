@@ -1,6 +1,20 @@
 # What people ask, sorted by the answer that fits. The small AI on /ask learns from these lines: node ask-ai/train.mjs
 # English, Tamil, and Tamil in English letters. A line that starts with [name] begins the questions of ask/answers.json with that id.
 [what]
+what did you develop
+what have you built
+what are you presenting today
+tell me something about this website
+what is the website of the maatram students
+give me an overview of the planner
+what does your planner solve in short
+explain it like i am ten
+walk me through the project
+is this an app for volunteers
+what can i do on this website
+ungal project enna
+ithu ethukaga
+idha pathi solluga
 what is this
 what is this website about
 what is this app for
@@ -48,6 +62,20 @@ a brief description please
 intha site enna panum
 இந்த தளம் என்ன
 [seats]
+how does the planner select students
+how does the program pick the volunteers
+by which rule does the system give a seat
+200 people want to come and there are 30 places who goes
+many students want the same volunteering who can go
+only 10 seats and 80 students how do you choose
+what happens when more people say yes than you need
+how do you pick people when there are too many
+which students are taken when there are not enough seats
+how does the planner choose people for a volunteering
+100 per yes sonna 20 seat yaaruku
+seat kammi ah irundha yaar povanga
+எல்லோருக்கும் வாய்ப்பு கிடைக்குமா
+விண்ணப்பித்தவர்களில் யாரைத் தேர்வு செய்வீர்கள்
 who gets the seat
 who goes when 1000 students say yes for 50 seats
 how do you select the students
@@ -109,7 +137,18 @@ how do you choose the participants
 students epadi choose panringa
 எந்த வரிசையில் இடம் தருவீர்கள்
 இடங்கள் எப்படி பகிரப்படுகின்றன
-[credits]
+[count]
+when is my turn
+என் முறை எப்போது
+எனக்கு எப்போது இடம் கிடைக்கும்
+when do i get a seat again
+en murai eppo varum
+we both went once who goes first
+two students went equally often who is first
+how long do i have to wait until i can go again
+i went two times already will i get a seat
+how soon can i go another time
+after one volunteering when can i go to the next
 what are credits
 how do credits work
 what is a credit
@@ -156,7 +195,45 @@ are credits like money
 i have 30 credits what now
 credits thirumba kidaikuma
 கிரெடிட் எப்போது அதிகரிக்கும்
+what is the count
+what is my count
+what does the count mean
+how does the count work
+what is the volunteering count
+when does my count go up
+does my count go down
+why did my count not go up
+my count is 2 when can i go again
+my count is 0 do i go first
+when is it my turn again
+when can i volunteer again after i went once
+can i go a second time
+how many times can i go
+what does lowest count first mean
+who goes first when two students have the same count
+i already have a seat somewhere else does it count
+does a home visit count too
+i was there last time do i have to wait now
+what happens to my count when i get no seat
+what happens to my count when i do not come
+does everybody go once before somebody goes twice
+en count enna
+count na enna
+count epadi koodum
+en turn eppo varum
+naan marubadi eppo poga mudiyum
+rendavathu murai poga mudiyuma
+எண்ணிக்கை என்றால் என்ன
+என் எண்ணிக்கை எப்போது கூடும்
+மீண்டும் என் முறை எப்போது வரும்
+இரண்டாவது முறை நான் எப்போது போகலாம்
 [points]
+what do i earn for a volunteering
+what is my reward for coming
+which reward do i get when i take part
+do i earn something when i am present
+what does a volunteer earn
+how many points does a plantation bring
 why not take the best students
 why not choose students with the most points
 why are points not important
@@ -174,6 +251,19 @@ what is the use of points
 show me the points table
 how many points for tele verification
 how many points for a school visit
+how many points do i get for coming
+do i get points for attending
+what do i get when i come to a volunteering
+how many points for a home visit
+how many points for one volunteering
+points for attendance
+do i get 5 points for coming
+when do i get my points
+where can i see my points
+volunteering ku vantha evlo points
+vantha points kidaikuma
+வந்தால் எத்தனை புள்ளிகள்
+பணிக்கு வந்தால் புள்ளிகள் கிடைக்குமா
 can the in-charge choose experienced students
 what is more points first
 points ku enna use
@@ -320,6 +410,10 @@ how is presence recorded
 venue la enna pannanum
 வருகையை பதிவு செய்ய என்ன செய்ய வேண்டும்
 [offline]
+does the website open without internet
+can i use the app offline
+is internet needed to open the page
+the phone has no network
 what if there is no internet
 does it work offline
 no network at the venue
@@ -348,6 +442,8 @@ does attendance need internet
 net work aagala
 இணைய வசதி இல்லை
 [after]
+what do we get at the end
+what does a volunteer get afterwards
 what happens after the volunteering
 do i get a certificate
 how do i get my certificate
@@ -380,6 +476,11 @@ what comes at the end
 certificate tharuvingala
 அறிக்கை கிடைக்குமா
 [noshow]
+i am ill and have a seat
+a student said yes and then did not come
+somebody said i am coming but was absent
+what if i fall sick before the volunteering
+what happens when a student breaks the promise
 what if a student does not come
 what if somebody does not answer
 what happens if a student cancels at the last minute
@@ -391,6 +492,8 @@ what if a student gets a seat and does not reply
 somebody drops out what happens
 what is the penalty for not coming
 is there a punishment for absent students
+what happens if i had a seat and did not come
+does somebody who never comes still get a seat
 do you keep a waiting list
 who gets an empty seat
 how do you avoid empty seats
@@ -457,6 +560,12 @@ how many lines of code
 is it open source
 entha language la ezhuthirukinga
 [ai]
+is an ai used in this project
+how intelligent is this helper
+how clever is the ai
+ai use panringala
+what does the assistant know
+is this answer from an ai
 do you use ai
 what does the ai do
 does the ai choose the students
@@ -492,6 +601,14 @@ what can you do
 ai enna help pannum
 இந்த ai யை யார் உருவாக்கியது
 [real]
+is the website running already
+is it a concept or a finished product
+was it tried out before
+did you try it out
+are the students on the screen real
+is it more than an idea
+have you done a trial
+is this running in real life
 is this a real product
 does it really work
 is it live
@@ -551,6 +668,11 @@ let me see the website
 where can i see it working
 naan paakalama
 [next]
+what are the weak points
+what are the disadvantages
+which problems does it still have
+what is not good yet
+be honest what is missing
 what comes next
 what are your future plans
 what is missing
@@ -582,6 +704,14 @@ where are the limits
 what still has to be done
 innum enna baaki
 [team]
+who created the planner
+who is the creator of this app
+who are the students behind this
+please introduce yourselves
+present your team
+which students made this
+who designed the website
+name of the team members
 who made this
 who built it
 who are the team members
@@ -607,6 +737,12 @@ who are you people
 how many people are in the team
 yaaru create panninga
 [who]
+who works with this website
+which persons use the planner
+who has which role
+what kind of people use this
+list all roles please
+what do the officials do here
 who uses it
 what are the roles
 what does an anchor do
@@ -672,6 +808,13 @@ is this better than calling everybody
 why should maatram use it
 idhula enna benefit
 [join]
+how can i enroll
+enroll as a new volunteer
+i want to register as a volunteer
+sign up as a student
+where do i register
+steps to create a student account
+first year student epadi join panrathu
 how do i register
 how do i sign up
 how can a student join
@@ -701,6 +844,9 @@ can i join with my college email
 what do i need to sign up
 naan volunteer aaganum
 [alerts]
+do you send messages to the students
+does a message come to my phone
+notification anupuvingala
 how do students hear about a volunteering
 how do i get notifications
 do you send messages
@@ -729,6 +875,9 @@ do you call the students
 when do i get a message
 phone la alert varuma
 [autoyes]
+for how long does the automatic yes work
+when does the automatic yes stop
+does it say yes forever
 what is say yes for me
 can the planner say yes for me
 automatic yes
@@ -749,7 +898,21 @@ can you accept for me when i am free
 please answer for me
 i do not want it to say yes for me
 auto ah join pannuma
+how long does say yes for me stay on
+does say yes for me turn off by itself
+why did say yes for me turn off
+it stopped saying yes for me
+what is one more week
+how do i keep say yes for me on
+is the automatic yes on forever
+i got a message that say yes for me turns off tomorrow
+oru vaaram aana udane off aaguma
+இது ஒரு வாரத்தில் ஏன் நின்றுவிட்டது
+இன்னும் ஒரு வாரம் என்றால் என்ன
 [why]
+why did my friend get the seat
+why was i not chosen
+why was another student selected instead of me
 why did i not get a seat
 why was i not selected
 why am i on the waiting list
@@ -760,14 +923,12 @@ why do i have to wait
 what does waiting mean
 how long do i have to wait
 will i get a seat next time
-when is my turn
 what is my position in the line
 enaku yen seat kidaikala
 en friend ku kidaichuthu enaku yen illa
 waiting list la yen iruken
 எனக்கு ஏன் இடம் கிடைக்கவில்லை
 நான் ஏன் காத்திருக்கிறேன்
-என் முறை எப்போது
 i was not chosen can you tell me why
 my friend got in and i did not
 enaku seat kidaikala yen
@@ -802,6 +963,12 @@ can i delete my account and my data
 who reads my information
 en data yaaru paapanga
 [scale]
+how many students can use it at once
+many users at the same time is that a problem
+is it possible for all zones
+could every zone in tamil nadu use this
+what if the whole state uses it
+does it get slow with very many students
 can it handle thousands of students
 does it scale
 what if there are 10000 students
@@ -846,6 +1013,11 @@ who pays
 is there a fee for students
 what is the price
 [language]
+how do i change to tamil
+tamil la epadi paakurathu
+can i switch the language
+show me this in tamil
+மொழியை தமிழுக்கு மாற்று
 does it work in tamil
 which languages are supported
 can i change the language
@@ -907,6 +1079,10 @@ that helped me
 cool
 good answer
 [other]
+will it rain tomorrow
+how is the weather
+recommend me a movie
+what is the capital of india
 what is the capital of france
 who is the prime minister of india
 tell me a joke

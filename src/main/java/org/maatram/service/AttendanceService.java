@@ -218,7 +218,7 @@ public class AttendanceService {
             applications.findByEventAndStudent(e, a.getStudent()).ifPresent(app -> c.setCount(app.getReportCount())); c.setVerifiedAt(Instant.now());
             contributions.save(c);
             notifications.save(new Notification(a.getStudent().getId(), "CONTRIBUTION", e.getId(),
-                    "Thank you for coming to " + e.getTitle() + "! Your certificate is ready." + (e.homeVisit() ? "" : " Your credits start again, and the next one is for others first.")));
+                    "Thank you for coming to " + e.getTitle() + "! You get " + VolunteerPoints.of(c) + " points, and your certificate is ready."));
             return true;
         }
         existing.ifPresent(c -> {

@@ -19,10 +19,10 @@ import java.util.stream.Collectors;
 /**
  * A practice run shows somebody the whole way of a volunteering in a few minutes, with one single real account: the office
  * plans it, the zone in-charge sends it to the students, an anchor checks somebody new, students say yes, the seats fill,
- * they come and scan the QR, get their certificate, and everybody sees what happened to the credits and who goes the next
+ * they come and scan the QR, get their certificate and points, and everybody sees whose count went up and who goes the next
  * time. Everybody in the room can join with their own phone. All of it goes through the same code as a real volunteering;
  * only the days in between are skipped. Nobody else is told, it counts for nobody, and it is deleted afterwards.
- * The volunteering of one run, the first one and the next ones, share the same practiceFrom. Everybody starts it with 0 credits.
+ * The volunteering of one run, the first one and the next ones, share the same practiceFrom. Everybody starts it with a count of 0.
  */
 @Service
 public class PracticeService {
@@ -38,15 +38,15 @@ public class PracticeService {
     private final EventRepository events; private final EventApplicationRepository applications; private final AttendanceRepository attendanceRepo;
     private final EventRoleRepository roles; private final EventInstructionRepository instructions; private final NotificationRepository notifications;
     private final UserRepository users; private final StudentProfileRepository profiles; private final AvailabilityRepository availability; private final CollegeRepository colleges;
-    private final EventService eventService; private final AllocationService allocation; private final AttendanceService attendance; private final CreditService credits;
+    private final EventService eventService; private final AllocationService allocation; private final AttendanceService attendance; private final TurnService turns;
     private final AttendanceCodes codes; private final CollegeIndex collegeIndex; private final AuthService auth;
 
     public PracticeService(EventRepository events, EventApplicationRepository applications, AttendanceRepository attendanceRepo, EventRoleRepository roles, EventInstructionRepository instructions,
                            NotificationRepository notifications, UserRepository users, StudentProfileRepository profiles, AvailabilityRepository availability, CollegeRepository colleges,
-                           EventService eventService, AllocationService allocation, AttendanceService attendance, CreditService credits, AttendanceCodes codes, CollegeIndex collegeIndex, AuthService auth) {
+                           EventService eventService, AllocationService allocation, AttendanceService attendance, TurnService turns, AttendanceCodes codes, CollegeIndex collegeIndex, AuthService auth) {
         this.events = events; this.applications = applications; this.attendanceRepo = attendanceRepo; this.roles = roles; this.instructions = instructions; this.notifications = notifications;
         this.users = users; this.profiles = profiles; this.availability = availability; this.colleges = colleges;
-        this.eventService = eventService; this.allocation = allocation; this.attendance = attendance; this.credits = credits; this.codes = codes; this.collegeIndex = collegeIndex; this.auth = auth;
+        this.eventService = eventService; this.allocation = allocation; this.attendance = attendance; this.turns = turns; this.codes = codes; this.collegeIndex = collegeIndex; this.auth = auth;
     }
     private static ResponseStatusException err(HttpStatus s, String m) { return new ResponseStatusException(s, m); }
     private static ResponseStatusException gone() { return err(HttpStatus.NOT_FOUND, "This practice run was deleted. Start a new one."); }
@@ -178,8 +178,8 @@ public class PracticeService {
 
     /**
      * "I'm coming", one after the other. After two of them the first in the line cannot come, so everybody sees the next student
-     * move up. It is the first one because a seat that was given back is no turn: with the most points their turn comes back
-     * soon, and the run can end with "everybody had a turn".
+     * move up. It is the first one because a seat that was given back is no turn: they stay at 0 and among the first, so the
+     * run can end with "everybody had a turn".
      */
     private void answerComing(Event e, int n) {
         if (e.getStatus() != EventStatus.ALLOCATED) return;
@@ -237,7 +237,7 @@ public class PracticeService {
         return e;
     }
 
-    /** Everything the page shows, read again every two seconds: so only what is stored, nothing is worked out but the credits. */
+    /** Everything the page shows, read again every two seconds: so only what is stored, nothing is worked out but the counts. */
     @Transactional(readOnly = true)
     public Map<String, Object> state(User actor, Long id) {
         Event e = mine(actor, id); List<Event> run = runOf(e); Event first = run.get(0); int round = run.stream().map(Event::getId).toList().indexOf(e.getId()) + 1;
@@ -246,22 +246,22 @@ public class PracticeService {
         Set<User> people = new LinkedHashSet<>(); for (EventApplication a : all) people.add(a.getStudent()); for (Attendance a : marks.values()) people.add(a.getStudent());
         Map<Long, StudentProfile> who = new HashMap<>();
         if (!people.isEmpty()) for (StudentProfile p : profiles.findByUserIn(people)) who.put(p.getUser().getId(), p);
-        boolean given = CreditService.SEATS_GIVEN.contains(e.getStatus()); Map<Long, CreditService.Account> before = Map.of(), now = Map.of();
-        if (given && !who.isEmpty()) { Map<Long, Integer> points = allocation.pointsByStudent(); before = credits.at(e, who, points); now = credits.now(e.getPracticeFrom(), who, points); }
+        boolean given = TurnService.SEATS_GIVEN.contains(e.getStatus()); Map<Long, TurnService.Account> before = Map.of(), now = Map.of();
+        if (given && !who.isEmpty()) { Map<Long, Integer> points = allocation.pointsByStudent(); before = turns.at(e, who, points); now = turns.now(e.getPracticeFrom(), who, points); }
         List<Map<String, Object>> rows = new ArrayList<>(); Set<Long> listed = new HashSet<>(); int had = 0;
         for (EventApplication a : all) {
             boolean gaveBack = a.getStatus() == ApplicationStatus.WITHDRAWN && a.getPriorityRank() != null; Long sid = a.getStudent().getId();
             if (a.getResponse() != ApplicationResponse.ACCEPTED && !gaveBack) continue;
             Map<String, Object> m = person(a.getStudent(), who, marks.get(sid)); listed.add(sid);
             m.put("status", a.getStatus()); m.put("place", a.getPriorityRank()); m.put("why", SeatReason.read(a)); m.put("sure", a.isConfirmed()); m.put("gaveBack", gaveBack); m.put("at", a.getAppliedAt());
-            if (given && now.containsKey(sid)) { var b = before.get(sid); var c = now.get(sid); m.put("before", b.credits()); m.put("rested", b.rest() != null); m.put("credits", c.credits()); m.put("rest", c.rest() != null); m.put("turns", c.seats()); if (c.seats() > 0) had++; }
+            if (given && now.containsKey(sid)) { var b = before.get(sid); var c = now.get(sid); m.put("before", b.count()); m.put("count", c.count()); m.put("missed", c.missed() > 0); if (c.count() > 0) had++; }
             rows.add(m);
         }
         for (Attendance a : marks.values()) if (listed.add(a.getStudent().getId())) rows.add(person(a.getStudent(), who, a));                 // came without a seat
         rows.sort(Comparator.comparing((Map<String, Object> m) -> m.get("place") == null ? Integer.MAX_VALUE : (Integer) m.get("place")).thenComparing(m -> String.valueOf(m.get("at"))));
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("id", e.getId()); out.put("title", e.getTitle()); out.put("venue", e.getVenue()); out.put("zone", e.getZone()); out.put("status", e.getStatus()); out.put("startAt", e.getStartAt()); out.put("endAt", e.getEndAt()); out.put("applyDeadline", e.getApplyDeadline());
-        out.put("capacity", e.getCapacity()); out.put("join", codes.practice(first.getId())); out.put("rows", rows); out.put("samples", PEOPLE); out.put("round", round); out.put("had", had);
+        out.put("capacity", e.getCapacity()); out.put("join", codes.practice(first.getId())); out.put("rows", rows); out.put("samples", PEOPLE); out.put("round", round); out.put("had", had); out.put("worth", TurnService.worth(e));
         newOne(e).ifPresent(p -> out.put("newcomer", Map.of("name", p.getName(), "college", p.getCollege(), "batch", p.getBatchStart() + " to " + p.getBatchEnd(), "degree", p.getDegree() + " " + p.getBranch(), "checked", p.getStatus() == ProfileStatus.VERIFIED)));
         out.put("more", switch (e.getStatus()) {                                                             // are there sample students left for this step?
             case PUBLISHED -> all.stream().filter(a -> Who.sample(a.getStudent())).count() < PEOPLE + newOne(e).filter(p -> p.getStatus() == ProfileStatus.VERIFIED).map(p -> 1).orElse(0);

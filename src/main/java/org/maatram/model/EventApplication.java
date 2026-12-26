@@ -16,11 +16,6 @@ public class EventApplication {
     private ApplicationResponse response;
     @Column(nullable = false) private Instant appliedAt = Instant.now();
     private Integer priorityRank;
-    /**
-     * What waiting is worth here, written down when the seats were given: 10 credits (see Allocator), or 0 when there was a
-     * seat for everybody, because then a seat costs nothing either. It never changes afterwards.
-     */
-    private Integer credit;
     /** Why this student has a seat or not, with the numbers of that moment (see SeatReason). */
     @Column(length = 160) private String why;
     @Enumerated(EnumType.STRING) private Eagerness eagerness;
@@ -60,7 +55,6 @@ public class EventApplication {
     public boolean isAutoJoined() { return Boolean.TRUE.equals(autoJoined); } public void setAutoJoined(boolean v) { autoJoined = v; }
     public int getEditCount() { return editCount == null ? 0 : editCount; } public void setEditCount(int v) { editCount = v; }
     public Integer getPriorityRank() { return priorityRank; } public void setPriorityRank(Integer v) { priorityRank = v; }
-    public Integer getCredit() { return credit; } public void setCredit(Integer v) { credit = v; }
     public String getWhy() { return why; } public void setWhy(String v) { why = v; }
     public ApplicationStatus getStatus() { return status; } public void setStatus(ApplicationStatus v) { status = v; }
     public Instant getConfirmBy() { return confirmBy; } public void setConfirmBy(Instant v) { confirmBy = v; }

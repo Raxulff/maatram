@@ -29,7 +29,7 @@ public class Event {
     @Enumerated(EnumType.STRING) @Column(nullable = false)
     private EventStatus status = EventStatus.DRAFT;
     private Long createdBy;
-    /** When the seats were given the first time: the order in which credits come and go. */
+    /** When the seats were given the first time. */
     private Instant seatsAt;
     /** Set for a practice run (see PracticeService): sample students go through the whole way in a few minutes. It is left out of everything that counts. */
     private Instant practiceFrom;

@@ -42,7 +42,7 @@ export default function Thousand({ onClose, foot }) {
       <div className="sqTools">{toggleFull && <button type="button" className="b ghost fullBtn" onClick={toggleFull}>{isFull ? "Smaller" : "Full screen"}</button>}<button type="button" className="x" onClick={onClose} aria-label="Close">&#10005;</button></div></header>
     {failed ? <Failed onRetry={load}/> : !d ? <Skeleton rows={6}/> : <div className="thBody">
       {side("If only the points counted", over ? "Always the same 50. The other 950 never go." : "The students with the most points go every time.", d.points, "bad")}
-      {side("Our planner: everybody gets a turn", over ? `After ${end} volunteering everybody was there once, and nobody twice.` : "Who went lets the others go first. Every college sends two each time.", d.turns, "good")}</div>}
+      {side("Our planner: everybody gets a turn", over ? `After ${end} volunteering everybody was there once, and nobody twice.` : "The lowest count goes first. Every college sends two each time.", d.turns, "good")}</div>}
     <footer><span className="thKey"><i className="k1"/>goes now<i className="k2"/>had a turn<i className="k3"/>still waits</span>{foot}<button type="button" className="b gold big" disabled={!d || run} onClick={start}>{run ? "One after the other…" : over ? "Once more" : "Start"}</button></footer>
   </div>, document.body);
 }

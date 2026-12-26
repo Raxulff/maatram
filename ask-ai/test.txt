@@ -1,34 +1,46 @@
 # Questions the AI has never seen while it learned. node ask-ai/train.mjs says how many of them it understands.
 [what]
+can you sum up this project for a visitor
 please introduce your planner to me
 what have you developed here
 i do not understand what this website does
 idha pathi konjam sollunga
 [seats]
+how are the fifty chosen from all who want to go
+who makes it in when many say yes
 suppose 300 want to come but you need 20 who will come
 how does the system choose volunteers
 who gets priority when many apply
 is it a lottery or a rule
 40 per venum aana 200 per yes sonna enna aagum
 அனைவருக்கும் வாய்ப்பு எப்படி கிடைக்கும்
-[credits]
+[count]
+i have been there three times already who goes before me
+naan oru thadava poiten marubadi chance iruka
 i do not understand credits
-when will my credits increase
+when will my count increase
+how long until i can go one more time
+what if we both were there two times
 after i got a seat my credits are 0 why
 credits pathi sollunga
 கிரெடிட் எதற்காக
 [points]
+what do i get for planting palm seeds
+evlo points kidaikum naan vantha
 what is the benefit of having many points
 should the person with more points not get the seat
 how can i collect points
+what do i earn if i show up
 எனது புள்ளிகள் பயன்படுமா
 [day]
+how do i tell you that saturdays are fine for me
 how do i show that i have time on friday
 how do you choose a date that suits everybody
 can i block my exam days
 free days enga podanum
 எனது ஓய்வு நாட்களை எங்கே பதிவிடுவது
 [home]
+who gets to see where the family lives
 who visits the family
 do you show the house address to all volunteers
 how is a student chosen to visit a home
@@ -39,14 +51,17 @@ is it possible to fake my attendance
 how do you check who is present
 camera illana epadi attendance podrathu
 [offline]
+there is no signal at the lake
 our village has bad network will it work
 can i open the website when i have no internet
 signal varala na enna pannanum
 [after]
+what do we receive when the work is over
 do i receive something as proof
 how can i verify that a certificate is genuine
 enaku certificate venum
 [noshow]
+i had a seat and stayed at home
 what if i get ill on that day
 a student promised to come but did not
 can somebody take my seat if i am not able to go
@@ -57,11 +72,13 @@ where does the server run
 how did you structure the code
 database enna use panninga
 [ai]
+is the artificial intelligence picking people
 who decides a human or an ai
 does your ai know my name
 how smart is this assistant
 ai use pannirukingala
 [real]
+do you use invented data
 is the app already running or still a concept
 do these students exist in real life
 have you tested it
@@ -74,10 +91,12 @@ what will you build next
 tell me the disadvantages honestly
 what is still open
 [team]
+whose work is this
 who has created this website
 introduce your team
 unga college enna
 [who]
+who does which task
 what does the zone in-charge have to do
 who is an anchor and what is the job
 which people work with the planner
@@ -86,6 +105,7 @@ what is wrong with using a google sheet
 what are the advantages for maatram
 why did maatram need this
 [join]
+where can a first year student sign up
 what are the steps to register
 how do i enrol as a volunteer
 pudhu student epadi seranum
@@ -94,9 +114,12 @@ how are the volunteers notified
 will there be a reminder
 message anupuvingala
 [autoyes]
+will it keep saying yes for me for ever
 is there an option to accept automatically
 turn off the automatic yes
+after how many days does the automatic yes end
 [why]
+why was somebody else chosen
 why am i waiting
 why did others get a seat but i did not
 enaku yen kidaikala
@@ -104,21 +127,25 @@ enaku yen kidaikala
 is my phone number visible to others
 how do you keep the data safe
 [scale]
+would it survive ten thousand people
 can 5000 students use it at the same time
 is it possible to use this in every zone
 [cost]
 how much money do you need for this
 is the app free for students
 [language]
+please switch to tamil
 can i use the site in tamil
 tamil ku epadi maathurathu
 [hello]
-hello
+good evening everybody
 vanakkam sir
 [thanks]
 thanks a lot
 super nga
 [other]
+which film should i watch
+write a poem about my cat
 how tall is mount everest
 what should i eat tonight
 who is the ceo of google

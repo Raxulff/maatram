@@ -40,23 +40,29 @@ class AllocatorTest {
     }
 
     // ---------------- turns ----------------
-    static Turn t(long id, int credits) { return new Turn(id, false, credits, 0, "Z", "C", 2024, "S" + id); }
-    static Turn t(long id, boolean rest, int credits, int points, String zone, String college, int year, String name) { return new Turn(id, rest, credits, points, zone, college, year, name); }
+    static Turn t(long id, int count) { return new Turn(id, count, false, false, 0, "Z", "C", 2024, "S" + id); }
+    static Turn t(long id, int count, boolean missed, boolean last, int points, String zone, String college, int year, String name) { return new Turn(id, count, missed, last, points, zone, college, year, name); }
+    static Turn t(long id, int count, int points, String college, int year, String name) { return new Turn(id, count, false, false, points, "Z", college, year, name); }
     static List<Long> order(Collection<Turn> all) { return Allocator.line(all).stream().map(Turn::id).toList(); }
 
-    @Test void whoeverWentLastTimeLetsTheOthersGoFirst() {
-        // 1 went last time and has the most credits and points of all: still behind the others
-        assertEquals(List.of(2L, 3L, 1L), order(List.of(t(1, true, 90, 60, "Z", "C", 2024, "A"), t(2, false, 10, 0, "Z", "C", 2024, "B"), t(3, false, 0, 0, "Z", "C", 2024, "C"))));
+    @Test void theLowestCountGoesFirst() {
+        var r = Allocator.turns(List.of(t(1, 3), t(2, 1), t(3, 0), t(4, 2)), 2, 1);
+        assertEquals(List.of(3L, 2L), ids(r, Outcome.SELECTED)); assertEquals(List.of(4L), ids(r, Outcome.WAITLISTED)); assertEquals(List.of(1L), ids(r, Outcome.NOT_SELECTED));
+        // too few say yes: the seats that stay free go to those who were there already
+        assertEquals(List.of(3L, 2L, 4L, 1L), ids(Allocator.turns(List.of(t(1, 3), t(2, 1), t(3, 0), t(4, 2)), 9, 0), Outcome.SELECTED));
     }
 
-    @Test void mostCreditsFirst() {
-        var r = Allocator.turns(List.of(t(1, 0), t(2, 10), t(3, 30), t(4, 20)), 2, 1);
-        assertEquals(List.of(3L, 4L), ids(r, Outcome.SELECTED)); assertEquals(List.of(2L), ids(r, Outcome.WAITLISTED)); assertEquals(List.of(1L), ids(r, Outcome.NOT_SELECTED));
+    @Test void neitherPointsNorAMissedSeatChangeTheCount() {
+        assertEquals(List.of(2L, 1L), order(List.of(t(1, 1, false, false, 100, "Z", "C", 2024, "A"), t(2, 0, true, true, 0, "Z", "C", 2024, "Z"))));
     }
 
-    @Test void withTheSameCreditsZonesCollegesAndYearsTakeTurns() {
+    @Test void withTheSameCountWhoeverMissedASeatStandsBehindAndWhoeverWasThereLastTimeLetsTheOthersGo() {
+        assertEquals(List.of(3L, 2L, 1L, 4L), order(List.of(t(1, 1, true, false, 90, "Z", "A", 2024, "A"), t(2, 1, false, true, 50, "Z", "B", 2024, "B"), t(3, 1, false, false, 0, "Z", "C", 2024, "C"), t(4, 2, false, false, 0, "Z", "D", 2024, "D"))));
+    }
+
+    @Test void withTheSameCountZonesCollegesAndYearsTakeTurns() {
         List<Turn> all = new ArrayList<>(); int id = 0;
-        for (int z = 1; z <= 2; z++) for (int c = 0; c < (z == 1 ? 5 : 2); c++) for (int y = 2023; y <= 2026; y++) for (int i = 0; i < (c == 0 ? 20 : 4); i++) all.add(t(++id, false, 0, id % 7, "Z" + z, "C" + c, y, "N" + id));
+        for (int z = 1; z <= 2; z++) for (int c = 0; c < (z == 1 ? 5 : 2); c++) for (int y = 2023; y <= 2026; y++) for (int i = 0; i < (c == 0 ? 20 : 4); i++) all.add(t(++id, 0, false, false, id % 7, "Z" + z, "C" + c, y, "N" + id));
         Map<Long, Turn> of = all.stream().collect(Collectors.toMap(Turn::id, x -> x));
         List<Turn> go = ids(Allocator.turns(all, 40, 0), Outcome.SELECTED).stream().map(of::get).toList();
         assertEquals(20, go.stream().filter(x -> x.zone().equals("Z1")).count(), "both zones have the same number of seats");
@@ -66,40 +72,39 @@ class AllocatorTest {
     }
 
     @Test void aCollegeThatHasASeatAlreadyWaitsUntilTheOthersHaveOne() {
-        // 1 goes first because of the credits; then it is the turn of the other college, although 2 has more points than 3
-        assertEquals(List.of(1L, 3L, 2L), order(List.of(t(1, false, 10, 0, "Z", "A", 2024, "A"), t(2, false, 0, 50, "Z", "A", 2024, "B"), t(3, false, 0, 0, "Z", "B", 2024, "C"))));
+        // 1 goes first because of the count; then it is the turn of the other college, although 2 has more points than 3
+        assertEquals(List.of(1L, 3L, 2L), order(List.of(t(1, 0, 0, "A", 2024, "A"), t(2, 1, 50, "A", 2024, "B"), t(3, 1, 0, "B", 2024, "C"))));
     }
 
     @Test void inTheSameCollegeAndYearMorePointsThenAToZ() {
-        assertEquals(List.of(4L, 2L, 3L, 1L), order(List.of(t(1, false, 0, 0, "Z", "C", 2024, "Zara"), t(2, false, 0, 10, "Z", "C", 2024, "arun"), t(3, false, 0, 0, "Z", "C", 2024, "Bala"), t(4, false, 0, 25, "Z", "C", 2024, "Yuva"))));
-        // points never lift somebody over a student who waited longer
-        assertEquals(List.of(2L, 1L), order(List.of(t(1, false, 0, 100, "Z", "C", 2024, "A"), t(2, false, 10, 0, "Z", "C", 2024, "B"))));
+        assertEquals(List.of(4L, 2L, 3L, 1L), order(List.of(t(1, 0, 0, "C", 2024, "Zara"), t(2, 0, 10, "C", 2024, "arun"), t(3, 0, 0, "C", 2024, "Bala"), t(4, 0, 25, "C", 2024, "Yuva"))));
     }
 
     @Test void theReasonIsWhatReallyDecided() {
-        List<Turn> line = Allocator.line(List.of(t(1, false, 20, 0, "Z", "A", 2024, "A"), t(2, false, 0, 5, "Z", "B", 2024, "B"), t(3, false, 0, 0, "Z", "B", 2025, "C"), t(4, false, 0, 0, "Z", "A", 2024, "D"), t(5, false, 0, 5, "Z", "B", 2024, "E"), t(6, true, 0, 0, "Z", "C", 2024, "F")));
-        assertEquals(List.of(1L, 2L, 3L, 4L, 5L, 6L), line.stream().map(Turn::id).toList());
+        List<Turn> line = Allocator.line(List.of(t(1, 0, 0, "A", 2024, "A"), t(2, 1, 5, "B", 2024, "B"), t(3, 1, 0, "B", 2025, "C"), t(4, 1, 0, "A", 2024, "D"), t(5, 1, 5, "B", 2024, "E"), t(6, 1, true, false, 0, "Z", "C", 2024, "F"), t(7, 2, 9, "C", 2024, "G")));
+        assertEquals(List.of(1L, 2L, 3L, 4L, 5L, 6L, 7L), line.stream().map(Turn::id).toList());
         var two = Allocator.reasons(line, 2);
-        assertEquals(By.CREDITS, two.get(1L)); assertEquals(By.YEAR.name(), Allocator.reasons(line, 3).get(5L).name());
-        assertEquals(By.NAME, Allocator.reasons(List.of(t(1, 0), t(2, 0)), 1).get(2L)); assertEquals(By.REST, two.get(6L)); assertEquals(By.COLLEGE, two.get(4L));
-        assertEquals(By.POINTS, Allocator.reasons(Allocator.line(List.of(t(1, false, 0, 0, "Z", "C", 2024, "A"), t(2, false, 0, 9, "Z", "C", 2024, "B"))), 1).get(1L));
-        assertTrue(Allocator.reasons(line, 6).isEmpty(), "a seat for everybody"); assertTrue(Allocator.reasons(line, 0).isEmpty());
+        assertEquals(By.COUNT, two.get(1L)); assertEquals(By.MISSED, two.get(6L)); assertEquals(By.COUNT, two.get(7L)); assertEquals(By.COLLEGE, two.get(4L)); assertEquals(By.YEAR.name(), Allocator.reasons(line, 3).get(5L).name());
+        assertEquals(By.NAME, Allocator.reasons(List.of(t(1, 0), t(2, 0)), 1).get(2L));
+        assertEquals(By.REST, Allocator.reasons(Allocator.line(List.of(t(1, 1, false, true, 9, "Z", "C", 2024, "A"), t(2, 1))), 1).get(1L));
+        assertEquals(By.POINTS, Allocator.reasons(Allocator.line(List.of(t(1, 0, 0, "C", 2024, "A"), t(2, 0, 9, "C", 2024, "B"))), 1).get(1L));
+        assertTrue(Allocator.reasons(line, 7).isEmpty(), "a seat for everybody"); assertTrue(Allocator.reasons(line, 0).isEmpty());
     }
 
-    /** Whatever the students are like: first those who did not go last time, then by credits, and the colleges of one level never drift apart. */
+    /** Whatever the students are like: the lowest count first, then the steps for the same count, and the colleges of one level never drift apart. */
     @Test void theLineKeepsItsPromisesForAnyMixOfStudents() {
         java.util.Random rnd = new java.util.Random(7);
         for (int season = 0; season < 400; season++) {
             List<Turn> all = new ArrayList<>(); int n = 1 + rnd.nextInt(120), colleges = 1 + rnd.nextInt(8);
-            for (int i = 0; i < n; i++) all.add(t(i, rnd.nextInt(5) == 0, 10 * rnd.nextInt(4), rnd.nextInt(3) * 10, "Z" + rnd.nextInt(2), "C" + rnd.nextInt(colleges), 2023 + rnd.nextInt(4), "N" + rnd.nextInt(40)));
+            for (int i = 0; i < n; i++) all.add(t(i, rnd.nextInt(4), rnd.nextInt(6) == 0, rnd.nextInt(5) == 0, rnd.nextInt(3) * 10, "Z" + rnd.nextInt(2), "C" + rnd.nextInt(colleges), 2023 + rnd.nextInt(4), "N" + rnd.nextInt(40)));
             List<Turn> line = Allocator.line(all);
             assertEquals(n, new HashSet<>(line).size());
             Map<String, Integer> taken = new HashMap<>();
             for (int i = 0; i < n; i++) {
                 Turn x = line.get(i);
-                if (i > 0) { Turn w = line.get(i - 1); assertTrue(!w.rest() || x.rest()); if (w.rest() == x.rest()) assertTrue(w.credits() >= x.credits()); }
+                if (i > 0) { Turn w = line.get(i - 1); assertTrue(w.count() <= x.count()); if (w.count() == x.count()) { assertTrue(!w.missed() || x.missed()); if (w.missed() == x.missed()) assertTrue(!w.last() || x.last()); } }
                 String mine = x.zone() + x.college();
-                for (Turn o : line.subList(i + 1, n)) if (o.rest() == x.rest() && o.credits() == x.credits() && o.zone().equals(x.zone())) assertTrue(taken.getOrDefault(mine, 0) <= taken.getOrDefault(o.zone() + o.college(), 0), "it was the turn of another college");
+                for (Turn o : line.subList(i + 1, n)) if (o.count() == x.count() && o.missed() == x.missed() && o.last() == x.last() && o.zone().equals(x.zone())) assertTrue(taken.getOrDefault(mine, 0) <= taken.getOrDefault(o.zone() + o.college(), 0), "it was the turn of another college");
                 taken.merge(mine, 1, Integer::sum);
             }
             List<Turn> mixed = new ArrayList<>(all); Collections.shuffle(mixed, rnd); assertEquals(line, Allocator.line(mixed), "the same students always give the same line");
@@ -116,22 +121,24 @@ class AllocatorTest {
         for (int seats : new int[]{30, 70, 100}) { TurnShow.Show x = TurnShow.run(seats); assertEquals((999 + seats) / seats, x.turns().size()); assertEquals(1000, x.turns().subList(0, x.turns().size() - 1).stream().flatMapToInt(Arrays::stream).distinct().count() + 1000 - seats * (x.turns().size() - 1)); }
     }
 
-    /** Not everybody says yes every time: still nobody waits much longer than somebody else who says yes as often. */
-    @Test void overManyVolunteeringsNobodyIsForgotten() {
-        java.util.Random rnd = new java.util.Random(5); int n = 60; double[] keen = new double[n]; int[] credits = new int[n], seats = new int[n], longest = new int[n], yes = new int[n]; boolean[] rest = new boolean[n];
+    /** Not everybody says yes every time: still nobody is forgotten, and nobody runs away from the others. */
+    @Test void overManyVolunteeringsEverybodyGoesAboutAsOften() {
+        java.util.Random rnd = new java.util.Random(5); int n = 60; double[] keen = new double[n]; int[] count = new int[n], yes = new int[n]; boolean[] last = new boolean[n];
         for (int i = 0; i < n; i++) keen[i] = 0.15 + 0.8 * rnd.nextDouble();
         for (int ev = 0; ev < 300; ev++) {
             List<Turn> in = new ArrayList<>();
-            for (int i = 0; i < n; i++) if (rnd.nextDouble() < keen[i]) { yes[i]++; in.add(t(i, rest[i], credits[i], i % 5 == 0 ? 50 : 0, "Z", "C" + i % 7, 2023 + i % 4, "N" + i)); }
-            Set<Long> go = new HashSet<>(ids(Allocator.turns(in, 8, 0), Outcome.SELECTED)); Arrays.fill(rest, false);
-            for (Turn x : in) { int i = (int) x.id(); if (go.contains(x.id())) { seats[i]++; credits[i] = 0; rest[i] = true; } else { credits[i] += Allocator.WAIT; longest[i] = Math.max(longest[i], credits[i] / Allocator.WAIT); } }
+            for (int i = 0; i < n; i++) if (rnd.nextDouble() < keen[i]) { yes[i]++; in.add(t(i, count[i], false, last[i], i % 5 == 0 ? 50 : 0, "Z", "C" + i % 7, 2023 + i % 4, "N" + i)); }
+            Set<Long> go = new HashSet<>(ids(Allocator.turns(in, 8, 0), Outcome.SELECTED)); Arrays.fill(last, false);
+            for (Long id : go) { int i = (int) (long) id; count[i]++; last[i] = true; }
         }
-        for (int i = 0; i < n; i++) { assertTrue(seats[i] >= 5, "student " + i + " went " + seats[i] + " times of " + yes[i]); assertTrue(longest[i] <= 8, "student " + i + " waited " + longest[i] + " times"); }
+        int most = Arrays.stream(count).max().orElse(0);                                    // 2,400 seats for 60 students: 40 each
+        for (int i = 0; i < n; i++) assertTrue(count[i] >= Math.min(most - 4, yes[i] * 0.85), "student " + i + " went " + count[i] + " times of " + yes[i] + ", the most was " + most);
+        assertTrue(most <= 45, "nobody runs away from the others: " + most);
     }
 
     @Test void fiveThousandStudentsAreInLineAtOnce() {
         java.util.Random rnd = new java.util.Random(1); List<Turn> all = new ArrayList<>();
-        for (int i = 0; i < 5000; i++) all.add(t(i, false, 0, rnd.nextInt(60), "Z" + i % 4, "C" + i % 160, 2023 + i % 4, "N" + i));
+        for (int i = 0; i < 5000; i++) all.add(t(i, i % 3, false, false, rnd.nextInt(60), "Z" + i % 4, "C" + i % 160, 2023 + i % 4, "N" + i));
         assertTimeout(java.time.Duration.ofSeconds(5), () -> assertEquals(5000, Allocator.line(all).size()));
     }
 

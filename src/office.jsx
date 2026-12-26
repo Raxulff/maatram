@@ -3,9 +3,9 @@ import { loc } from "./words/words.js";
 import { createPortal } from "react-dom";
 import { api, askConfirm, Failed, fresh, last, askText, downloadFile, ExcelButton, fmt, longDay, niceDay, Notice, pct, safeUrl, saveFile, showTick, shownEmail, Skeleton, useBackToClose } from "./shared.jsx";
 import { Shell, useHashTab } from "./shell.jsx";
-import { Badge, CAT_ICONS, contribMeta, Credit, DateTile, Ico, CountUp, DeleteAccount, EAGER, eagerName, Kpi, PageHead, Passbook, STATUS_TEXT, TickMark, YearSummary } from "./parts.jsx";
+import { Badge, CAT_ICONS, contribMeta, Count, DateTile, Ico, CountUp, DeleteAccount, EAGER, eagerName, Kpi, PageHead, STATUS_TEXT, TickMark, YearSummary } from "./parts.jsx";
 import OfficeVolunteering from "./office-events.jsx";
-import { CreditHero } from "./credits.jsx";
+import { Passbook } from "./turn.jsx";
 
 /* Everything for officials: anchors, zone in-charges and the Maatram office. Loaded only when an official signs in. */
 const Attendance = lazy(() => import("./attendance.jsx")), Practice = lazy(() => import("./practice.jsx"));
@@ -181,7 +181,7 @@ function StudentDirectory({ me }) {
   const all = rows || [];
   const list = all.filter(r => (st === "ALL" || r.status === st) &&
     words.every(w => `${r.name} ${shownEmail(r.email)} ${r.college} ${r.branch} ${r.degree} ${r.batch || ""} ${r.phone || ""}`.toLowerCase().includes(w)))
-    .sort((a, b) => (waited ? (b.credits ?? -1) - (a.credits ?? -1) || (b.asked ?? 0) - (a.asked ?? 0) : 0) || a.name.localeCompare(b.name));
+    .sort((a, b) => (waited ? (a.count ?? 1e6) - (b.count ?? 1e6) || (a.missed ?? 0) - (b.missed ?? 0) : 0) || a.name.localeCompare(b.name));
   const count = k => all.filter(r => k === "ALL" || r.status === k).length;
   return <>
     <PageHead art="people" kicker="Students" title="Your students" sub={`${scope} · ${rows ? `${all.length} student${all.length === 1 ? "" : "s"}${all.some(r => r.sample) ? `, ${all.filter(r => r.sample).length} of them samples` : ""} · ` : ""}tap a student to see their profile and contributions`}/>
@@ -192,13 +192,13 @@ function StudentDirectory({ me }) {
         <button type="button" role="tab" aria-selected={st === k} key={k} className={st === k ? "on" : ""} onClick={() => setSt(k)}>{label}<b>{count(k)}</b></button>)}</div>
       {rows === null ? (failed ? <Failed onRetry={load}/> : <Skeleton rows={6}/>) : list.length === 0 ? <p className="muted center">{q ? `No students match "${q}".` : "No students here yet."}</p> :
         <>
-          <div className="nu dirSort"><p className="muted resultCount">{list.length} student{list.length === 1 ? "" : "s"}{q || st !== "ALL" ? " found" : ""}</p>{all.some(r => r.credits != null) && <div className="seg" role="radiogroup" aria-label="Order">{[[false, "A to Z"], [true, "Waited longest"]].map(([k, t]) => <button type="button" role="radio" key={t} aria-checked={waited === k} onClick={() => setWaited(k)}>{t}</button>)}</div>}</div>
+          <div className="nu dirSort"><p className="muted resultCount">{list.length} student{list.length === 1 ? "" : "s"}{q || st !== "ALL" ? " found" : ""}</p>{all.some(r => r.count != null) && <div className="seg" role="radiogroup" aria-label="Order">{[[false, "A to Z"], [true, "Lowest count"]].map(([k, t]) => <button type="button" role="radio" key={t} aria-checked={waited === k} onClick={() => setWaited(k)}>{t}</button>)}</div>}</div>
           <ul className="rows dirList">{list.slice(0, limit).map(r => <li key={r.id}>
             <button type="button" className="dirRow" onClick={() => setOpenId(r.id)}>
               <span className="cAvatar">{r.name.split(" ").map(x => x[0]).slice(0, 2).join("").toUpperCase()}</span>
               <span className="rowMain grow"><strong>{r.name}{r.sample && <em className="sampleTag">Sample</em>}</strong>
                 <span className="muted">{[r.college, r.degree, r.branch].filter(v => v && v !== "Not provided").join(" · ")}{r.batch ? ` · Batch ${r.batch}` : ""}</span></span>
-              <span className="rowStats">{r.credits != null && <Credit n={r.credits}/>}<Badge tone={tone[r.status] || "neutral"}>{r.status === "PENDING" ? "WAITING" : r.status}</Badge><span className="muted">{r.verifiedContributions} accepted</span><span className="dirGo" aria-hidden="true">&rsaquo;</span></span>
+              <span className="rowStats">{r.count != null && <Count n={r.count}/>}<Badge tone={tone[r.status] || "neutral"}>{r.status === "PENDING" ? "WAITING" : r.status}</Badge><span className="muted">{r.verifiedContributions} accepted</span><span className="dirGo" aria-hidden="true">&rsaquo;</span></span>
             </button>
           </li>)}</ul>
           {list.length > limit && <button type="button" className="addPlace" onClick={() => setLimit(limit + 120)}>Show more ({list.length - limit} more)</button>}
@@ -309,8 +309,8 @@ function StudentProfileSheet({ id, me, onClose, onChanged, review = false, onDec
             </div>)}
           </>}
 
-          {d.account && <><h3 className="sheetH">Credits <small className="muted">the same page {d.name.split(" ")[0]} sees</small></h3>
-            <div className="nu"><CreditHero a={d.account} small/>{d.account.lines.length > 0 && <Passbook lines={d.account.lines} most={5}/>}</div></>}
+          {d.account && <><h3 className="sheetH">Turn and points <small className="muted">the same count {d.name.split(" ")[0]} sees</small></h3>
+            <div className="nu"><ul className="tnFacts"><li><b>{d.account.count}</b><span>{d.account.count === 1 ? "time there" : "times there"}{d.account.next ? `, with the seat at ${d.account.next}` : ""}</span></li><li><b>{d.account.points}</b><span>points{d.account.pointsHere > 0 ? `, ${d.account.pointsHere} of them for coming` : ""}</span></li>{d.account.noShows > 0 && <li className="bad"><b>{d.account.noShows}</b><span>{d.account.noShows === 1 ? "seat" : "seats"} missed</span></li>}</ul>{d.account.lines.length > 0 && <Passbook them lines={d.account.lines} most={5}/>}</div></>}
 
           <h3 className="sheetH">Volunteering <span className="countPill">{d.events.length}</span></h3>
           {d.events.length === 0 ? <p className="muted">Has not said yes to any volunteering yet.</p> :

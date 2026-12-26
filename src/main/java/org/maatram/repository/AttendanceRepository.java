@@ -27,10 +27,15 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
     List<Count> perStudent(AttendanceStatus status, Instant after);
     @org.springframework.data.jpa.repository.Query("select new org.maatram.repository.AttendanceRepository$Count(a.event.id, count(a)) from Attendance a where a.status = ?1 group by a.event.id")
     List<Count> perEvent(AttendanceStatus status);
-    /** Who had a seat somewhere and did not come. */
-    record Missed(Long studentId, Long eventId) {}
-    @org.springframework.data.jpa.repository.Query("select new org.maatram.repository.AttendanceRepository$Missed(a.student.id, a.event.id) from Attendance a where a.status = org.maatram.model.AttendanceStatus.ABSENT")
-    List<Missed> missed();
+    /** Who was there, and who had a seat and did not come (see TurnService). */
+    record Mark(Long studentId, Long eventId, String title, Instant startAt, AttendanceStatus status, Boolean home) {}
+    String MARKS = "select new org.maatram.repository.AttendanceRepository$Mark(a.student.id, e.id, e.title, e.startAt, a.status, e.privateVisit) from Attendance a join a.event e"
+            + " where a.status in (org.maatram.model.AttendanceStatus.PRESENT, org.maatram.model.AttendanceStatus.ABSENT) and ";
+    @org.springframework.data.jpa.repository.Query(MARKS + "e.practiceFrom is null")
+    List<Mark> marks();
+    /** The same inside one practice run. */
+    @org.springframework.data.jpa.repository.Query(MARKS + "e.practiceFrom = ?1")
+    List<Mark> marks(Instant practiceFrom);
     @EntityGraph(attributePaths = {"event", "student"}, type = EntityGraph.EntityGraphType.LOAD)
     List<Attendance> findByStudent(User student);
 }

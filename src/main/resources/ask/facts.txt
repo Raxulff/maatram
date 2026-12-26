@@ -6,34 +6,33 @@ THE PEOPLE
 FROM FREE DAYS TO THE CERTIFICATE
 1. Free days: a student taps the days they are free (30 days on one page, "every weekend" is one tap, exams or a trip home can be marked once) and how far they can go (5 km up to any distance, counted from home or college, whichever is nearer).
 2. Plan: the zone in-charge or the office takes a template, for example "Palm seed plantation", adds the place, sees how many verified students can come on each of the next 30 days and picks the day.
-3. Say yes: everybody it suits is told. The list has two parts, "on your free days" and "on other days"; what is too far is marked, not hidden. With "Say yes for me" the planner says yes for a student on free days that are close enough; they are told every time and can still say no. If too few say yes, other students who are free that day are asked once.
+3. Say yes: everybody it suits is told. The list has two parts, "on your free days" and "on other days"; what is too far is marked, not hidden. With "Say yes for me" the planner says yes for a student on free days that are close enough; they are told every time and can still say no. It is on for one week, then it turns off by itself; the day before there is a message, and "One more week" keeps it on. If too few say yes, other students who are free that day are asked once.
 4. Seats: given by the rule below. Everyone sees who said yes and their own place in the order, and reads in one sentence why they did or did not get a seat.
 5. Confirm: a seat is confirmed with "I'm coming", normally within 48 hours. A seat nobody confirms, or that is given back, goes to the next student by itself. Nobody holds two seats at the same time. There is a reminder the day before.
 6. At the venue: attendance opens by itself an hour before the start. One scan of the QR, or typing the 4 digits under it, and the student is present.
-7. After: it finishes by itself 3 hours after the end. Certificates, credits and the Excel report follow by themselves.
+7. After: it finishes by itself 3 hours after the end. Certificates, points, the count and the Excel report follow by themselves.
 
 WHO GETS A SEAT, EXACTLY ("equal chance", the normal rule)
-1. Whoever had a seat last time stands behind all the others. They still get a seat if one stays free.
-2. Most credits first.
-3. Same credits: the zones take turns, inside a zone the colleges take turns, inside a college the years take turns.
+1. The lowest count first. The count says how often a student was at a volunteering: 0 goes before 1, 1 before 2.
+2. The same count: whoever had a seat and did not come stands behind the others; then whoever was there last time lets the others go first.
+3. Still the same: the zones take turns, inside a zone the colleges take turns, inside a college the years take turns.
 4. Then more points. Then the name from A to Z.
-- If there is a seat for everybody who said yes, everybody goes and nothing happens to anybody's credits.
+- If too few say yes, the seats that stay free go to those who were there already.
 - Tried with 1,000 made-up students from 25 colleges and 50 seats: after 20 volunteering all 1,000 had been there once, nobody twice, and every college sent two students each time. By points alone it is the same 50 students every time and 950 never go.
-- For work that needs experience the zone in-charge can choose "More points first" for one volunteering.
+- For work that needs experience the zone in-charge can choose "More points first" for one volunteering. There whoever was there last time lets the others go first.
 
-CREDITS, EXACTLY
-- Everybody starts at 0. Credits are never below 0.
-- Said yes, got no seat: +10, the same for everybody.
-- Got a seat: back to 0, and at the next volunteering the others go first.
-- Had a seat and did not come: back to 0, and at the next two the others go first.
-- Seat for everybody, or gave the seat back in time: nothing changes.
-- Nobody needs credits to say yes. Points bring no credits, otherwise the same students would come back again and again.
-- Example: Arun is new and has 0. Says yes, no seat: 10. Again no seat: 20. Now Arun has the most credits and gets the seat: back to 0. Says yes again: a seat, or 10 more.
+THE COUNT, EXACTLY
+- Everybody starts at 0. It goes up by 1 every time the student comes, with or without a seat, also at a home visit. It never goes down.
+- A seat at a volunteering that is still to come counts already, so nobody gets two seats before the others have one.
+- Said yes, got no seat, or gave the seat back in time: nothing changes.
+- Had a seat and did not come: the count stays the same, no points, and others with the same count go first until the student comes again.
+- Nobody needs a count or points to say yes. There are no credits; an older version of the planner had them.
+- Example: Arun is new and has 0. Arun gets a seat and comes: 1. Now everybody who still has 0 goes first. When all have 1, it is Arun's turn again.
 
 HOME VISITS (physical verification)
 - One home, one student. Students can say yes for two hours. Then whoever lives nearest is asked and has one hour to answer, never at night. No answer: the next nearest is asked by itself. The zone in-charge sees who was asked, can call them, or ask the next one at once.
 - Only the student who said "I'm coming" sees the address, and it is gone from the phone when the visit is over. It is not in lists, messages, files or other officials' pages.
-- Home visits use no credits and bring none.
+- A home visit counts like any other volunteering: the count goes up by 1, and there are 15 points. Whoever did the last home visit is asked after the others.
 
 ATTENDANCE
 - The QR changes every 20 seconds, is signed by the server and stops working after two minutes, so an old photo does not work. A student helper can show it to others but cannot mark anybody.
@@ -44,7 +43,8 @@ CERTIFICATES, REPORTS, POINTS
 - Everybody who came gets a certificate (PDF). Its QR opens a page that says whether it is real. If attendance is corrected afterwards, a wrong certificate stops being valid.
 - Excel: students, one student's record, seat list, attendance, report after each volunteering.
 - The page /impact shows what the students did together. Only checked work counts, and real people and sample students are never mixed.
-- Points: physical verification 10, tele-verification 3, school visit 10, palm seed plantation 10, other volunteering 15. They come from volunteering outside the planner that a student claimed and an official checked. Volunteering attended through this planner brings no points.
+- Points show what a student did; they never beat a lower count, and only decide between students who are level in everything else. Coming to a Maatram volunteering brings 5 points, and the work brings more. Together: tele-verification 8 (5 + 3), palm seed plantation 15 (5 + 10), school visit 15 (5 + 10), home visit 15 (5 + 10), other volunteering 20 (5 + 15).
+- Volunteering outside the planner that a student claimed and an official checked brings the points of the work alone: tele-verification 3, palm seeds, school visit and physical verification 10, other 15.
 
 NEW STUDENTS
 - Sign up in four short steps. The anchor of the college checks one student at a time. Only checked students can say yes.
@@ -56,13 +56,13 @@ PRIVACY AND SAFETY
 
 HOW IT IS BUILT
 - Website: React 19 with Vite, on Vercel. It keeps its files on the phone, so it opens fast and also without internet.
-- Server: Java 17 with Spring Boot 3.3, on Render. A request goes through a sign-in check, then a controller (what is asked), then a service (the rules), then a repository (the database). The important services: AllocationService with Allocator (seats), CreditService (credits), AttendanceService with AttendanceCodes (QR), HomeVisitService (home visits), EventAutomation (what happens by itself, looked at every minute), CertificateService, AskService (this helper).
+- Server: Java 17 with Spring Boot 3.3, on Render. A request goes through a sign-in check, then a controller (what is asked), then a service (the rules), then a repository (the database). The important services: AllocationService with Allocator (seats), TurnService (the count), AttendanceService with AttendanceCodes (QR), HomeVisitService (home visits), EventAutomation (what happens by itself, looked at every minute), CertificateService, AskService (this helper).
 - Database: PostgreSQL. Excel files are made with Apache POI. Phone alerts use free Web Push.
-- AI: a small neural network of the team answers the questions on /ask. It learned more than 900 questions in English and Tamil, runs in the browser without internet, and picks from answers the team wrote. If the server has a key, Claude by Anthropic answers instead and can say more. Neither of them decides anything.
-- More than 120 automatic tests check seats, credits, attendance, home visits, certificates and who may see what.
+- AI: a small neural network of the team answers the questions on /ask. It learned more than 1,000 questions in English and Tamil, runs in the browser without internet, and picks from answers the team wrote. If the server has a key, Claude by Anthropic answers instead and can say more. Neither of them decides anything.
+- More than 160 automatic tests check seats, points, attendance, home visits, certificates and who may see what.
 
 THE PRACTICE RUN ("Show how it works")
-- An official starts it. It tells one volunteering as a story in ten steps: plan, send, check, say yes, seats, coming, attendance, certificate, credits, next turn. 18 sample students take part, and everybody in the room can join with a phone. It runs through the same code as a real volunteering, counts for nobody and is deleted afterwards. After three volunteering everybody had a turn.
+- An official starts it. It tells one volunteering as a story in ten steps: plan, send, check, say yes, seats, coming, attendance, certificate, count, next turn. 18 sample students take part, and everybody in the room can join with a phone. It runs through the same code as a real volunteering, counts for nobody and is deleted afterwards. After three volunteering everybody had a turn.
 
 WHAT IS NOT THERE YET
 - No alerts on WhatsApp or by text message (text messages cost money). Free days are not yet taken from a college timetable. The officials' pages are only in English.

@@ -29,8 +29,12 @@ public class Availability {
     private Double nowLat;
     private Double nowLng;
     private Instant nowAt;
-    /** "Join automatically": enter every open event on a free day within range. */
+    /** "Say yes for me": enter every open volunteering on a free day within range. */
     private Boolean autoJoin;
+    /** It is on for a week at a time: the last day of it. Then it turns off by itself, unless the student wants one more week. */
+    private LocalDate autoUntil;
+    /** When the student was told that it turns off the next day. Empty again with every new week. */
+    private Instant autoToldAt;
     @Enumerated(EnumType.STRING) private Eagerness autoEagerness;
     /** Weekdays the student is always free, e.g. "SATURDAY,SUNDAY". Null or empty = none. */
     @Column(length = 60) private String repeatDays;
@@ -51,6 +55,10 @@ public class Availability {
     public Double getNowLng() { return nowLng; } public void setNowLng(Double v) { nowLng = v; }
     public Instant getNowAt() { return nowAt; } public void setNowAt(Instant v) { nowAt = v; }
     public Boolean getAutoJoin() { return autoJoin; } public void setAutoJoin(Boolean v) { autoJoin = v; }
+    public LocalDate getAutoUntil() { return autoUntil; } public void setAutoUntil(LocalDate v) { autoUntil = v; }
+    public Instant getAutoToldAt() { return autoToldAt; } public void setAutoToldAt(Instant v) { autoToldAt = v; }
+    /** Does the app say yes for this student today? Never after the last day, even when nobody has switched it off yet. */
+    public boolean autoOn(LocalDate today) { return Boolean.TRUE.equals(autoJoin) && (autoUntil == null || !autoUntil.isBefore(today)); }
     public Eagerness getAutoEagerness() { return autoEagerness; } public void setAutoEagerness(Eagerness v) { autoEagerness = v; }
     public String getRepeatDays() { return repeatDays; } public void setRepeatDays(String v) { repeatDays = v; }
     public Instant getLastNudgeAt() { return lastNudgeAt; } public void setLastNudgeAt(Instant v) { lastNudgeAt = v; }

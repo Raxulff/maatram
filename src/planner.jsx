@@ -199,6 +199,9 @@ export default function Planner({ onOpen }) {
     {doubt.map(e => <section className="card doubt" key={e.id}><p>You {hasSeat(e) ? "have a seat at" : "said yes to"} <b>{e.title}</b> on <b>{niceDay(evDays(e)[0])}</b>, but that is not one of your free days.</p>
       <div><button type="button" className="b dark" onClick={() => change(p => evDays(e).forEach(d => { if (d >= today && d <= last) setDay(p, d, true); }))}>I'll come</button><button type="button" className="b light" onClick={() => cannotCome(e)}>I can't come</button></div></section>)}
 
+    {endsSoon(data) && <section className="card doubt"><p><b>Say yes for me</b> turns off {data.autoUntil > today ? "tomorrow night" : "tonight"}. Do you want one more week?</p>
+      <div><button type="button" className="b gold" onClick={async () => { try { const v = await sayYesForMe({ week: true }); setData(d => ({ ...d, ...v })); tell(v); } catch (e) { snack(e.message); } }}>One more week</button></div></section>}
+
     <div className="planCols">
       <section className="card planCal" aria-label="Your free days">
         <div className="planTop"><h2>{dayOf(today + "T12:00:00")} {monOf(today + "T12:00:00")[0] + monOf(today + "T12:00:00").slice(1).toLowerCase()} to {dayOf(last + "T12:00:00")} {monOf(last + "T12:00:00")[0] + monOf(last + "T12:00:00").slice(1).toLowerCase()}</h2><Saved state={state}/></div>
@@ -283,17 +286,26 @@ function Reach({ data, events, boxRef, onSaved }) {
   </section>;
 }
 
-/** The app says yes for the student. They are told each time and can still say no. */
+/** Tells the server: the switch on or off, or one more week. Used by the card, by the reminder on top and by the pop-up. */
+export async function sayYesForMe(body) {
+  const v = await api("/api/student/auto", { method: "PUT", body: JSON.stringify(body) });
+  if (!v.joined?.length) showTick(!v.autoJoin ? "You answer yourself" : body.week ? `On until ${niceDay(v.autoUntil)}` : "We say yes for you, for one week");
+  return v;
+}
+/** Does it turn off today or tomorrow? */
+const endsSoon = data => !!data.autoJoin && !!data.autoUntil && data.autoUntil <= addDays(data.from, 1);
+/** The app says yes for the student, for one week at a time. They are told each time and can still say no. */
 function SayYes({ data, onSaved, needRange }) {
   const [busy, setBusy] = useState(false), on = !!data.autoJoin;
-  async function flip() {
-    if (!on && data.travelKm == null) { needRange(); return; }
+  async function send(body) {
+    if (body.on && data.travelKm == null) { needRange(); return; }
     setBusy(true);
-    try { const v = await api("/api/student/auto", { method: "PUT", body: JSON.stringify({ on: !on }) }); onSaved(v); if (!v.joined?.length) showTick(on ? "You answer yourself" : "We say yes for you"); }
-    catch (e) { snack(e.message); } finally { setBusy(false); }
+    try { onSaved(await sayYesForMe(body)); } catch (e) { snack(e.message); } finally { setBusy(false); }
   }
-  return <section className="card sayYes"><div><h2>Say yes for me</h2><p className="dim">{on ? "On. When something is on a free day and close enough, we say yes for you and tell you. You can still say no." : "When something is on a free day and close enough, we say yes for you and tell you. You can still say no."}</p></div>
-    <button type="button" role="switch" aria-checked={on} aria-label="Say yes for me" className="sw" disabled={busy} onClick={flip}><i/></button></section>;
+  return <section className="card sayYes"><div><h2>Say yes for me</h2><p className="dim">When something is on a free day and close enough, we say yes for you and tell you. You can still say no.</p></div>
+    <button type="button" role="switch" aria-checked={on} aria-label="Say yes for me" className="sw" disabled={busy} onClick={() => send({ on: !on })}><i/></button>
+    {on && data.autoUntil && <div className="yesWeek"><p>On until <b>{niceDay(data.autoUntil)}</b>. Then it turns off by itself.</p>{data.autoMore && <button type="button" className={`b ${endsSoon(data) ? "gold" : "light"}`} disabled={busy} onClick={() => send({ week: true })}>One more week</button>}</div>}
+    {!on && <p className="yesWeek dim">It stays on for one week.</p>}</section>;
 }
 
 /* For the office, while planning: on which day can the most students come? */

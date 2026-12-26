@@ -19,16 +19,15 @@ public final class TurnShow {
 
     public static Show run(int seats) {
         Random rnd = new Random(2026); int n = STUDENTS;
-        int[] points = new int[n], credits = new int[n], went = new int[n]; String[] name = new String[n]; boolean[] rest = new boolean[n];
+        int[] points = new int[n], went = new int[n]; String[] name = new String[n]; boolean[] last = new boolean[n];
         for (int i = 0; i < n; i++) { points[i] = rnd.nextInt(10) < 6 ? 0 : POINTS[6 + rnd.nextInt(POINTS.length - 6)]; name[i] = "" + (char) ('A' + rnd.nextInt(26)) + (char) ('a' + rnd.nextInt(26)) + i; }
         List<int[]> turns = new ArrayList<>(); int left = n;
         while (left > 0 && turns.size() < MOST) {
             List<Turn> all = new ArrayList<>(n);
-            for (int i = 0; i < n; i++) all.add(new Turn(i, rest[i], credits[i], points[i], "Zone", "C" + i / (YEARS * EACH), i % (YEARS * EACH) / EACH, name[i]));
+            for (int i = 0; i < n; i++) all.add(new Turn(i, went[i], false, last[i], points[i], "Zone", "C" + i / (YEARS * EACH), i % (YEARS * EACH) / EACH, name[i]));
             int[] go = Allocator.line(all).stream().limit(seats).mapToInt(t -> (int) t.id()).toArray(); boolean[] in = new boolean[n];
             for (int i : go) { in[i] = true; if (went[i]++ == 0) left--; }
-            for (int i = 0; i < n; i++) credits[i] = in[i] ? 0 : credits[i] + Allocator.WAIT;
-            rest = in; turns.add(go);
+            last = in; turns.add(go);
         }
         int[] top = java.util.stream.IntStream.range(0, n).boxed().sorted(Comparator.comparingInt((Integer i) -> points[i]).reversed().thenComparing(i -> i)).limit(seats).mapToInt(i -> i).toArray();
         return new Show(n, COLLEGES, YEARS, seats, turns, Collections.nCopies(turns.size(), top), Arrays.stream(went).max().orElse(0));

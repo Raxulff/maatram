@@ -298,7 +298,7 @@ public class EventService {
             m.put("rank", a.getPriorityRank()); m.put("spoc", spocs.contains(a.getStudent().getId()));
             m.put("confirmed", a.isConfirmed()); m.put("confirmBy", a.getConfirmBy());
             m.put("confirmedAt", a.getConfirmedAt()); m.put("lateDrop", a.isLateDrop()); m.put("releasedAt", a.getReleasedAt());
-            CreditService.put(m, accounts.get(a.getStudent().getId())); m.put("why", SeatReason.read(a));
+            TurnService.put(m, accounts.get(a.getStudent().getId())); m.put("why", SeatReason.read(a));
             if (a.getStatus() == ApplicationStatus.SELECTED || a.getReleasedAt() != null) m.put("phone", p == null ? null : p.getPhone());        // for a call when somebody does not answer
             out.add(m);
         }
@@ -314,9 +314,9 @@ public class EventService {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false) private HomeVisitService homeVisits;
     @org.springframework.beans.factory.annotation.Autowired(required = false) private HomeVisitRepository homeVisitRepo;
-    @org.springframework.beans.factory.annotation.Autowired private CreditService credits;
-    private StudentEventView view(Event e, EventApplication a, User student) { return view(e, a, student, availability.planOf(student), attendanceRepo.findByEventAndStudent(e, student).map(Attendance::completed).orElse(false), credits.own(student, applications.findByStudent(student))); }
-    private StudentEventView view(Event e, EventApplication a, User student, AvailabilityService.Plan plan, boolean present, CreditService.Own own) {
+    @org.springframework.beans.factory.annotation.Autowired private TurnService turns;
+    private StudentEventView view(Event e, EventApplication a, User student) { return view(e, a, student, availability.planOf(student), attendanceRepo.findByEventAndStudent(e, student).map(Attendance::completed).orElse(false), turns.own(student, applications.findByStudent(student))); }
+    private StudentEventView view(Event e, EventApplication a, User student, AvailabilityService.Plan plan, boolean present, TurnService.Own own) {
         String fit = AvailabilityService.fit(plan.days(), AvailabilityService.days(e.getStartAt(), e.getEndAt()));
         var reach = AvailabilityService.reach(plan.days(), plan.college(), e);
         boolean mine = a != null && a.getStatus() == ApplicationStatus.SELECTED;
@@ -327,9 +327,9 @@ public class EventService {
         Boolean within = reach == null ? null : !reach.tooFar();
         String venue = place != null ? place.venue() : e.getVenue(), link = place != null ? place.link() : e.getLocationLink();
         Double km = hide ? null : place != null && place.km() != null ? place.km() : reach == null ? null : reach.distanceKm();
-        // before the seats are given: do the others go first this time, and what does a yes bring?
+        // before the seats are given: where does the student stand, and what does coming bring?
         boolean open = e.getStatus() == EventStatus.PUBLISHED || e.getStatus() == EventStatus.APPLICATIONS_CLOSED;
-        CreditService.Account mineNow = open ? own.at(e) : null;
+        TurnService.Account mineNow = open ? own.at(e) : null;
         return new StudentEventView(e.getId(), e.getTitle(), e.getDescription(), venue, e.getZone(), link, e.getStartAt(),
                 e.getEndAt(), e.getApplyDeadline(), e.getStatus().name(),
                 a == null ? null : a.getResponse().name(), a == null ? null : a.getStatus().name(),
@@ -341,7 +341,7 @@ public class EventService {
                 a == null || a.getConfirmedAt() != null ? null : a.getConfirmBy(), a != null && a.isConfirmed(), a != null && a.isLateDrop(),
                 e.homeVisit(), within, e.getPriority(), mine ? 0 : allocation.openSeats(e), clash, SeatReason.read(a), e.practice(), present,
                 place == null ? null : place.state(), mineNow == null || mineNow.rest() == null ? null : mineNow.rest().title(), mineNow != null && mineNow.rest() != null && mineNow.rest().missed(),
-                mineNow == null ? null : mineNow.credits(), mineNow == null || e.homeVisit() ? 0 : org.maatram.allocation.Allocator.WAIT,
+                mineNow == null ? null : mineNow.count(), mineNow == null ? null : mineNow.next(), mineNow != null && mineNow.missed() > 0, e.practice() || e.getStatus() == EventStatus.COMPLETED && !present ? 0 : TurnService.worth(e),
                 a != null && a.getReleasedAt() != null && a.getStatus() == ApplicationStatus.WITHDRAWN);
     }
 
@@ -430,7 +430,7 @@ public class EventService {
         for (Attendance a : attendanceRepo.findByStudent(student)) if (a.completed()) { there.add(a.getEvent().getId()); if (listed.add(a.getEvent().getId())) visible.add(a.getEvent()); }        // came without a seat and was added at the venue
         visible.sort(Comparator.comparing(Event::getStartAt));
         List<StudentEventView> out = new ArrayList<>();
-        var plan = availability.planOf(student); var own = credits.own(student, new ArrayList<>(mine.values()));
+        var plan = availability.planOf(student); var own = turns.own(student, new ArrayList<>(mine.values()));
         for (Event e : visible) out.add(view(e, mine.get(e.getId()), student, plan, there.contains(e.getId()), own));
         return out;
     }

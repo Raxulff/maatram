@@ -18,7 +18,8 @@ import java.util.*;
  *  - seats: remind students to confirm, give unconfirmed seats to the waitlist, send the day-before reminder;
  *  - empty seats: ask students who are free that day, by day only (see SeatFiller);
  *  - event day: open attendance an hour before the start, complete the event 3 hours after the end;
- *  - weekly: nudge verified students who have no free day in the next two weeks.
+ *  - weekly: nudge verified students who have no free day in the next two weeks;
+ *  - "Say yes for me": tell the student a day before it turns off, and turn it off after its week.
  * Switch off with maatram.automation.enabled=false (the tests call the methods directly).
  */
 @Service
@@ -62,8 +63,10 @@ public class EventAutomation {
         run("practice", practice::clearOld);
         if (daytime()) run("ask", this::askFree);
         run("nudge", this::nudgeFreeDays);
+        run("yes-weeks", () -> autoJoin.weeks(Ist.today(), daytime()));
     }
 
+    @org.springframework.beans.factory.annotation.Autowired private AutoJoinService autoJoin;
     @org.springframework.beans.factory.annotation.Autowired private PracticeService practice;
     private interface Job { int run(); }
     private void run(String name, Job job) {

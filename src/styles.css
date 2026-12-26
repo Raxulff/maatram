@@ -1061,7 +1061,7 @@ body { background:var(--bg) !important; }
 .annKicker { margin:0; font-size:12px; font-weight:800; letter-spacing:.1em; text-transform:uppercase; color:#9a7400; }
 .annCard h3 { margin:6px 0 4px; font-family:"Fraunces Variable", serif; font-size:24px; }
 .annMsg { margin:8px 0 10px; font-size:16px; line-height:1.5; white-space:pre-wrap; } .annMsg.big { font-size:17px; font-weight:600; }
-.annBtns { display:flex; gap:10px; justify-content:center; margin-top:18px; flex-wrap:wrap; } .annBtns > * { flex:1; min-width:140px; }
+.annBtns { display:flex; gap:10px; justify-content:center; margin-top:18px; flex-wrap:wrap; } .annBtns > * { flex:1; min-width:140px; } .annBtns .joinBtn { height:auto; min-height:54px; padding:8px 12px !important; line-height:1.25; }
 /* attendance: just present or absent */
 /* the event page's back bar must never sit under the menu: while an event is open the menu scrolls away */
 .profXl { margin:0 0 14px !important; }
@@ -1361,7 +1361,3 @@ body { background:var(--bg) !important; }
 
 /* v33: who gets seats first (zone in-charge choice per volunteering) */
 
-/* v34: fair-share credits */
-.credit { flex:none; display:inline-block; padding:3px 9px; border-radius:999px; background:#f4efe2; border:1px solid #ddd2b8; font-size:12.5px; font-weight:800; color:#54492f; }
-.credit.up { background:#e8f7ee; border-color:#9fd8b4; color:#155c33; }
-.credit.down { background:#fff1e6; border-color:#f0c39a; color:#7d420f; }

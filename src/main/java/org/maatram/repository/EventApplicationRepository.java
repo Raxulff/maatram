@@ -21,16 +21,15 @@ public interface EventApplicationRepository extends JpaRepository<EventApplicati
     List<EventApplication> findByLateDropTrue();
     @EntityGraph(attributePaths = {"student", "event"}, type = EntityGraph.EntityGraphType.LOAD)
     List<EventApplication> findByReportCountIsNotNull();
-    /** One line per student and volunteering whose seats were given: what it did to the credits (see CreditService). */
-    record SeatHistory(Long eventId, Long studentId, org.maatram.model.ApplicationStatus status, Boolean lateDrop, Integer rank, Integer credit, Boolean home, java.time.Instant at) {}
-    String HISTORY = "select new org.maatram.repository.EventApplicationRepository$SeatHistory(e.id, a.student.id, a.status, a.lateDrop, a.priorityRank, a.credit, e.privateVisit, coalesce(e.seatsAt, e.applyDeadline))"
-            + " from EventApplication a join a.event e where e.status in ?1 and ";
-    @org.springframework.data.jpa.repository.Query(HISTORY + "e.practiceFrom is null")
-    List<SeatHistory> seatHistory(java.util.Collection<org.maatram.model.EventStatus> statuses);
+    /** One line for every seat somebody has or had (see TurnService). status is not SELECTED when it was given back on the last day. */
+    record Seat(Long studentId, Long eventId, String title, java.time.Instant startAt, org.maatram.model.EventStatus event, org.maatram.model.ApplicationStatus status, Boolean home) {}
+    String SEATS = "select new org.maatram.repository.EventApplicationRepository$Seat(a.student.id, e.id, e.title, e.startAt, e.status, a.status, e.privateVisit) from EventApplication a join a.event e"
+            + " where e.status in ?1 and (a.status = org.maatram.model.ApplicationStatus.SELECTED or a.lateDrop = true) and ";
+    @org.springframework.data.jpa.repository.Query(SEATS + "e.practiceFrom is null")
+    List<Seat> seats(java.util.Collection<org.maatram.model.EventStatus> statuses);
     /** The same inside one practice run. */
-    @org.springframework.data.jpa.repository.Query(HISTORY + "e.practiceFrom = ?2")
-    List<SeatHistory> seatHistory(java.util.Collection<org.maatram.model.EventStatus> statuses, java.time.Instant practiceFrom);
-    List<EventApplication> findByCreditIsNullAndEvent_StatusIn(java.util.Collection<org.maatram.model.EventStatus> statuses);
+    @org.springframework.data.jpa.repository.Query(SEATS + "e.practiceFrom = ?2")
+    List<Seat> seats(java.util.Collection<org.maatram.model.EventStatus> statuses, java.time.Instant practiceFrom);
     /** The numbers of every volunteering in one question: who said yes, has a seat, confirmed it, still has to, and is waiting. */
     record Numbers(Long eventId, Long yes, Long seated, Long confirmed, Long awaiting, Long waiting) {}
     @org.springframework.data.jpa.repository.Query("select new org.maatram.repository.EventApplicationRepository$Numbers(a.event.id, sum(case when a.response = org.maatram.model.ApplicationResponse.ACCEPTED then 1L else 0L end),"

@@ -25,11 +25,12 @@ public class AvailabilityController {
         return m;
     }
 
-    /** Switch "join automatically" on or off, with the eagerness to use. */
+    /** "Say yes for me": on for a week, off, or one more week. */
     @PutMapping("/api/student/auto")
     @PreAuthorize("hasRole('STUDENT')")
     public Map<String, Object> auto(Authentication auth, @RequestBody AvailabilityService.AutoRequest r) {
-        User u = me(auth); return withAutoJoin(u, service.saveAuto(u, r));
+        User u = me(auth); var saved = service.saveAuto(u, r); autoJoin.answered(u);
+        return withAutoJoin(u, saved);
     }
 
     @GetMapping("/api/student/availability")

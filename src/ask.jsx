@@ -12,7 +12,7 @@ import "./ask.css";
 /* Judges and guests ask how the planner works. Our own small AI answers: a neural network that we trained with more than 900 questions (ask-brain.js).
    It runs right here in the browser, free and without internet, and picks from the answers of the team (answers.json). If the server has a key for
    Claude (see AskService), Claude answers instead and can say more. Neither of them knows a real student or decides anything. */
-const byId = id => PREPARED.find(p => p.id === id), LIST = PREPARED.filter(p => !p.hidden), START = ["what", "seats", "credits", "home", "code", "solves"], pause = ms => new Promise(r => setTimeout(r, ms));
+const byId = id => PREPARED.find(p => p.id === id), LIST = PREPARED.filter(p => !p.hidden), START = ["what", "seats", "points", "home", "code", "solves"], pause = ms => new Promise(r => setTimeout(r, ms));
 let brainWait; const getBrain = () => brainWait ??= import("./ask-model.json").then(m => brain(m.default));
 /** What our AI thinks: the answers that fit, best first. From SURE on it answers, below that it asks back. */
 const SURE = .2, tamil = t => /[\u0B80-\u0BFF]/.test(t);
@@ -105,5 +105,5 @@ export function AskPage() {
 export function AskPanel({ onClose, ...rest }) {
   useEffect(() => { const esc = e => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }; document.addEventListener("keydown", esc, true); return () => document.removeEventListener("keydown", esc, true); }, []);
   return <aside className="nu askPanel" role="dialog" aria-label="Ask the AI"><header><b><Ico n="spark"/>Ask the AI</b><button type="button" className="x" aria-label="Close" onClick={onClose}>&#10005;</button></header>
-    <Chat start={["seats", "credits", "points"]} {...rest}><p className="askLead">Ask about what you see on the screen.</p></Chat></aside>;
+    <Chat start={["seats", "count", "points"]} {...rest}><p className="askLead">Ask about what you see on the screen.</p></Chat></aside>;
 }

@@ -38,7 +38,7 @@ const ICONS = {
   staff: "M12 3l2.4 4.9 5.4.8-3.9 3.8.9 5.4L12 15.3 7.2 17.9l.9-5.4L4.2 8.7l5.4-.8L12 3Z",
   events: "M12 21v-9.5M12 12c0-4.4-3-6.8-8-6.8 0 4.6 3 6.8 8 6.8Zm0 3c0-3.4 2.6-5.6 7.5-5.6 0 3.6-2.6 5.6-7.5 5.6Z",
   reports: "M4 20V10m6 10V4m6 16v-7m4 7H2",
-  credits: "M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17ZM12 7.8v8.4M9.6 10.2 12 7.8l2.4 2.4",
+  turn: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM2.7 20a6.3 6.3 0 0 1 12.6 0M17.5 8.5 21 12l-3.5 3.5",
   contribution: "M12 21s-7-4.4-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.6-9 9-9 9Z",
   availability: "M8 3v3M16 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm4 9.5 2 2 4-4",
   attendance: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2.4v2.4H14zM17.6 17.6H20V20h-2.4zM14 20h.6M20 14h-.6",
@@ -66,7 +66,7 @@ function Bell({ onOpen }) {
   const tell = path => api(path, { method: "POST", quiet: true }).then(load).catch(() => {});
   function pick(n) {
     if (!n.readAt) { setData(d => ({ unread: Math.max(0, d.unread - 1), items: d.items.map(x => x.id === n.id ? { ...x, readAt: "now" } : x) })); tell(`/api/notifications/${n.id}/read`); }
-    if (n.eventId) { setOpen(false); onOpen?.(n); }
+    if (n.eventId || /^AUTO_(ENDS|OFF)$/.test(n.type || "")) { setOpen(false); onOpen?.(n); }
   }
   return <div className="bell" ref={box}>
     <button type="button" className="bellBtn" aria-label={`Notifications, ${data.unread} unread`} aria-expanded={open} onClick={() => { setOpen(!open); if (!open) load(); }}>

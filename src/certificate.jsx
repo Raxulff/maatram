@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { api, saveFile, snack, showTick } from "./shared.jsx";
+import { Ico, points } from "./parts.jsx";
 import { qrModules } from "./qr.jsx";
 import logoUrl from "./assets/maatram-logo.png";
 import "./show.css";
@@ -87,7 +88,7 @@ export function MyCertificate({ ev }) {
       if (share && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: "My Maatram certificate" }); else { saveFile(f, f.name); showTick("Certificate saved"); }
     } catch (e) { if (e?.name !== "AbortError") snack(e.message || "Please try again."); } finally { setBusy(false); }
   }
-  return <section className="card certCard"><h2>Your certificate</h2><div className="certPaper"><Paper c={c}/></div><p className="dim">{c.sample ? "A sample from the practice run. A real one has no red stamp." : "The QR on it proves that it is real."}</p>
+  return <section className="card certCard"><h2>Your certificate</h2>{ev.worth > 0 && <p className="deal"><Ico n="medal"/><span>Thank you for coming! You got <b>{points(ev.worth)}</b>.</span></p>}<div className="certPaper"><Paper c={c}/></div><p className="dim">{c.sample ? "A sample from the practice run. A real one has no red stamp." : "The QR on it proves that it is real."}</p>
     <div className="do"><button type="button" className="b gold big" disabled={busy} onClick={() => get(false)}>{busy ? "One moment…" : "Download (PDF)"}</button>{canShare && <button type="button" className="b light" disabled={busy} onClick={() => get(true)}>Share</button>}</div></section>;
 }
 

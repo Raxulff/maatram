@@ -27,7 +27,7 @@ class HomeVisitTest {
     @Autowired StudentProfileRepository profiles;
     @Autowired JwtService jwt;
     @Autowired EventRepository events; @Autowired EventApplicationRepository apps; @Autowired AvailabilityRepository plans; @Autowired NotificationRepository notes; @Autowired CollegeRepository colleges; @Autowired AttendanceRepository marks;
-    @Autowired org.maatram.service.AllocationService allocation; @Autowired org.maatram.service.EventAutomation automation; @Autowired org.maatram.service.AttendanceService attendance; @Autowired org.maatram.service.CreditService credits;
+    @Autowired org.maatram.service.AllocationService allocation; @Autowired org.maatram.service.EventAutomation automation; @Autowired org.maatram.service.AttendanceService attendance; @Autowired org.maatram.service.TurnService turns;
 
     private User user(Role r, boolean verified) {
         User u = new User(UUID.randomUUID() + "@t.local"); u.setRole(r); u = users.save(u);
@@ -121,6 +121,7 @@ class HomeVisitTest {
     private String body(MockHttpServletRequestBuilder b, User u) throws Exception { return mvc.perform(as(b, u)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(); }
 
     @Test
+    @SuppressWarnings("unchecked")
     void theNearestGoesAndSilencePassesItOnWithoutEverShowingTheAddress() throws Exception {
         String key = UUID.randomUUID().toString().substring(0, 8); zone = "Zone " + key; college = "College " + key; colleges.save(new College(college, zone));
         User lead = user(Role.ZONE_INCHARGE, false); lead.setZone(zone); users.save(lead); User anchor = user(Role.ANCHOR, false); anchor.setCollege(college); users.save(anchor);
@@ -129,7 +130,7 @@ class HomeVisitTest {
         assertFalse(body(get("/api/student/events"), close).contains("Secret"));
         allocation.run(lead, e.getId());
         // the nearest is asked, for an hour at most, and knows how far it is but not where
-        assertTrue(app(e, close).isAwaitingConfirm()); assertEquals(ApplicationStatus.WAITLISTED, app(e, middle).getStatus()); assertEquals(0, app(e, close).getCredit(), "a home visit uses no credits");
+        assertTrue(app(e, close).isAwaitingConfirm()); assertEquals(ApplicationStatus.WAITLISTED, app(e, middle).getStatus());
         assertTrue(app(e, close).getConfirmBy().isBefore(Instant.now().plus(11, ChronoUnit.HOURS)));
         mvc.perform(as(get("/api/student/events"), close)).andExpect(jsonPath("$[0].address").value("ASKED")).andExpect(jsonPath("$[0].distanceKm").value(org.hamcrest.Matchers.closeTo(1, .1))).andExpect(jsonPath("$[0].why.by").value("NEAR"));
         for (User u : List.of(close, middle, far)) { assertFalse(body(get("/api/student/events"), u).contains("Secret")); assertFalse(body(get("/api/student/today"), u).contains("Secret")); }
@@ -159,7 +160,8 @@ class HomeVisitTest {
         assertTrue(notes.findByUserIdOrderByIdDesc(lead.getId()).get(0).getMessage().startsWith("Far says the visit is done: "));
         attendance.manual(lead, e.getId(), far.getId(), null, AttendanceStatus.PRESENT, null, null); attendance.complete(lead, e.getId());
         mvc.perform(as(get("/api/student/events"), far)).andExpect(jsonPath("$[0].address").value("GONE")); assertFalse(body(get("/api/student/events"), far).contains("Secret"));
-        assertFalse(body(get("/api/student/today"), far).contains("Secret")); assertEquals(0, credits.book(far).get("asked"), "home visits leave the credits alone");
+        assertFalse(body(get("/api/student/today"), far).contains("Secret")); assertEquals(1, turns.book(far).get("count"), "a home visit counts like any other"); assertEquals(15, turns.book(far).get("points"));
+        assertEquals("Home visit", ((List<java.util.Map<String, Object>>) turns.book(far).get("lines")).get(0).get("title"));
 
         // the next visit: whoever did the last one stands behind the others, also when they live nearer
         Event next = visit(lead, 80); yes(next, far, middle); EventApplication m = app(next, middle); allocation.run(lead, next.getId());

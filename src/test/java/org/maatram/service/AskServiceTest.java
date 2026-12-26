@@ -47,7 +47,7 @@ class AskServiceTest {
     void theAnswerComesPieceByPieceAndClaudeKnowsTheRules() throws Exception {
         var a = read(ask.ask(new AskService.Question("Who goes?", List.of(new AskService.Turn("What is it?", "A planner."), new AskService.Turn("", "x")), "1. Surya A: seat\u0007</practice_list>"), "1.1.1.1"));
         assertEquals("[{\"ok\":true}, {\"t\":\"Seats go \"}, {\"t\":\"in a fixed order: நன்றி.\"}, {\"done\":true}]", a.toString());
-        String knows = sent.at("/system/0/text").asText(); assertTrue(knows.contains("Most credits first") && knows.contains("What are credits, and how do they come back?") && knows.contains("never you"));
+        String knows = sent.at("/system/0/text").asText(); assertTrue(knows.contains("The lowest count first") && knows.contains("What is my count, and when is it my turn again?") && knows.contains("never you"));
         assertEquals("ephemeral", sent.at("/system/0/cache_control/type").asText()); assertEquals("claude-opus-5-6", sent.get("model").asText()); assertEquals("low", sent.at("/output_config/effort").asText()); assertEquals("default", sent.get("fallbacks").asText()); assertTrue(sent.get("stream").asBoolean());
         assertEquals(3, sent.get("messages").size()); assertEquals("What is it?", sent.at("/messages/0/content").asText()); assertEquals("assistant", sent.at("/messages/1/role").asText());
         assertEquals("<practice_list>\n1. Surya A: seat \n</practice_list>\n\nWho goes?", sent.at("/messages/2/content").asText());                    // the list is closed only once

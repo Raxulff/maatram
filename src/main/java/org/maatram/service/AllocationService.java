@@ -5,7 +5,7 @@ import org.maatram.allocation.Allocator.Candidate;
 import org.maatram.model.*;
 import org.maatram.repository.*;
 import org.maatram.repository.EventApplicationRepository.SeatTime;
-import org.maatram.service.CreditService.Account;
+import org.maatram.service.TurnService.Account;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -29,18 +29,18 @@ public class AllocationService {
     private final AuditLogRepository audit;
     private final NotificationRepository notifications;
     private final SeatClash clash;
-    private final CreditService credits;
+    private final TurnService turns;
     private final Allocator.Config config;
 
     public AllocationService(EventRepository events, EventApplicationRepository applications,
                              StudentProfileRepository profiles, ContributionRepository contributions,
                              AttendanceRepository attendance, UserRepository users, AuditLogRepository audit,
-                             NotificationRepository notifications, SeatClash clash, CreditService credits,
+                             NotificationRepository notifications, SeatClash clash, TurnService turns,
                              @Value("${maatram.allocation.contribution-weight:1.0}") double contributionWeight,
                              @Value("${maatram.allocation.no-show-weight:1.0}") double noShowWeight) {
         this.events = events; this.applications = applications; this.profiles = profiles;
         this.contributions = contributions; this.attendance = attendance; this.users = users;
-        this.audit = audit; this.notifications = notifications; this.clash = clash; this.credits = credits;
+        this.audit = audit; this.notifications = notifications; this.clash = clash; this.turns = turns;
         this.config = new Allocator.Config(contributionWeight, noShowWeight);
     }
 
@@ -166,7 +166,7 @@ public class AllocationService {
         Map<Long, StudentProfile> profileOf = profilesOf(all);
         List<Map<String, Object>> rows = new ArrayList<>();
         boolean allocated = EnumSet.of(EventStatus.ALLOCATED, EventStatus.ONGOING, EventStatus.COMPLETED).contains(e.getStatus());
-        Map<Long, Account> accounts = credits.at(e, yes(all, profileOf), points);
+        Map<Long, Account> accounts = turns.at(e, yes(all, profileOf), points);
         if (allocated) {
             for (EventApplication a : all) {
                 if (a.getResponse() != ApplicationResponse.ACCEPTED) continue;
@@ -212,7 +212,7 @@ public class AllocationService {
         boolean mine = viewer != null && viewer.getId().equals(a.getStudent().getId());
         if (viewer == null || mine) {                       // officials see everything; a student sees only their own points
             m.put("eagerness", VolunteerPoints.eagerness(a.getEagerness()));
-            CreditService.put(m, accounts.get(a.getStudent().getId())); m.put("points", points.getOrDefault(a.getStudent().getId(), 0));
+            TurnService.put(m, accounts.get(a.getStudent().getId())); m.put("points", points.getOrDefault(a.getStudent().getId(), 0));
         }
         m.put("outcome", outcome); m.put("rank", a.getPriorityRank()); m.put("auto", a.isAutoJoined());
         m.put("me", viewer != null && viewer.getId().equals(a.getStudent().getId()));
@@ -233,22 +233,21 @@ public class AllocationService {
         return e;
     }
 
-    /** The accounts of the students who said yes to this volunteering, with their credits and whether the others go first now. */
-    public Map<Long, Account> accountsFor(Event e, Collection<EventApplication> apps) { return credits.at(e, yes(apps, profilesOf(apps)), pointsByStudent()); }
-
-    private static final Set<EventStatus> SEATS_GIVEN = CreditService.SEATS_GIVEN;
+    /** Where the students stand who said yes to this volunteering: how often they were there, and whether they missed a seat. */
+    public Map<Long, Account> accountsFor(Event e, Collection<EventApplication> apps) { return turns.at(e, yes(apps, profilesOf(apps)), pointsByStudent()); }
 
     /** The students of one volunteering in their order, and what decided for each of them (see SeatReason). */
     private record Line(List<Allocator.Result> results, Map<Long, String> by) {}
-    /** Equal chance: turns, see Allocator. More points first: the experienced ones. A home visit: whoever lives nearest. In all three, whoever had a seat last time stands behind the others. */
+    /** Equal chance: the lowest count first, see Allocator. More points first: the experienced ones. A home visit: whoever lives nearest. In the last two, whoever had a seat last time stands behind the others. */
     private Line line(Event e, Map<Long, EventApplication> pool, Map<Long, StudentProfile> who, Map<Long, Integer> points, Map<Long, Account> accounts, int slots, Instant now) {
         List<Long> order; Map<Long, String> by = new HashMap<>();
+        final boolean equal = !e.homeVisit() && !e.morePointsFirst();
         java.util.function.Predicate<Long> rests = id -> accounts.get(pool.get(id).getStudent().getId()).rest() != null;
-        if (!e.homeVisit() && !e.morePointsFirst()) {
+        if (equal) {
             List<Allocator.Turn> all = new ArrayList<>();
             for (EventApplication a : pool.values()) {
                 Long id = a.getStudent().getId(); StudentProfile p = who.get(id); Account c = accounts.get(id);
-                all.add(new Allocator.Turn(a.getId(), c.rest() != null, c.credits(), points.getOrDefault(id, 0), String.valueOf(e.practice() ? null : collegeIndex.zoneOf(p.getCollege())), Names.key(p.getCollege()), p.getBatchStart() == null ? 0 : p.getBatchStart(), nameOf(p)));
+                all.add(new Allocator.Turn(a.getId(), c.count(), c.missed() > 0, c.rest() != null && !c.rest().ahead(), points.getOrDefault(id, 0), String.valueOf(e.practice() ? null : collegeIndex.zoneOf(p.getCollege())), Names.key(p.getCollege()), p.getBatchStart() == null ? 0 : p.getBatchStart(), nameOf(p)));
             }
             List<Allocator.Turn> line = Allocator.line(all); order = line.stream().map(Allocator.Turn::id).toList();
             Allocator.reasons(line, slots).forEach((id, x) -> by.put(id, x.name()));
@@ -275,7 +274,7 @@ public class AllocationService {
         }
         for (int i = 0; i < order.size(); i++) {
             if (order.size() <= slots) by.put(order.get(i), SeatReason.ROOM);
-            else if (i < slots && rests.test(order.get(i))) by.put(order.get(i), SeatReason.LEFT);                        // the others all have one, and there was still room
+            else if (!equal && i < slots && rests.test(order.get(i))) by.put(order.get(i), SeatReason.LEFT);                        // the others all have one, and there was still room
         }
         return new Line(Allocator.results(order, slots, e.getBuffer()), by);
     }
@@ -335,7 +334,7 @@ public class AllocationService {
             if (wasAllocated && a.getStatus() == ApplicationStatus.SELECTED && a.getConfirmedAt() != null) { kept++; continue; }
             SeatTime other = busy.get(a.getStudent().getId());
             if (other != null) { // nobody gets two seats at the same time
-                if (setStatus(a, ApplicationStatus.NOT_SELECTED, null, e, "You have a seat at " + other.title() + " at that time, so your yes for " + e.getTitle() + " was left out. It does not touch your credits.")) changes++;
+                if (setStatus(a, ApplicationStatus.NOT_SELECTED, null, e, "You have a seat at " + other.title() + " at that time, so your yes for " + e.getTitle() + " was left out.")) changes++;
                 ineligible++;
                 continue;
             }
@@ -343,23 +342,21 @@ public class AllocationService {
         }
         int slots = (int) Math.max(0, e.getCapacity() - manualSelected - kept);
 
-        Map<Long, Account> accounts = credits.at(e, yes(all, who), points);
+        Map<Long, Account> accounts = turns.at(e, yes(all, who), points);
         Line line = line(e, pool, who, points, accounts, slots, now);   // the same applicants always give the same order
         var results = line.results(); boolean forAll = results.size() <= slots;
-        int gain = CreditService.worth(e, forAll);                      // written down now: it never changes afterwards
-        for (EventApplication a : all) if (a.getStatus() == ApplicationStatus.SELECTED && !pool.containsKey(a.getId())) { a.setCredit(gain); applications.save(a); }
         java.util.function.Function<Integer, Account> placed = i -> accounts.get(pool.get(results.get(i).id()).getStudent().getId());
         int sel = 0, wl = 0, ns = 0;
         for (var r : results) {
             EventApplication a = pool.get(r.id()); Long id = a.getStudent().getId(); boolean in = r.rank() <= slots;
-            a.setCredit(gain);
-            a.setWhy(SeatReason.write(line.by().getOrDefault(r.id(), SeatReason.ROOM), accounts.get(id), forAll || slots < 1 ? null : placed.apply(in ? slots : slots - 1), r.rank(), results.size(), slots, gain));
+            String by = line.by().getOrDefault(r.id(), slots < 1 ? SeatReason.FULL : SeatReason.ROOM);
+            if (slots > 0 || a.getWhy() == null) a.setWhy(SeatReason.write(by, accounts.get(id), forAll || slots < 1 ? null : placed.apply(in ? slots : slots - 1), r.rank(), results.size(), slots));     // written down now: it never changes afterwards
             String say = null;
             ApplicationStatus st = switch (r.outcome()) {
                 case SELECTED -> { sel++; yield ApplicationStatus.SELECTED; }
                 case WAITLISTED -> { wl++; yield ApplicationStatus.WAITLISTED; }
                 case NOT_SELECTED -> { ns++;
-                    if (gain > 0) say = (accounts.get(id).rest() != null ? "You had a seat not long ago, so " + e.getTitle() + " went to others." : "No seat at " + e.getTitle() + " this time.") + " You get " + gain + " credits, so your turn comes sooner.";
+                    if (!e.homeVisit()) say = "No seat at " + e.getTitle() + " this time. " + SeatReason.told(by, accounts.get(id));
                     yield ApplicationStatus.NOT_SELECTED; }
             };
             if (setStatus(a, st, r.rank(), e, say)) changes++;
@@ -416,8 +413,6 @@ public class AllocationService {
         a.setResponse(ApplicationResponse.ACCEPTED); a.setStatus(ApplicationStatus.SELECTED);
         a.setSource(ApplicationSource.MANUAL); a.setPriorityRank(null); a.setWhy(SeatReason.later(null, SeatReason.ADDED));
         startConfirm(a, e, Instant.now());
-        boolean wanted = applications.findByEvent(e).stream().anyMatch(x -> x.getCredit() != null && x.getCredit() > 0);        // others stood in the line for this seat
-        a.setCredit(CreditService.worth(e, !wanted));
         a = applications.save(a);
         log(actor.getId(), "MANUAL_ADD", e, "student=" + student.getId() + " " + before, "student=" + student.getId() + " SELECTED", reason);
         notifyUser(student, "MANUAL_ADD", e, "You have been added to " + e.getTitle() + "." + confirmNote(a));
@@ -510,18 +505,10 @@ public class AllocationService {
         a.setResponse(ApplicationResponse.ACCEPTED); a.setStatus(ApplicationStatus.SELECTED); a.setSource(ApplicationSource.ALGORITHM);
         a.setWhy(SeatReason.later(null, SeatReason.FIRST)); a.setPriorityRank(null); a.setLateDrop(false); a.setAutoJoined(false); a.setReleasedAt(null);
         a.setConfirmBy(null); a.setConfirmedAt(Instant.now()); a.setRemindedAt(null); a.setDayBeforeAt(null);
-        a.setCredit(0);                                                                    // nobody else wanted it, so it costs nothing
         a = applications.save(a);
         settled(student, e);
         log(student.getId(), "OPEN_SEAT_TAKEN", e, null, "student=" + student.getId() + " SELECTED", "First to say yes");
         return a;
-    }
-
-    /** How many seats each student has had, to ask those with the fewest first. */
-    public Map<Long, Integer> seatsHad(Event except) {
-        Map<Long, Integer> m = new HashMap<>();
-        for (var h : applications.seatHistory(SEATS_GIVEN)) if (!h.eventId().equals(except.getId()) && (h.status() == ApplicationStatus.SELECTED || Boolean.TRUE.equals(h.lateDrop()))) m.merge(h.studentId(), 1, Integer::sum);
-        return m;
     }
 
     // ---------------- audit view ----------------

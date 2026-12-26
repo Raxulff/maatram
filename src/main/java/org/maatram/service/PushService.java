@@ -43,7 +43,7 @@ public class PushService {
     /** Called by NotificationPushListener for every Notification that is saved, wherever it was made. */
     public void notificationSaved(Notification n) {
         if (!enabled || n == null || n.getUserId() == null) return;
-        String url = n.getEventId() != null ? "/#/events/" + n.getEventId() : "/";
+        String url = n.getEventId() != null ? "/#/events/" + n.getEventId() : AutoJoinService.ENDS.equals(n.getType()) || AutoJoinService.OFF.equals(n.getType()) ? "/#/availability" : "/";
         Long userId = n.getUserId(); String body = n.getMessage();
         try {
             if (TransactionSynchronizationManager.isSynchronizationActive()) {

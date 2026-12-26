@@ -6,12 +6,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.*;
 
 /**
  * "Say yes for me": the app says yes to every volunteering on a free day within the travel range, and tells the
  * student. When the plan changes, a yes the app gave is taken back too; the student's own answers are never touched.
+ * It is on for one week. The student hears about it a day before it turns off, and one tap keeps it on for one more week.
  */
 @Service
 public class AutoJoinService {
@@ -32,7 +35,38 @@ public class AutoJoinService {
     }
 
     private static boolean open(Event e) { return e.getStatus() == EventStatus.PUBLISHED && e.getApplyDeadline().isAfter(Instant.now()); }
-    private static boolean wants(Availability a) { return a != null && Boolean.TRUE.equals(a.getAutoJoin()) && a.getTravelKm() != null; }
+    private static boolean wants(Availability a) { return a != null && a.autoOn(AvailabilityService.today()) && a.getTravelKm() != null; }
+
+    /** The message a day before it turns off, and the one when it is off without that message (the server was asleep). Both open the planner. */
+    public static final String ENDS = "AUTO_ENDS", OFF = "AUTO_OFF";
+    @org.springframework.beans.factory.annotation.Autowired private AvailabilityRepository plans;
+    /**
+     * Looks after the weeks. Whoever had it on before there were weeks starts one now. mayTell: nobody is told at night.
+     * Returns how many were told or switched off.
+     */
+    @Transactional
+    public int weeks(LocalDate today, boolean mayTell) {
+        int n = 0;
+        for (Availability a : plans.findByAutoJoinTrue()) {
+            LocalDate until = a.getAutoUntil();
+            if (until == null) a.setAutoUntil(today.plusDays(AvailabilityService.AUTO_DAYS));
+            else if (until.isBefore(today)) {
+                if (a.getAutoToldAt() == null) { if (!mayTell) continue; tell(a, OFF, "\u201cSay yes for me\u201d is off now, because its week is over. Do you want one more week?"); }
+                a.setAutoJoin(false); a.setAutoUntil(null); a.setAutoToldAt(null); n++;
+            } else if (mayTell && a.getAutoToldAt() == null && !until.isAfter(today.plusDays(1))) {
+                tell(a, ENDS, "\u201cSay yes for me\u201d turns off " + (until.isAfter(today) ? "tomorrow night" : "tonight") + ". Do you want one more week?");
+                a.setAutoToldAt(Instant.now()); n++;
+            } else continue;
+            plans.save(a);
+        }
+        return n;
+    }
+    /** The student has answered: the question about one more week does not pop up again. */
+    @Transactional
+    public void answered(User s) {
+        for (Notification n : notifications.findByUserIdAndReadAtIsNull(s.getId())) if (ENDS.equals(n.getType()) || OFF.equals(n.getType())) { n.setReadAt(Instant.now()); notifications.save(n); }
+    }
+    private void tell(Availability a, String type, String text) { notifications.save(new Notification(a.getUser().getId(), type, null, text)); }
 
     private boolean join(User s, Event e, Eagerness eagerness, AvailabilityService.Reach reach) {
         if (applications.findByEventAndStudent(e, s).isPresent()) return false;    // never overrides the student's own answer

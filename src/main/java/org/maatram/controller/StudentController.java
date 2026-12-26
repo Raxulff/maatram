@@ -41,10 +41,10 @@ public class StudentController {
     public StudentProfile createProfile(Authentication auth, @Valid @RequestBody ProfileRequest request) {
         return service.createProfile(current(auth),request);
     }
-    @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.CreditService credits;
-    /** How many credits I have, where they came from, and whether the others go first at the next volunteering. */
-    @GetMapping("/credits")
-    public Map<String,Object> credits(Authentication auth) { return credits.book(current(auth)); }
+    @org.springframework.beans.factory.annotation.Autowired private org.maatram.service.TurnService turns;
+    /** How often I was there, what it means for my turn, and my points. */
+    @GetMapping("/turn")
+    public Map<String,Object> turn(Authentication auth) { return turns.book(current(auth)); }
     /** Anchor, zone in-charge and zone for the student's college: nothing to type, it follows the college. */
     @GetMapping("/contacts")
     public Map<String,Object> contacts(Authentication authentication) {

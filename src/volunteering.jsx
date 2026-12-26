@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { api, askConfirm, clock, Failed, fresh, keep, last, dueText, longDay, Notice, safeUrl, saveFile, showTick, Skeleton, snack, useMedia, useWhileVisible } from "./shared.jsx";
-import { Credit, DateTile, EAGER, HeroArt, Ico, inTime, notHeld, Pill, seats, whyMe } from "./parts.jsx";
+import { Count, DateTile, EAGER, HeroArt, Ico, inTime, notHeld, often, Pill, points, seats, whyMe } from "./parts.jsx";
 import { kmText } from "./places.js";
 
 /* Volunteering for students: the list, and one page for each volunteering. Every page says first what the student can do now. */
@@ -34,7 +34,7 @@ function stateOf(ev) {
 
 /* ---------- the list ---------- */
 const LIST = "/api/student/events";
-export function StudentEvents({ spocFor = [], onSetAvailability, onCredits, openId = null, onOpen, onBack, onLost, onMoved }) {
+export function StudentEvents({ spocFor = [], onSetAvailability, onTurn, openId = null, onOpen, onBack, onLost, onMoved }) {
   const [events, setEvents] = useState(() => last(LIST)), turn = useRef(0), [notice, setNotice] = useState(""), [older, setOlder] = useState(false), [failed, setFailed] = useState(false), wide = useMedia("(min-width: 900px)");
   async function load() {
     const t = turn.current;
@@ -53,7 +53,7 @@ export function StudentEvents({ spocFor = [], onSetAvailability, onCredits, open
   const current = events && openId && events.find(e => String(e.id) === String(openId)), spoc = e => spocFor.includes(e.title) && e.myStatus === "SELECTED";
   // an old message can lead to something that is over or full by now
   useEffect(() => { if (events && openId && !current) { setNotice("That volunteering is not open any more. Here is what you can join now."); onLost(); } }, [events, openId, current]);
-  if (current) return <One key={current.id} ev={current} spoc={spoc(current)} onBack={onBack} send={(path, body) => send(current.id, path, body)} onSetAvailability={onSetAvailability} onCredits={onCredits}/>;
+  if (current) return <One key={current.id} ev={current} spoc={spoc(current)} onBack={onBack} send={(path, body) => send(current.id, path, body)} onSetAvailability={onSetAvailability} onTurn={onTurn}/>;
   const free = open.filter(isOpen).length + left.length;
   const section = (title, list, hint) => list.length > 0 && <section><h2>{title}{hint && <small>{hint}</small>}</h2><ul className="vtList">{list.map(e => <Ticket key={e.id} ev={e} spoc={spoc(e)} onOpen={() => onOpen(e.id)}/>)}</ul></section>;
   return <div className="nu vol">
@@ -80,7 +80,7 @@ function Ticket({ ev, spoc, onOpen }) {
       <span className="vtFacts">{ev.practice && <span className="own"><Ico n="info"/>Practice, nothing here counts</span>}<span><Ico n="clock"/>{clock(ev.startAt)} to {clock(ev.endAt)}</span>
         {hiddenPlace(ev) ? <span><Ico n="lock"/>{home(ev)[0]}</span> : <span><Ico n="pin"/>{ev.venue}</span>}
         {ev.distanceKm != null && <span className={isFar(ev) ? "far" : ""}><Ico n="way"/>{kmText(ev.distanceKm)} from {fromWhere(ev)}</span>}
-        {ev.rest && isOpen(ev) && <span><Ico n="coin"/>The others go first here</span>}
+        {ev.rest && isOpen(ev) && <span><Ico n="next"/>The others go first here</span>}
         {ev.autoJoined && ev.myResponse === "ACCEPTED" && ev.status !== "COMPLETED" && <span className="own"><Ico n="bolt"/>We said yes for you</span>}
         {spoc && <span className="own"><Ico n="star"/>You are the SPOC</span>}
         {ev.clash && ev.myResponse !== "ACCEPTED" && <span className="far"><Ico n="info"/>You have a seat at {ev.clash} then</span>}</span>
@@ -97,7 +97,7 @@ function Nudge({ onSet }) {
 }
 
 /* ---------- one volunteering ---------- */
-function One({ ev, spoc, onBack, send, onSetAvailability, onCredits }) {
+function One({ ev, spoc, onBack, send, onSetAvailability, onTurn }) {
   const [tone, label] = stateOf(ev), seat = ev.myStatus === "SELECTED", started = new Date(ev.startAt) <= new Date() || ["ONGOING", "COMPLETED"].includes(ev.status);
   useEffect(() => { const esc = e => { if (e.key === "Escape" && !document.querySelector("[role=dialog]")) onBack(); }; window.addEventListener("keydown", esc); return () => window.removeEventListener("keydown", esc); }, []);
   const map = safeUrl(ev.locationLink), was = useRef(ev.status);
@@ -105,7 +105,7 @@ function One({ ev, spoc, onBack, send, onSetAvailability, onCredits }) {
   return <div className="nu vol one">
     <div className="backBar"><button type="button" className="back" onClick={onBack}>&larr; All volunteering</button></div>
     <header className="oneTop"><DateTile iso={ev.startAt}/><div><Pill tone={tone}>{label}</Pill><h1>{ev.title}</h1><p>{longDay(ev.startAt)}, {clock(ev.startAt)} to {clock(ev.endAt)}</p></div></header>
-    <div className="oneAct"><Answer ev={ev} send={send} onSetAvailability={onSetAvailability} onCredits={onCredits}/>
+    <div className="oneAct"><Answer ev={ev} send={send} onSetAvailability={onSetAvailability} onTurn={onTurn}/>
       {spoc && <Spoc ev={ev}/>}
       {ev.present && ev.status === "COMPLETED" && <Suspense fallback={null}><MyCertificate ev={ev}/></Suspense>}
       <Why ev={ev} seat={seat}/>
@@ -120,13 +120,13 @@ function One({ ev, spoc, onBack, send, onSetAvailability, onCredits }) {
       </ul></section>
       {ev.description && <section className="card"><h2>What you will do</h2><p className="about">{ev.description}</p></section>}
       {seat && given(ev) && <ForYou ev={ev}/>}
-      {!notHeld(ev) && !ev.privateVisit && <Who ev={ev} onCredits={onCredits}/>}
+      {!notHeld(ev) && !ev.privateVisit && <Who ev={ev} onTurn={onTurn}/>}
     </div>
   </div>;
 }
 
 /** The one thing to answer now. */
-function Answer({ ev, send, onSetAvailability, onCredits }) {
+function Answer({ ev, send, onSetAvailability, onTurn }) {
   const accepted = ev.myResponse === "ACCEPTED", declined = ev.myResponse === "DECLINED", answered = !!ev.myResponse, open = isOpen(ev);
   const [pick, setPick] = useState(accepted && ev.myEagerness ? ev.myEagerness : "MEDIUM"), [msg, setMsg] = useState(null), [busy, setBusy] = useState(false);
   const left = ev.editsLeft ?? 2, locked = answered && left <= 0, changing = accepted && pick !== ev.myEagerness;
@@ -146,7 +146,7 @@ function Answer({ ev, send, onSetAvailability, onCredits }) {
   const bad = msg && <p className="bad" role="status">{msg}</p>;
   const out = (text, act) => <button type="button" className="b light" disabled={busy} onClick={act}>{text}</button>;
 
-  if (notHeld(ev)) return <section className="card act"><h2>It did not take place</h2><p>No seats were given. It does not touch your credits.</p></section>;
+  if (notHeld(ev)) return <section className="card act"><h2>It did not take place</h2><p>No seats were given. Your count stays as it was.</p></section>;
   if (mySeat(ev) && ev.privateVisit) return ev.status !== "ALLOCATED" ? null : mustConfirm(ev)
     ? <section className="card act must"><h2>A family needs a visit. Can you go?</h2><p>{ev.distanceKm != null && (ev.distanceKm < 1 ? <>It is less than 1 km from {fromWhere(ev)}. </> : <>It is about {kmText(ev.distanceKm)} from {fromWhere(ev)}. </>)}Tell us by <b>{dueText(ev.confirmBy)}</b>. After that the next student is asked.</p>
       <div className="do"><button type="button" className="b gold big" disabled={busy} onClick={() => go("confirm", null, () => showTick("Thank you! Here is the address."))}>I'm coming</button>{out("I can't come", giveBack)}</div>{bad}</section>
@@ -168,7 +168,9 @@ function Answer({ ev, send, onSetAvailability, onCredits }) {
       : ev.rest && !accepted ? <><h2>{declined ? "You said no" : "This one is for others first"}</h2><p>{ev.restMissed ? <>You had a seat at <b>{ev.rest}</b> and did not come, so the others go first at two volunteering.</> : <>You have a seat at <b>{ev.rest}</b>, so here the others go first.</>} {ev.privateVisit ? "" : "If a seat stays free, it is yours."}</p>
         <div className="do"><button type="button" className="b dark big" disabled={busy || locked} onClick={yes}>{declined ? "I can come after all" : ev.privateVisit ? "I can come if nobody else can" : "I can come if a seat is free"}</button>{!answered && out("Not this time", () => no())}</div></>
       : <><h2>{accepted ? "Change your answer" : declined ? "You said no" : ev.privateVisit ? "Can you visit a family?" : "Can you come?"}</h2>{!accepted && <Fit ev={ev}/>}
-        {!accepted && (ev.privateVisit ? <p>One student goes. Whoever lives nearest is asked first.</p> : ev.gain > 0 && <p className="deal"><Ico n="coin"/><span>You get a seat, or <b>{ev.gain} credits</b> for waiting.{ev.credits > 0 && <> You have {ev.credits} now.</>}</span></p>)}
+        {!accepted && ev.privateVisit && <p>One student goes. Whoever lives nearest is asked first.</p>}
+        {!accepted && ev.worth > 0 && <p className="deal"><Ico n="medal"/><span>When you come you get <b>{points(ev.worth)}</b>.</span></p>}
+        {!accepted && !ev.privateVisit && ev.priority !== "MORE_POINTS" && ev.count != null && <p className="deal"><Ico n="next"/><span>{ev.next ? <>Your seat at <b>{ev.next}</b> counts already. The lowest count goes first.</> : ev.missed ? "You missed a seat before. So with the same count the others go first." : ev.count ? `You were there ${often(ev.count)}. The lowest count goes first.` : "You have not been to one yet, so you are among the first."}</span></p>}
         <div className="do"><button type="button" className="b gold big" disabled={busy || locked} onClick={yes}>{accepted ? "Save" : declined ? "I can come after all" : "I can come"}</button>{!answered && out("Not this time", () => no())}</div></>}
     {!(declined && locked) && !ev.privateVisit && <div className="want"><span>How much do you want to go?</span>
       <div role="radiogroup" aria-label="How much do you want to go">{EAGER.map(([k, name], i) => <button type="button" role="radio" key={k} aria-checked={pick === k} disabled={busy || locked} onClick={() => { setPick(k); setMsg(null); }}><i className={`l${i + 1}`} aria-hidden="true"><u/><u/><u/></i>{name}</button>)}</div>
@@ -184,7 +186,7 @@ function Answer({ ev, send, onSetAvailability, onCredits }) {
   if (ev.status === "ALLOCATED" && ev.myStatus === "WAITLISTED") return <section className="card act"><h2>{ev.privateVisit ? "Somebody nearer was asked first" : "You are on the waiting list"}</h2><p>{ev.privateVisit ? "If they can't go, we ask the next one. We tell you at once." : "If somebody gives a seat back, it goes to the first on this list. We tell you at once."}</p>
     <div className="do">{out("I can't come any more", () => no("Leave the waiting list?", "The next student moves up.", "Leave the list"))}</div>{bad}</section>;
   if (["ALLOCATED", "ONGOING"].includes(ev.status) && accepted && !ev.clash) return ev.privateVisit ? <section className="card act"><h2>Somebody else goes</h2><p>Thank you for being ready. We ask you again when a family near you needs a visit.</p></section>
-    : <section className="card act"><h2>No seat this time</h2><p>{ev.why?.gain > 0 ? <>Thank you for saying yes. You got <b>{ev.why.gain} credits</b>, so your turn comes sooner.</> : "Thank you for saying yes."}</p>{onCredits && <div className="do">{out("My credits", onCredits)}</div>}</section>;
+    : <section className="card act"><h2>No seat this time</h2><p>{ev.why?.count === 0 && !ev.why.missed && ev.priority !== "MORE_POINTS" ? "Thank you for saying yes. You have not been to one yet, so you stay among the first." : "Thank you for saying yes."}</p>{onTurn && <div className="do">{out("When is my turn?", onTurn)}</div>}</section>;
   return null;
 }
 
@@ -255,7 +257,7 @@ function Details({ ev }) {
 }
 
 /* ---------- who is going ---------- */
-function Who({ ev, onCredits }) {
+function Who({ ev, onTurn }) {
   const [rows, setRows] = useState(null), [all, setAll] = useState(false), done = given(ev), fair = ev.priority !== "MORE_POINTS";
   useEffect(() => { api(`/api/student/events/${ev.id}/board`, { quiet: true }).then(setRows).catch(() => setRows([])); }, [ev.id, ev.myResponse, ev.myEagerness, ev.myStatus, ev.joined, ev.status]);
   const list = (rows || []).filter(r => !done || r.outcome !== "OUT" || r.me), me = list.find(r => r.me), going = list.filter(r => r.outcome === "SEAT"), shown = all ? list : list.filter((r, i) => i < 8 || r.me);
@@ -264,12 +266,12 @@ function Who({ ev, onCredits }) {
     : done ? null : <>You are number <b>{me.position}</b>. Right now the seats go to the students before you.</>);
   const group = (k, title) => { const l = shown.filter(r => r.outcome === k); return l.length > 0 && <div className={`whoGroup w-${k.toLowerCase()}`} key={k}>{title && <h3>{title}</h3>}<ol>{l.map(r => <li key={r.position} className={r.me ? "me" : ""}>
     <i>{r.position}</i><div><b>{r.name}{r.me ? " (you)" : ""}</b><small>{r.college}</small></div>
-    {done ? null : fair ? r.credits != null && <Credit n={r.credits}/> : <span className="pts" title="Volunteering points">{r.points} {r.points === 1 ? "point" : "points"}</span>}</li>)}</ol></div>; };
+    {done ? null : fair ? r.count != null && <Count n={r.count}/> : r.points != null && <span className="pts" title="Volunteering points">{points(r.points)}</span>}</li>)}</ol></div>; };
   return <section className="card who"><h2>{done ? "Who has a seat" : "Who said yes"} <span className="n">{rows ? done ? going.length : list.length : ""}</span></h2>
     {!rows ? <Skeleton rows={3}/> : !list.length ? <p className="dim">{done ? "Nobody has a seat yet." : "Nobody yet. Be the first!"}</p> : <>
       {line && <p className={`whoMe w-${me.outcome.toLowerCase()}`}>{line}</p>}
-      {!done && <p className="dim">{fair ? "Whoever was there last time lets the others go first. Then most credits, then the colleges and the years take turns, then more points, then A to Z. It can change until applications close." : "Here students with more volunteering points go first. Ties go to the one who wants it more."}</p>}
-      {fair && !done && onCredits && <button type="button" className="b light" onClick={onCredits}><Ico n="coin"/>My credits</button>}
+      {!done && <p className="dim">{fair ? "The lowest count goes first, so everybody goes once before anybody goes twice. With the same count the colleges and the years take turns. It can change until applications close." : "Here students with more volunteering points go first. Ties go to the one who wants it more."}</p>}
+      {fair && !done && onTurn && <button type="button" className="b light" onClick={onTurn}><Ico n="next"/>When is my turn?</button>}
       {group("SEAT", !done ? `Seats, ${Math.min(going.length, ev.capacity)} of ${ev.capacity}` : shown.some(r => r.outcome === "WAITING") ? "Seats" : null)}{group("WAITING", "Waiting list")}{!done && group("OUT", "After them")}
       {list.length > shown.length && <button type="button" className="b light" onClick={() => setAll(true)}>Show all {list.length}</button>}</>}
   </section>;

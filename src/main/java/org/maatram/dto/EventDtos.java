@@ -34,7 +34,8 @@ public class EventDtos {
                                    /** Why the student has a seat or not (see SeatReason). */ java.util.Map<String, Object> why, /** A practice run: nothing here counts. */ boolean practice,
                                    /** Marked present, with or without a seat: this student has a certificate. */ boolean present,
                                    /** Home visits only: HIDDEN, ASKED, SHOWN or GONE (see HomeVisitService). */ String address,
-                                   /** Before the seats are given: the volunteering this student has a seat at, so the others go first here. */ String rest, boolean restMissed,
-                                   /** Before the seats are given: my credits, and what a yes without a seat brings. */ Integer credits, int gain,
+                                   /** Home visits and More points first, before the seats are given: the volunteering this student has a seat at, so the others go first here. */ String rest, boolean restMissed,
+                                   /** Before the seats are given: my count, the first volunteering in it that is still to come, and whether I missed a seat since I was there the last time. */ Integer count, String next, boolean missed,
+                                   /** The points for coming; 0 when there are none to get. */ int worth,
                                    /** The seat was not confirmed in time, so it went to the next student. */ boolean released) {}
 }
