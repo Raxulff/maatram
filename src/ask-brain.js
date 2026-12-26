@@ -16,15 +16,25 @@ export function look(s) {
 /** The same with how rare each place is, and always of length 1. */
 export function weigh(seen, rare) { let sum = 0; const x = []; for (const [i, v] of seen) { const y = v * rare[i]; x.push([i, y]); sum += y * y; } const n = Math.sqrt(sum) || 1; for (const p of x) p[1] /= n; return x; }
 
+/* Words that say nothing about the subject. */
+const SMALL = new Set(words("a an the is are was were be been am to of in on at for and or but if it its this that these those there here what how why who whom whose when where which does do did done can could would should will shall may must i you we they he she my your our their his her me us them have has had get got give gives with from by as so not no yes ok any some more most much very just only one two also than then now today please tell say know want need like go goes come make take use used work works thing na ah la nga ku enna epadi yaaru yaar bro sir எப்படி என்ன யார் ஏன் எப்போது இது அது ஒரு"));
+/** Is this word, or one that is written nearly the same, in the lessons? */
+function near(w, list, set) {
+  if (set.has(w)) return true; if (w.length < 4) return false; const s = w.slice(0, Math.max(4, w.length - 3)); if (list.some(x => x.startsWith(s) || x.length > 4 && w.startsWith(x))) return true;
+  return list.some(x => { if (Math.abs(x.length - w.length) > 1 || w.length < 5) return false; let i = 0; while (i < w.length && w[i] === x[i]) i++; const a = w.slice(i), b = x.slice(i); return a.slice(1) === b.slice(1) || a.slice(1) === b || a === b.slice(1) || (a[0] === b[1] && a[1] === b[0] && a.slice(2) === b.slice(2)); });
+}
+
 /** Makes the network from its file: {names, hidden, rare, a, b, c, d}, numbers as small whole numbers with one size for each row. */
 export function brain(m) {
   const bytes = t => { const s = atob(t), o = new Int8Array(s.length); for (let i = 0; i < s.length; i++) o[i] = s.charCodeAt(i) << 24 >> 24; return o; };
   const A = bytes(m.a), C = bytes(m.c), R = bytes(m.rare), H = m.hidden, N = m.names.length, rare = new Float32Array(SIZE); for (let i = 0; i < SIZE; i++) rare[i] = (R[i] + 128) / 255 * m.rareTop;
-  /** Every answer with how well it fits (together 1), best first. */
+  const list = m.words.split(" "), set = new Set(list);
+  /** Every answer with how well it fits (together 1), best first. strange: most words of the question are in no lesson, so it is about something else. */
   return q => {
+    const own = [...new Set(words(q))].filter(w => !SMALL.has(w) && !/^\d+$/.test(w)), odd = own.filter(w => !near(w, list, set)).length;
     const x = weigh(look(q), rare), h = Float32Array.from(m.b); for (const [i, v] of x) for (let k = 0; k < H; k++) h[k] += A[i * H + k] * m.as[k] * v;
     const o = Float64Array.from(m.d); for (let k = 0; k < H; k++) { const t = Math.tanh(h[k]); for (let n = 0; n < N; n++) o[n] += C[k * N + n] * m.cs[n] * t; }
     const top = Math.max(...o); let sum = 0; for (let n = 0; n < N; n++) sum += o[n] = Math.exp(o[n] - top);
-    return m.names.map((id, n) => ({ id, p: o[n] / sum })).sort((a, b) => b.p - a.p);
+    return Object.assign(m.names.map((id, n) => ({ id, p: o[n] / sum })).sort((a, b) => b.p - a.p), { strange: own.length > 0 && odd / own.length >= .5 });
   };
 }

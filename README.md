@@ -56,8 +56,8 @@ A home visit is for one student for each home, and it does not wait:
 
 `/ask` is open to everybody. A judge taps a question or writes an own one, in English, Tamil, or Tamil in English letters, and **our own small AI** answers at once. The same helper opens next to the practice run (*Ask the AI*), where it also knows the names on the screen: *"Why does Gokul have to wait?"*
 
-- **We trained it ourselves.** A small neural network ([src/ask-brain.js](src/ask-brain.js), no library) learned about 950 questions ([ask-ai/questions.txt](ask-ai/questions.txt) and the ones on the page) and picks the answer that fits from [answers.json](src/main/resources/ask/answers.json), which the team wrote. `node ask-ai/train.mjs` trains it again in half a minute.
-- **How good is it?** We asked 96 new questions it had never seen ([ask-ai/test.txt](ask-ai/test.txt)): 78 were answered right, 5 it asked back, 13 were wrong. The right answer was among its best three 88 times, so when it is not sure it offers those: *Did you mean ...?*
+- **We trained it ourselves.** A small neural network ([src/ask-brain.js](src/ask-brain.js), no library) learned about 980 questions ([ask-ai/questions.txt](ask-ai/questions.txt) and the ones on the page) and picks the answer that fits from [answers.json](src/main/resources/ask/answers.json), which the team wrote. `node ask-ai/train.mjs` trains it again in half a minute.
+- **How good is it?** We asked 96 new questions it had never seen ([ask-ai/test.txt](ask-ai/test.txt)): 75 were answered right, 13 it asked back, 8 were wrong. The right answer was among its best three 90 times, so when it is not sure it offers those: *Did you mean ...?* When most words of a question are unknown to it (*who is the CEO of Google?*), it says that it only knows this planner.
 - **Free and private.** It is one file of 350 KB and runs in the browser: no key, no server, it also works without internet, and no question is sent anywhere.
 - **It explains, it decides nothing.** Who gets a seat is a fixed rule (`Allocator`), and every reason is written down by the planner itself.
 

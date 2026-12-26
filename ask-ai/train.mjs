@@ -1,10 +1,10 @@
 // Teaches the small AI of the page /ask. It learns from questions.txt and is then asked the questions of test.txt, which it has never seen.
 //   node ask-ai/train.mjs          learns, tests and writes src/ask-model.json
 //   node ask-ai/train.mjs try "how do you pick 50 people?"      asks the finished one
-import { readFileSync, writeFileSync } from "node:fs"; import { SIZE, look, weigh, brain } from "../src/ask-brain.js";
+import { readFileSync, writeFileSync } from "node:fs"; import { SIZE, look, weigh, words, brain } from "../src/ask-brain.js";
 const here = f => new URL(f, import.meta.url), FILE = here("../src/ask-model.json"), SURE = .2;                     // the page answers from here on; below it asks back
 const read = f => { let id; const l = []; for (const s of readFileSync(here(f), "utf8").split("\n").map(x => x.trim())) if (!s || s.startsWith("#")) continue; else if (s.startsWith("[")) id = s.slice(1, -1); else l.push([id, s]); return l; };
-const verdict = r => r[0].id === "other" || r[0].p < SURE ? "?" : r[0].id;
+const verdict = r => r[0].id === "other" || r[0].p < SURE || r.strange && r[0].p < .8 ? "?" : r[0].id;
 if (process.argv[2] === "try") { const r = brain(JSON.parse(readFileSync(FILE)))(process.argv.slice(3).join(" ")); console.log(verdict(r), r.slice(0, 4).map(x => `${x.id} ${(x.p * 100).toFixed(0)}%`).join(", ")); process.exit(0); }
 
 let seed = 20261226; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, pick = l => l[Math.floor(rnd() * l.length)], gauss = () => Math.sqrt(-2 * Math.log(rnd())) * Math.cos(6.283185 * rnd());
@@ -40,8 +40,8 @@ for (let round = 0; round < ROUNDS; round++) {
 }
 /** Small whole numbers: the file is an eighth of the size and answers the same. */
 const small = (M, rows, cols, byCol) => { const s = Array.from({ length: cols }, (_, k) => { let m = 1e-9; for (let i = 0; i < rows; i++) m = Math.max(m, Math.abs(M[i * cols + k])); return m / 127; }); return [Buffer.from(Int8Array.from(M, (v, i) => Math.round(v / s[i % cols])).buffer).toString("base64"), s.map(v => +v.toPrecision(5))]; };
-const [a, as] = small(A, SIZE, H), [c, cs] = small(C, H, N), model = { names, hidden: H, rareTop: +rareTop.toFixed(5), rare: Buffer.from(Int8Array.from(rare, v => Math.round(v / rareTop * 255) - 128).buffer).toString("base64"), a, as, b: [...b].map(v => +v.toFixed(4)), c, cs, d: [...d].map(v => +v.toFixed(4)) };
-const ask = brain(model), right = l => l.filter(([id, s]) => { const r = ask(s); return id === "other" ? verdict(r) === "?" : r[0].id === id && r[0].p >= SURE; }).length, near = test.filter(([id, s]) => ask(s).slice(0, 3).some(x => x.id === id)).length;
+const [a, as] = small(A, SIZE, H), [c, cs] = small(C, H, N), model = { names, words: [...new Set(train.filter(([id]) => id !== "other").flatMap(([, s]) => words(s)))].join(" "), hidden: H, rareTop: +rareTop.toFixed(5), rare: Buffer.from(Int8Array.from(rare, v => Math.round(v / rareTop * 255) - 128).buffer).toString("base64"), a, as, b: [...b].map(v => +v.toFixed(4)), c, cs, d: [...d].map(v => +v.toFixed(4)) };
+const ask = brain(model), right = l => l.filter(([id, s]) => { const r = ask(s); return id === "other" ? verdict(r) === "?" : verdict(r) === id; }).length, near = test.filter(([id, s]) => ask(s).slice(0, 3).some(x => x.id === id)).length;
 if (E.HOLD) { const top = test.filter(([id, s]) => ask(s)[0].id === id).length; console.log(`H ${H} drop ${DROP} keep ${KEEP} smooth ${SMOOTH} rounds ${ROUNDS} rate ${RATE}: first ${(top / test.length * 100).toFixed(1)}%, best three ${(near / test.length * 100).toFixed(1)}%`); process.exit(0); }
 console.log(`learned ${train.length} questions for ${N} answers in ${Math.round((Date.now() - started) / 1000)} s`); const good = right(test), back = test.filter(([id, s]) => id !== "other" && verdict(ask(s)) === "?").length;
 console.log(`${test.length} questions it has never seen: ${good} answered right, ${back} asked back, ${test.length - good - back} answered wrong. The right answer is among its best three ${near} times.`);
