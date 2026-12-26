@@ -61,7 +61,7 @@ A home visit is for one student for each home, and it does not wait:
 - **It never leaves a judge alone.** No key, no credit or no internet to the AI: the page shows our own prepared answers from the same `answers.json`, and says that they are not from the AI.
 - **The credit can't run away:** 12 questions a minute for one address, 200 a day for everybody together (`AI_QUESTIONS_A_DAY`), short answers, and the facts are read from the cache.
 
-The website never sees the key; only the server calls Claude, with the official Java library (`AskService`). To turn it on, set `ANTHROPIC_API_KEY` on the server (see [DEPLOY.md](DEPLOY.md)). `AI_MODEL` takes another Claude model. On your own computer:
+The website never sees the key; only the server calls Claude, with the official Java library (`AskService`). To turn it on, set `ANTHROPIC_API_KEY` on the server (see [DEPLOY.md](DEPLOY.md)). The model is `claude-opus-5-6`; `AI_MODEL` takes another one, for example `claude-haiku-5-5`, which costs a small part of it. On your own computer:
 
 ```powershell
 ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart

@@ -162,8 +162,8 @@ public class AskService {
         // what it knows is always the same text, so Claude reads it from its cache and it costs a small part
         MessageCreateParams.Builder b = MessageCreateParams.builder().model(model).maxTokens(4000L)
                 .systemOfBetaTextBlockParams(List.of(BetaTextBlockParam.builder().text(knows).cacheControl(BetaCacheControlEphemeral.builder().ttl(BetaCacheControlEphemeral.Ttl.TTL_1H).build()).build()))
-                .outputConfig(BetaOutputConfig.builder().effort(BetaOutputConfig.Effort.LOW).build())                       // short questions, quick answers
-                .fallbacksDefault().addBeta(AnthropicBeta.SERVER_SIDE_FALLBACK_2026_07_01);                                // a wrongly refused question goes to another model
+                .outputConfig(BetaOutputConfig.builder().effort(BetaOutputConfig.Effort.LOW).build());                      // short questions, quick answers
+        if (!model.contains("haiku")) b.fallbacksDefault().addBeta(AnthropicBeta.SERVER_SIDE_FALLBACK_2026_07_01);         // a wrongly refused question goes to another model; the small one has none
         List<Turn> before = q.before() == null ? List.of() : q.before().stream().filter(t -> t != null && !clean(t.q(), 9).isEmpty() && !clean(t.a(), 9).isEmpty()).toList();
         for (Turn t : before.subList(Math.max(0, before.size() - EARLIER), before.size())) b.addUserMessage(clean(t.q(), LONGEST)).addAssistantMessage(clean(t.a(), 1500));
         String list = clean(q.list(), LIST);
@@ -188,10 +188,11 @@ public class AskService {
     synchronized boolean mayAsk(String from) {
         long now = System.currentTimeMillis(); LocalDate d = Ist.today();
         if (!d.equals(day)) { day = d; today = 0; }
-        if (asked.size() > 2000) asked.values().removeIf(x -> x.isEmpty() || x.peekLast() < now - 60_000);
+        if (today >= aDay) return false;
+        if (asked.size() > 2000) { asked.values().removeIf(x -> x.isEmpty() || x.peekLast() < now - 60_000); if (asked.size() > 2000) return false; }       // the list can't fill the memory
         var mine = asked.computeIfAbsent(from, k -> new ArrayDeque<>());
         while (!mine.isEmpty() && mine.peekFirst() < now - 60_000) mine.pollFirst();
-        if (today >= aDay || mine.size() >= A_MINUTE) return false;
+        if (mine.size() >= A_MINUTE) return false;
         mine.addLast(now); today++; return true;
     }
 }

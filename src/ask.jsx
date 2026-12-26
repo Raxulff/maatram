@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, API } from "./shared.jsx";
 import { Ico } from "./parts.jsx";
 import { LangSwitch } from "./shell.jsx";
@@ -52,13 +52,19 @@ const FROM = { ai: "Answered by AI (Claude). It can make mistakes.", team: "A pr
 
 /** own: questions about what is on the screen, [{q, say}]; say is the answer without the AI. list: the names on the screen, as text. */
 export function Chat({ start = START, own = [], list, onTalk, children }) {
-  const [ai, setAi] = useState(null), [turns, setTurns] = useState([]), [text, setText] = useState(""), [all, setAll] = useState(false), here = useRef(true), stop = useRef(null), box = useRef(null), last = useRef(null), count = useRef(0);
+  const [ai, setAi] = useState(null), [turns, setTurns] = useState([]), [text, setText] = useState(""), [all, setAll] = useState(false), here = useRef(true), stop = useRef(null), box = useRef(null), last = useRef(null), form = useRef(null), count = useRef(0);
   /** Is the AI there? Waits for a sleeping server, but not longer than asked for. */
   const look = within => api("/api/ask", { quiet: true, within }).then(r => { if (here.current) setAi(r.ai); return r.ai; }, () => { if (here.current) setAi(false); return false; });
   useEffect(() => { here.current = true; look().then(on => { if (!on) setTimeout(() => here.current && look(8000), 4000); }); return () => { here.current = false; stop.current?.abort(); }; }, []);       // right after its start the server still looks for the AI
   useEffect(() => { if (window.matchMedia("(pointer: fine)").matches) box.current?.focus({ preventScroll: true }); }, []);
   const busy = turns.length > 0 && turns.at(-1).state !== "done";
-  useEffect(() => { if (turns.length) last.current?.scrollIntoView({ block: "start", behavior: "smooth" }); onTalk?.(turns.length > 0); }, [turns.length]);
+  useEffect(() => { onTalk?.(turns.length > 0); }, [turns.length]);
+  // the page follows the answer while it grows, until the question stands at the top; from there everybody reads in their own time
+  useLayoutEffect(() => {
+    const t = last.current; if (!t) return;
+    const side = t.closest(".askPanel .askTalk"), r = t.getBoundingClientRect(), over = r.bottom + 14 - form.current.getBoundingClientRect().top, room = r.top - 14 - (side ? side.getBoundingClientRect().top : 0);
+    if (over > 0 && room > 0) (side || window).scrollBy({ top: Math.min(over, room), behavior: turns.at(-1).state === "write" ? "instant" : "smooth" });
+  }, [turns]);
 
   async function ask(q, known) {
     q = q.trim(); if (!q || busy) return;
@@ -89,7 +95,7 @@ export function Chat({ start = START, own = [], list, onTalk, children }) {
           {t.state === "done" && t.by && <small>{FROM[t.by]}</small>}</div></div>
         {t.state === "done" && i === turns.length - 1 && <div className="chips askNext">{[...own.filter(o => !had.has(o.q)).map(o => chip(o.q, o)), ...(t.next || []).map(byId).filter(p => p && !had.has(p.q)).map(p => chip(p.q, p))].slice(0, t.by ? 3 : 18)}</div>}</section>)}
     </div>
-    <form className="askForm" onSubmit={e => { e.preventDefault(); ask(text); }}>
+    <form ref={form} className="askForm" onSubmit={e => { e.preventDefault(); ask(text); }}>
       <div className="askBox"><textarea ref={box} rows={1} maxLength={500} enterKeyHint="send" aria-label="Your question" placeholder="Ask your own question" value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(text); } }}/>
         <button className="askSend" disabled={busy || !text.trim()} aria-label="Ask"><Ico n="up"/></button></div>
       <p className="askNote">{ai === false ? "The AI is not switched on right now. You get the prepared answers of the team." : "The AI knows how the planner works, and no real student. Please write no personal data."}</p>
