@@ -54,14 +54,16 @@ A home visit is for one student for each home, and it does not wait:
 
 ## Ask the AI: for judges and guests
 
-`/ask` is open to everybody. A judge taps a question or writes an own one, in English or Tamil, and **Claude** (Anthropic) answers in a few short sentences. The same helper opens next to the practice run (*Ask the AI*), where it explains the names on the screen: *"Why does Gokul have to wait?"*
+`/ask` is open to everybody. A judge taps a question or writes an own one, in English, Tamil, or Tamil in English letters, and **our own small AI** answers at once. The same helper opens next to the practice run (*Ask the AI*), where it also knows the names on the screen: *"Why does Gokul have to wait?"*
 
+- **We trained it ourselves.** A small neural network ([src/ask-brain.js](src/ask-brain.js), no library) learned about 950 questions ([ask-ai/questions.txt](ask-ai/questions.txt) and the ones on the page) and picks the answer that fits from [answers.json](src/main/resources/ask/answers.json), which the team wrote. `node ask-ai/train.mjs` trains it again in half a minute.
+- **How good is it?** We asked 96 new questions it had never seen ([ask-ai/test.txt](ask-ai/test.txt)): 78 were answered right, 5 it asked back, 13 were wrong. The right answer was among its best three 88 times, so when it is not sure it offers those: *Did you mean ...?*
+- **Free and private.** It is one file of 350 KB and runs in the browser: no key, no server, it also works without internet, and no question is sent anywhere.
 - **It explains, it decides nothing.** Who gets a seat is a fixed rule (`Allocator`), and every reason is written down by the planner itself.
-- **It knows only what we wrote down:** [ask/facts.txt](src/main/resources/ask/facts.txt) and [ask/answers.json](src/main/resources/ask/answers.json). If the answer is not there, it says so. It never gets data of real students; next to a practice run it gets the list on the screen (samples and guests).
-- **It never leaves a judge alone.** No key, no credit or no internet to the AI: the page shows our own prepared answers from the same `answers.json`, and says that they are not from the AI.
-- **The credit can't run away:** 12 questions a minute for one address, 200 a day for everybody together (`AI_QUESTIONS_A_DAY`), short answers, and the facts are read from the cache.
 
-The website never sees the key; only the server calls Claude, with the official Java library (`AskService`). To turn it on, set `ANTHROPIC_API_KEY` on the server (see [DEPLOY.md](DEPLOY.md)). The model is `claude-opus-5-6`; `AI_MODEL` takes another one, for example `claude-haiku-5-5`, which costs a small part of it. On your own computer:
+To teach it something new, add an answer to `answers.json` and some questions to `questions.txt`, then train it again.
+
+**Later, if wanted: longer free answers with Claude.** When the server has an `ANTHROPIC_API_KEY`, Claude (Anthropic) answers instead of our own AI, only from [facts.txt](src/main/resources/ask/facts.txt) and the same answers (`AskService`; 12 questions a minute for one address, 200 a day). The key costs money and stays on the server; see [DEPLOY.md](DEPLOY.md). `AI_MODEL` takes another model, for example `claude-haiku-5-5`, which costs a small part of `claude-opus-5-6`. On your own computer:
 
 ```powershell
 ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
@@ -139,7 +141,7 @@ Copy `.env.example` to `.env` and set `JWT_SECRET` (and mail settings for OTP em
   - `config/`: seeds, schema clean-up for old databases, safe error handling
 - `src/`: the React website
   - `main.jsx` (sign-in and start), `shell.jsx` (the frame with the menu), `shared.jsx` and `parts.jsx` (used everywhere)
-  - `ask.jsx` (ask the AI), `open.jsx` (pages without signing in)
+  - `ask.jsx` with `ask-brain.js` (ask the AI; it is trained in `ask-ai/`), `open.jsx` (pages without signing in)
   - students: `student.jsx`, `volunteering.jsx`, `planner.jsx` (free days), `checkin.jsx` (attendance)
   - officials, loaded only for them: `office.jsx`, `office-events.jsx`, `attendance.jsx`
   - `public/sw.js`: phone alerts, and the files kept on the phone so the site opens without internet

@@ -58,7 +58,7 @@ HOW IT IS BUILT
 - Website: React 19 with Vite, on Vercel. It keeps its files on the phone, so it opens fast and also without internet.
 - Server: Java 17 with Spring Boot 3.3, on Render. A request goes through a sign-in check, then a controller (what is asked), then a service (the rules), then a repository (the database). The important services: AllocationService with Allocator (seats), CreditService (credits), AttendanceService with AttendanceCodes (QR), HomeVisitService (home visits), EventAutomation (what happens by itself, looked at every minute), CertificateService, AskService (this helper).
 - Database: PostgreSQL. Excel files are made with Apache POI. Phone alerts use free Web Push.
-- AI: Claude by Anthropic, called from the server with the official Java library.
+- AI: a small neural network of the team answers the questions on /ask. It learned more than 900 questions in English and Tamil, runs in the browser without internet, and picks from answers the team wrote. If the server has a key, Claude by Anthropic answers instead and can say more. Neither of them decides anything.
 - More than 120 automatic tests check seats, credits, attendance, home visits, certificates and who may see what.
 
 THE PRACTICE RUN ("Show how it works")

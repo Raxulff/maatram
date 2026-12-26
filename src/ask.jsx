@@ -2,29 +2,20 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, API } from "./shared.jsx";
 import { Ico } from "./parts.jsx";
 import { LangSwitch } from "./shell.jsx";
-import { word } from "./words/words.js";
+import { on as inTamil, word } from "./words/words.js";
+import { brain } from "./ask-brain.js";
 import PREPARED from "./main/resources/ask/answers.json";
 import logo from "./assets/maatram-logo.webp";
 import "./show.css";
 import "./ask.css";
 
-/* Judges and guests ask how the planner works, and the AI answers (Claude, see AskService on the server). It knows the rules, no real student,
-   and it decides nothing. When it can't answer (no key, no credit, the server is asleep) the prepared answers of the team are shown, and the
-   page says which of the two it is. Both know the same: answers.json is also part of what the AI reads. */
-const byId = id => PREPARED.find(p => p.id === id), START = ["what", "seats", "credits", "home", "code", "solves"], pause = ms => new Promise(r => setTimeout(r, ms));
-
-const SMALL = new Set("a an the is are was were be been to of in on for and or if it its this that what how why who whom when where which does do did can could would should will i you we they he she there with from by at as so not no your our their my me have has had get gets work works planner maatram tell about explain please".split(" "));
-const words = s => (s.toLowerCase().match(/[a-z0-9]+/g) || []).filter(w => !SMALL.has(w)).map(w => w.length > 4 ? w.replace(/(ies|ing|ed|es|s)$/, "") : w);
-/** The prepared answer that fits a question best, or nothing. */
-export function closest(q) {
-  const ask = new Set(words(q)); let best = null, most = 0;
-  for (const p of PREPARED) {
-    const keys = new Set(words(p.words)), own = new Set(words(p.q)), inside = new Set(words(p.a)); let n = 0;
-    for (const w of ask) n += keys.has(w) ? 3 : own.has(w) ? 2 : inside.has(w) ? .5 : 0;
-    if (n > most) { most = n; best = p; }
-  }
-  return most >= 2 ? best : null;
-}
+/* Judges and guests ask how the planner works. Our own small AI answers: a neural network that we trained with more than 900 questions (ask-brain.js).
+   It runs right here in the browser, free and without internet, and picks from the answers of the team (answers.json). If the server has a key for
+   Claude (see AskService), Claude answers instead and can say more. Neither of them knows a real student or decides anything. */
+const byId = id => PREPARED.find(p => p.id === id), LIST = PREPARED.filter(p => !p.hidden), START = ["what", "seats", "credits", "home", "code", "solves"], pause = ms => new Promise(r => setTimeout(r, ms));
+let brainWait; const getBrain = () => brainWait ??= import("./ask-model.json").then(m => brain(m.default));
+/** What our AI thinks: the answers that fit, best first. From SURE on it answers, below that it asks back. */
+const SURE = .2, tamil = t => /[\u0B80-\u0BFF]/.test(t);
 
 /** Reads the answer piece by piece. Gives back how it ended: "done", "cut" (stopped in the middle) or "no" (the AI does not answer this). */
 async function askAI(body, onText, signal) {
@@ -48,14 +39,13 @@ function Said({ s }) {
   }
   return out.map((b, i) => b.kind === "p" ? <p key={i}><Bold s={b.items[0]}/></p> : b.kind === "ol" ? <ol key={i}>{b.items.map((x, j) => <li key={j}><Bold s={x}/></li>)}</ol> : <ul key={i}>{b.items.map((x, j) => <li key={j}><Bold s={x}/></li>)}</ul>);
 }
-const FROM = { ai: "Answered by AI (Claude). It can make mistakes.", team: "A prepared answer from the team, not from the AI", rule: "Written by the planner itself, not by the AI" };
+const FROM = { ai: "Answered by AI (Claude). It can make mistakes.", own: "Found by our own small AI. The team wrote the answer.", team: "The team wrote this answer.", rule: "This reason was written down by the planner itself when it gave the seats." };
 
-/** own: questions about what is on the screen, [{q, say}]; say is the answer without the AI. list: the names on the screen, as text. */
-export function Chat({ start = START, own = [], list, onTalk, children }) {
-  const [ai, setAi] = useState(null), [turns, setTurns] = useState([]), [text, setText] = useState(""), [all, setAll] = useState(false), here = useRef(true), stop = useRef(null), box = useRef(null), last = useRef(null), form = useRef(null), count = useRef(0);
-  /** Is the AI there? Waits for a sleeping server, but not longer than asked for. */
-  const look = within => api("/api/ask", { quiet: true, within }).then(r => { if (here.current) setAi(r.ai); return r.ai; }, () => { if (here.current) setAi(false); return false; });
-  useEffect(() => { here.current = true; look().then(on => { if (!on) setTimeout(() => here.current && look(8000), 4000); }); return () => { here.current = false; stop.current?.abort(); }; }, []);       // right after its start the server still looks for the AI
+/** own: questions about what is on the screen, [{q, say, name}]; say is the planner's own reason. people: the same for everybody on the screen. list: the names, as text for Claude. */
+export function Chat({ start = START, own = [], people = [], list, onTalk, children }) {
+  const [ai, setAi] = useState(false), [turns, setTurns] = useState([]), [text, setText] = useState(""), [all, setAll] = useState(false), here = useRef(true), stop = useRef(null), box = useRef(null), last = useRef(null), form = useRef(null), count = useRef(0);
+  // is Claude there? Nobody waits for it: until the server says so, our own AI answers
+  useEffect(() => { here.current = true; getBrain().catch(() => {}); api("/api/ask", { quiet: true }).then(r => here.current && setAi(r.ai), () => {}); return () => { here.current = false; stop.current?.abort(); }; }, []);
   useEffect(() => { if (window.matchMedia("(pointer: fine)").matches) box.current?.focus({ preventScroll: true }); }, []);
   const busy = turns.length > 0 && turns.at(-1).state !== "done";
   useEffect(() => { onTalk?.(turns.length > 0); }, [turns.length]);
@@ -69,20 +59,22 @@ export function Chat({ start = START, own = [], list, onTalk, children }) {
   async function ask(q, known) {
     q = q.trim(); if (!q || busy) return;
     const id = ++count.current, before = turns.filter(t => t.by === "ai" && !t.cut).slice(-4).map(t => ({ q: t.q, a: t.a })), put = f => { if (here.current) setTurns(l => l.map(t => t.id === id ? { ...t, ...f(t) } : t)); };
-    setText(""); setAll(false); setTurns(l => [...l, { id, q, a: "", state: "thinks" }]);
-    const fit = known || PREPARED.find(p => p.q === q) || closest(q), next = fit?.next || start.slice(0, 3); let on = ai;
-    // a question with a prepared answer never waits for a sleeping server
-    if (on !== true) on = fit ? await Promise.race([look(6000), pause(2500).then(() => false)]) : await look(80000);
-    if (on) {
+    setText(""); setAll(false); setTurns(l => [...l, { id, q, a: "", state: "thinks" }]); known ||= LIST.find(p => p.q === q);
+    if (ai) {
       stop.current = new AbortController(); let some = false;
       try {
         const end = await askAI({ q: word(q), before, list: list?.() }, t => { some = true; put(x => ({ a: x.a + t, by: "ai", state: "write" })); }, stop.current.signal);
-        if (some) { put(() => ({ state: "done", cut: end === "cut", next })); return; }
-      } catch (e) { if (some) { put(() => ({ state: "done", cut: true, next })); return; } if (e.status === 503) setAi(false); }
+        if (some) { put(() => ({ state: "done", cut: end === "cut", next: known?.next || start.slice(0, 3) })); return; }
+      } catch (e) { if (some) { put(() => ({ state: "done", cut: true, next: start.slice(0, 3) })); return; } if (e.status === 503) setAi(false); }
     }
-    put(() => fit ? { a: fit.a || fit.say, by: fit.say ? "rule" : "team", state: "done", next } : { a: "Only the AI can answer that, and it is not there right now. These questions I can answer:", state: "done", next: PREPARED.map(p => p.id) });
+    // our own AI: it needs a few thousandths of a second; the short pause is only so that everybody sees it answer
+    const [think] = await Promise.all([getBrain().catch(() => null), pause(550)]), said = q.toLowerCase().split(/[^a-z\u0B80-\u0BFF]+/), who = known ? null : people.find(p => said.includes(p.name.toLowerCase()));
+    const fits = known || who || !think ? [] : think(q), best = fits[0], sure = best && best.id !== "other" && best.p >= SURE, hit = known || who || (sure ? byId(best.id) : null), more = fits.map(f => byId(f.id)).filter(p => p && !p.hidden && p !== hit).slice(0, best && best.p < .5 ? 2 : 0).map(p => p.id);
+    const a = !hit ? "I am not sure what you mean. I only know this planner. Did you mean one of these?" : hit.say || ((tamil(q) || inTamil()) && hit.ta) || hit.a, next = hit ? [...new Set([...more, ...(hit.next || start.slice(0, 3))])] : fits.map(f => byId(f.id)).filter(p => p && !p.hidden).slice(0, 4).map(p => p.id), by = hit ? hit.say ? "rule" : known ? "team" : "own" : null;
+    const parts = a.match(/\S+\s*/g); for (let i = 3; i < parts.length; i += 3) { if (!here.current) return; put(() => ({ a: parts.slice(0, i).join("").replace(/\*\*(?!.*\*\*)/s, ""), by, state: "write" })); await pause(38); }
+    put(() => ({ a, by, state: "done", next: next.length ? next : start, unsure: hit && more.length > 0 }));
   }
-  const chip = (q, known) => <button type="button" key={q} disabled={busy} onClick={() => ask(q, known)}>{q}</button>, had = new Set(turns.map(t => t.q)), shown = all ? PREPARED : start.map(byId);
+  const chip = (q, known) => <button type="button" key={q} disabled={busy} onClick={() => ask(q, known)}>{q}</button>, had = new Set(turns.map(t => t.q)), shown = all ? LIST : start.map(byId);
   return <div className="askChat">
     <div className="askTalk" aria-live="polite">
       {!turns.length && <div className="askStart">{children}
@@ -90,15 +82,15 @@ export function Chat({ start = START, own = [], list, onTalk, children }) {
       {turns.map((t, i) => <section key={t.id} ref={i === turns.length - 1 ? last : undefined} className="askTurn">
         <p className="askQ">{t.q}</p>
         <div className={`askA ${t.state}`}><span className="askMark" aria-hidden="true"><Ico n="spark"/></span><div>
-          {t.state === "thinks" ? <p className="askDots" role="status"><i/><i/><i/><span>{ai === null ? "The server is waking up. This can take a minute." : "Thinking"}</span></p> : <Said s={t.a}/>}
+          {t.state === "thinks" ? <p className="askDots" role="status"><i/><i/><i/><span>Thinking</span></p> : <Said s={t.a}/>}
           {t.cut && <p className="dim">The answer stopped here. Please ask again.</p>}
-          {t.state === "done" && t.by && <small>{FROM[t.by]}</small>}</div></div>
-        {t.state === "done" && i === turns.length - 1 && <div className="chips askNext">{[...own.filter(o => !had.has(o.q)).map(o => chip(o.q, o)), ...(t.next || []).map(byId).filter(p => p && !had.has(p.q)).map(p => chip(p.q, p))].slice(0, t.by ? 3 : 18)}</div>}</section>)}
+          {t.state === "done" && t.by && <small>{FROM[t.by]}</small>}{t.state === "done" && t.unsure && i === turns.length - 1 && <p className="askOr">Did you mean something else?</p>}</div></div>
+        {t.state === "done" && i === turns.length - 1 && <div className="chips askNext">{[...own.filter(o => !had.has(o.q)).map(o => chip(o.q, o)), ...(t.next || []).map(byId).filter(p => p && !had.has(p.q)).map(p => chip(p.q, p))].slice(0, 4)}</div>}</section>)}
     </div>
     <form ref={form} className="askForm" onSubmit={e => { e.preventDefault(); ask(text); }}>
       <div className="askBox"><textarea ref={box} rows={1} maxLength={500} enterKeyHint="send" aria-label="Your question" placeholder="Ask your own question" value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(text); } }}/>
         <button className="askSend" disabled={busy || !text.trim()} aria-label="Ask"><Ico n="up"/></button></div>
-      <p className="askNote">{ai === false ? "The AI is not switched on right now. You get the prepared answers of the team." : "The AI knows how the planner works, and no real student. Please write no personal data."}</p>
+      <p className="askNote">{ai ? "The AI knows how the planner works, and no real student. Please write no personal data." : "Our own small AI runs in your browser. What you ask is not sent anywhere."}</p>
     </form></div>;
 }
 

@@ -1,0 +1,126 @@
+# Questions the AI has never seen while it learned. node ask-ai/train.mjs says how many of them it understands.
+[what]
+please introduce your planner to me
+what have you developed here
+i do not understand what this website does
+idha pathi konjam sollunga
+[seats]
+suppose 300 want to come but you need 20 who will come
+how does the system choose volunteers
+who gets priority when many apply
+is it a lottery or a rule
+40 per venum aana 200 per yes sonna enna aagum
+அனைவருக்கும் வாய்ப்பு எப்படி கிடைக்கும்
+[credits]
+i do not understand credits
+when will my credits increase
+after i got a seat my credits are 0 why
+credits pathi sollunga
+கிரெடிட் எதற்காக
+[points]
+what is the benefit of having many points
+should the person with more points not get the seat
+how can i collect points
+எனது புள்ளிகள் பயன்படுமா
+[day]
+how do i show that i have time on friday
+how do you choose a date that suits everybody
+can i block my exam days
+free days enga podanum
+எனது ஓய்வு நாட்களை எங்கே பதிவிடுவது
+[home]
+who visits the family
+do you show the house address to all volunteers
+how is a student chosen to visit a home
+veetu visit pathi sollunga
+[attendance]
+what do i do with the qr code at the place
+is it possible to fake my attendance
+how do you check who is present
+camera illana epadi attendance podrathu
+[offline]
+our village has bad network will it work
+can i open the website when i have no internet
+signal varala na enna pannanum
+[after]
+do i receive something as proof
+how can i verify that a certificate is genuine
+enaku certificate venum
+[noshow]
+what if i get ill on that day
+a student promised to come but did not
+can somebody take my seat if i am not able to go
+last minute la cancel panna enna aagum
+[code]
+which programming languages and tools are used
+where does the server run
+how did you structure the code
+database enna use panninga
+[ai]
+who decides a human or an ai
+does your ai know my name
+how smart is this assistant
+ai use pannirukingala
+[real]
+is the app already running or still a concept
+do these students exist in real life
+have you tested it
+[try]
+how can the jury test the application
+i would like to see the demo
+website link enna
+[next]
+what will you build next
+tell me the disadvantages honestly
+what is still open
+[team]
+who has created this website
+introduce your team
+unga college enna
+[who]
+what does the zone in-charge have to do
+who is an anchor and what is the job
+which people work with the planner
+[solves]
+what is wrong with using a google sheet
+what are the advantages for maatram
+why did maatram need this
+[join]
+what are the steps to register
+how do i enrol as a volunteer
+pudhu student epadi seranum
+[alerts]
+how are the volunteers notified
+will there be a reminder
+message anupuvingala
+[autoyes]
+is there an option to accept automatically
+turn off the automatic yes
+[why]
+why am i waiting
+why did others get a seat but i did not
+enaku yen kidaikala
+[privacy]
+is my phone number visible to others
+how do you keep the data safe
+[scale]
+can 5000 students use it at the same time
+is it possible to use this in every zone
+[cost]
+how much money do you need for this
+is the app free for students
+[language]
+can i use the site in tamil
+tamil ku epadi maathurathu
+[hello]
+hello
+vanakkam sir
+[thanks]
+thanks a lot
+super nga
+[other]
+how tall is mount everest
+what should i eat tonight
+who is the ceo of google
+can you do my homework
+நாளை மழை வருமா

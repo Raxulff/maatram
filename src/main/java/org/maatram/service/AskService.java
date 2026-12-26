@@ -30,7 +30,8 @@ import java.util.*;
 import java.util.concurrent.Semaphore;
 
 /**
- * The helper on the page /ask: judges and guests ask how the planner works, and Claude answers. It knows only what stands in ask/facts.txt
+ * The helper on the page /ask when the server has a key: judges and guests ask how the planner works, and Claude answers. Without a key our own
+ * small AI answers in the browser (src/ask-brain.js), and nothing in this class runs. It knows only what stands in ask/facts.txt
  * and ask/answers.json. It never sees a real student, decides nothing, and nothing that is asked is kept here. When it can't answer (no key,
  * no credit, too many questions) the page shows the prepared answers of the team, which stand in the same answers.json.
  */
@@ -44,7 +45,8 @@ public class AskService {
     public record Turn(String q, String a) {}
     /** list: the students of a practice run that are on the screen, one line for each. */
     public record Question(String q, List<Turn> before, String list) {}
-    public record Prepared(String id, String q, String words, String a, List<String> next) {}
+    /** ta: the same answer in Tamil. hidden: not a question of the list, like "Hello!". */
+    public record Prepared(String id, String q, String a, List<String> next, String ta, boolean hidden) {}
 
     private static final String HOW = """
             You answer questions on the website of the Maatram Volunteer Planner, a hackathon project of team VOID. Judges and guests ask you. Many of them are not technical, and they have little time.

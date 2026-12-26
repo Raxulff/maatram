@@ -83,6 +83,9 @@ class AskServiceTest {
     void thePreparedAnswersFitTogether() throws Exception {
         var all = JSON.readValue(getClass().getResourceAsStream("/ask/answers.json"), AskService.Prepared[].class); Set<String> ids = new HashSet<>();
         for (var p : all) { assertTrue(ids.add(p.id())); assertTrue(p.q().length() < 90 && p.a().split("\\s+").length <= 90, p.id()); }
-        for (var p : all) assertTrue(ids.containsAll(p.next()) && !p.next().contains(p.id()), p.id());
+        for (var p : all) assertTrue(ids.containsAll(p.next()) && !p.next().contains(p.id()) && p.ta() != null && !p.ta().isBlank(), p.id());
+        // our own small AI knows exactly these answers, and one more: "this is not about the planner"
+        Set<String> learned = new HashSet<>(); for (JsonNode n : JSON.readTree(new java.io.File("src/ask-model.json")).get("names")) learned.add(n.asText());
+        assertTrue(learned.remove("other")); assertEquals(ids, learned);
     }
 }

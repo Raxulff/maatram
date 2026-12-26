@@ -1,0 +1,954 @@
+# What people ask, sorted by the answer that fits. The small AI on /ask learns from these lines: node ask-ai/train.mjs
+# English, Tamil, and Tamil in English letters. A line that starts with [name] begins the questions of ask/answers.json with that id.
+[what]
+what is this
+what is this website about
+what is this app for
+what does this planner do
+explain the project in simple words
+give me a short summary of the project
+tell me about your project
+what is maatram planner
+describe your idea in one minute
+what is the main idea
+overview please
+what is the purpose of this website
+why did you build this
+what is this project all about
+can you introduce the app
+what does your application do
+i am new here what is this
+give an introduction
+short intro about the planner
+how does the planner work in general
+idhu enna website
+intha app enna pannum
+intha project pathi sollunga
+idhu ethuku use aagum
+project explain pannunga
+maatram planner na enna
+இது என்ன
+இந்த செயலி என்ன செய்யும்
+இந்த திட்டம் பற்றி சொல்லுங்கள்
+இதன் நோக்கம் என்ன
+சுருக்கமாக விளக்குங்கள்
+could you explain this site to me quickly
+so what exactly have you made
+intha website enna nu sollunga
+இந்த இணையதளம் எதற்காக
+i have two minutes tell me what you made
+what did you make for the hackathon
+in one sentence what is it
+what am i looking at
+help me to understand this website
+what is it good for
+what kind of app is this
+summarise the solution
+a brief description please
+intha site enna panum
+இந்த தளம் என்ன
+[seats]
+who gets the seat
+who goes when 1000 students say yes for 50 seats
+how do you select the students
+how do you choose 50 out of 1000
+what is the selection process
+how are seats allocated
+how is the seat given
+explain the seat rule
+what is the algorithm for selecting volunteers
+on what basis are students chosen
+who is selected first
+how do you decide who goes
+too many students applied what happens
+more students than seats what now
+what if everybody says yes
+is the selection fair
+how is it fair for everybody
+priority order of students
+which student gets priority
+is it first come first served
+does the first person to say yes get the seat
+is the selection random
+do you pick randomly
+what happens if two students have the same credits
+same credits who goes
+how do zones and colleges take turns
+how do you make sure everybody gets a turn
+who goes first
+does the same student go every time
+seat yaaruku kidaikum
+1000 per la 50 per epadi select pannuvinga
+yaar povanga nu epadi decide pannuvinga
+seat epadi kudupinga
+selection epadi nadakum
+yaaruku first seat
+இடம் யாருக்கு கிடைக்கும்
+மாணவர்களை எப்படி தேர்வு செய்வீர்கள்
+1000 பேரில் 50 பேரை எப்படி தேர்ந்தெடுப்பீர்கள்
+யார் முதலில் போவார்கள்
+தேர்வு நியாயமானதா
+you have 50 seats and 1000 volunteers how do you pick them
+who will be allowed to go if there are too many people
+explain how somebody is picked for a volunteering
+what is the order in which students get their place
+50 seat ku 1000 per vantha enna pannuvinga
+50 இடங்களுக்கு யாரை அனுப்புவீர்கள்
+how are the volunteers picked
+which people get to go
+how is it decided who may come
+there are only a few places who gets one
+who is allowed to come when it is full
+how do you divide the seats between colleges
+does every college get a seat
+do you use a lottery
+who has the best chance to get a seat
+in which order do students get seats
+what is the rule to give the places
+how do you choose the participants
+students epadi choose panringa
+எந்த வரிசையில் இடம் தருவீர்கள்
+இடங்கள் எப்படி பகிரப்படுகின்றன
+[credits]
+what are credits
+how do credits work
+what is a credit
+how do i get credits
+how can i earn more credits
+how do credits come back
+when do i lose credits
+why did my credits become 0
+why do i have zero credits
+what happens to my credits after a seat
+do credits expire
+do i need credits to say yes
+can credits be negative
+what is the use of credits
+how many credits do i get
+why plus 10
+explain the credit system
+difference between credits and points
+my credits are gone
+how to increase credits
+what does 20 credits mean
+credit na enna
+credits epadi varum
+credit epadi thirumba varum
+en credit yen 0 aachu
+credit kammi aagiduche
+credits ku enna use
+கிரெடிட் என்றால் என்ன
+கிரெடிட் எப்படி கிடைக்கும்
+கிரெடிட் எப்படி திரும்ப வரும்
+என் கிரெடிட் ஏன் பூஜ்யம்
+tell me about the credits please
+my credits went to zero after i attended is that right
+how will i get my credits again
+credits na enna bro
+கிரெடிட் பற்றி விளக்குங்கள்
+what is the meaning of credits here
+i lost all my credits
+how many credits do i have after a seat
+will i get credits if i do not get a seat
+how do i collect credits
+do my credits come back again
+are credits like money
+i have 30 credits what now
+credits thirumba kidaikuma
+கிரெடிட் எப்போது அதிகரிக்கும்
+[points]
+why not take the best students
+why not choose students with the most points
+why are points not important
+what are points for
+how do points work
+how do i get points
+do experienced students go first
+why should a new student go before me
+i have more points why am i not first
+i did more volunteering than others do i get priority
+my friend has more points than me can i still get a seat
+should hard working students not be rewarded
+is it unfair to students with many points
+what is the use of points
+show me the points table
+how many points for tele verification
+how many points for a school visit
+can the in-charge choose experienced students
+what is more points first
+points ku enna use
+adhiga points irundha first ah
+en points adhigam aana seat kidaikala
+points epadi kidaikum
+புள்ளிகள் எதற்கு
+அதிக புள்ளிகள் உள்ளவர்கள் ஏன் முதலில் இல்லை
+புள்ளிகள் எப்படி கிடைக்கும்
+அனுபவம் உள்ளவர்களுக்கு முன்னுரிமை உண்டா
+isn't it wrong that the student with highest points is not first
+do my points help me to get a seat
+what do i get points for
+எனக்கு அதிக புள்ளிகள் உள்ளன ஏன் இடம் இல்லை
+does somebody with many points win
+are points more important than credits
+i have done a lot of volunteering before does it count
+what do points bring me
+why is experience not counted first
+points for palm seed plantation
+the best volunteer should go first
+points vachi enna panna
+புள்ளிகள் அதிகம் இருந்தால் முதலில் போகலாமா
+[day]
+how do you find the best day
+how does the availability planner work
+how do students tell their free days
+how do i mark my free days
+how do i enter my availability
+how do you know who is free
+how do you know which day suits most students
+how does the calendar work
+can i mark every weekend
+how do i say i have exams
+what if i am away for a week
+how do i set how far i can travel
+what is the distance setting
+how does the zone in-charge pick a date
+explain the student availability planner
+when are students free
+how to plan the date of a volunteering
+can i change my free days later
+free days epadi mark panrathu
+free ah irukura naal epadi solrathu
+best day epadi kandupidikum
+availability epadi kudukanum
+எந்த நாள் சிறந்தது என்று எப்படி தெரியும்
+நான் ஓய்வாக இருக்கும் நாட்களை எப்படி குறிப்பது
+சிறந்த நாளை எப்படி கண்டுபிடிப்பது
+காலண்டர் எப்படி வேலை செய்கிறது
+how will the in-charge know a good date
+where can i tell you that i am free on sundays
+i have semester exams how can i tell the planner
+which day will most students be able to come
+ஞாயிறு நான் ஓய்வு எப்படி சொல்வது
+where do i enter the days when i have time
+i am only free on saturdays
+how can i tell you i have an exam week
+on which date can most students come
+how does the in-charge choose the date
+how do you plan the calendar
+i can only travel 10 km
+how do you match the students with the date
+naan sunday free epadi solrathu
+சனிக்கிழமை மட்டும் நான் வர முடியும்
+[home]
+how does physical verification work
+what is a home visit
+how is the address kept private
+who can see the address of the family
+is the address of the family safe
+how do you protect the privacy of the family
+what is physical verification
+who goes to the home visit
+how is the student for a home visit chosen
+what if nobody answers for a home visit
+how long does a student have to answer a home visit
+is the address deleted after the visit
+why only one student for one home
+why is the nearest student asked first
+how fast is a home visit assigned
+house visit details
+physical verification epadi nadakum
+veetu address yaaruku theriyum
+address private ah irukuma
+home visit ku yaar povanga
+வீட்டு வருகை எப்படி நடக்கும்
+முகவரி யாருக்கு தெரியும்
+குடும்பத்தின் முகவரி பாதுகாப்பானதா
+நேரடி சரிபார்ப்பு என்றால் என்ன
+does everyone see where the poor family lives
+how do you handle visits to homes
+what if the student for the house visit is not replying
+address ellarukum theriyuma
+குடும்பத்தின் வீட்டு முகவரியை யார் பார்ப்பார்கள்
+do other people see where the family lives
+how do you visit the homes of applicants
+is it dangerous to show the address
+what if the student does not answer for the house visit
+how many students go to one house
+when does the address disappear
+veetuku yaaru povanga
+வீட்டுக்கு யார் போவார்கள்
+முகவரியை எல்லோரும் பார்க்க முடியுமா
+[attendance]
+how does attendance work
+how do you take attendance
+how do you mark students present
+what is the qr code for
+how do i check in at the venue
+can a student cheat attendance
+can somebody scan for a friend
+is proxy attendance possible
+can i use a photo of the qr
+what if my camera does not work
+my phone camera is broken how do i check in
+how do you stop fake attendance
+what are the 4 digits
+who can mark attendance
+how do you know who really came
+i came late can i still scan
+where do i scan
+attendance epadi podrathu
+qr scan panna podhuma
+friend ku scan panna mudiyuma
+yaaravathu cheat panna mudiyuma
+வருகைப் பதிவு எப்படி
+யாராவது ஏமாற்ற முடியுமா
+qr குறியீடு எதற்கு
+கேமரா வேலை செய்யாவிட்டால்
+how can you be sure that a student was really there
+my friend sends me a picture of the qr can i be marked
+is one scan enough for attendance
+scan panrathu epadi
+வருகையை எப்படி பதிவு செய்வது
+how do you prove that a student came
+how do you make sure that nobody lies about being there
+what must i do when i arrive at the venue
+how often do i have to scan
+is one scan enough
+can i send the qr to my friend
+somebody else scans for me
+how is presence recorded
+venue la enna pannanum
+வருகையை பதிவு செய்ய என்ன செய்ய வேண்டும்
+[offline]
+what if there is no internet
+does it work offline
+no network at the venue
+what happens without signal
+the village has no internet how do you take attendance
+can i use it without data
+internet goes down during the volunteering
+does the app need internet
+what is my qr without internet
+poor connection in rural areas
+net illana enna pannuvinga
+internet illama work aaguma
+signal illa na epadi attendance
+இணையம் இல்லாவிட்டால் என்ன செய்வது
+இணையம் இல்லாமல் வேலை செய்யுமா
+சிக்னல் இல்லாத கிராமத்தில் எப்படி
+there is no mobile network in our village
+will attendance work when the wifi is down
+net work aagala na enna
+the wifi is down
+there is no mobile network
+my phone has no data
+how does it work in a village
+what if the network fails
+does attendance need internet
+net work aagala
+இணைய வசதி இல்லை
+[after]
+what happens after the volunteering
+do i get a certificate
+how do i get my certificate
+where can i download the certificate
+is the certificate real
+how do you check a certificate
+what does the qr on the certificate do
+is there a report for officials
+can i download an excel report
+how do you thank the students
+what do students get in return
+proof of volunteering
+what happens when it is finished
+certificate epadi kidaikum
+mudinja aprm enna nadakum
+report download panna mudiyuma
+சான்றிதழ் கிடைக்குமா
+பணி முடிந்த பிறகு என்ன நடக்கும்
+சான்றிதழை எப்படி பதிவிறக்குவது
+will every participant receive a certificate
+how can a company verify the certificate
+do you create an excel file for the office
+certificate kudupingala
+what do i receive when i took part
+do participants get a certificate
+do you make an excel file
+how can somebody check that my certificate is true
+where are the reports for the office
+what comes at the end
+certificate tharuvingala
+அறிக்கை கிடைக்குமா
+[noshow]
+what if a student does not come
+what if somebody does not answer
+what happens if a student cancels at the last minute
+what if i cannot come
+can i give my seat back
+how do i cancel my seat
+i said yes but i cannot go
+what if a student gets a seat and does not reply
+somebody drops out what happens
+what is the penalty for not coming
+is there a punishment for absent students
+do you keep a waiting list
+who gets an empty seat
+how do you avoid empty seats
+the student did not confirm
+what is the deadline to confirm
+seat kidaichu varala na enna aagum
+reply panala na enna
+cancel panna mudiyuma
+vara mudiyala na enna panrathu
+வராவிட்டால் என்ன ஆகும்
+பதில் சொல்லாவிட்டால் என்ன
+என்னால் வர முடியவில்லை என்றால்
+இடத்தை திருப்பி கொடுக்க முடியுமா
+a volunteer has a seat but never shows up
+i got sick what do i do with my seat
+what happens to a seat when somebody says no
+naan vara mudiyathu seat enna aagum
+மாணவர் கடைசி நேரத்தில் வராவிட்டால்
+i am sick and cannot go
+a student has a seat but does not show up
+somebody says no at the last moment
+what happens to the seat when nobody confirms
+do i lose something when i cancel
+i changed my mind
+is there a fine if i stay away
+who comes instead of me
+naan varala na seat enna aagum
+கடைசி நேரத்தில் வர முடியாவிட்டால்
+[code]
+how is it built
+which technology do you use
+what is your tech stack
+which programming language
+explain the architecture
+how does the code work
+what framework is used
+which database do you use
+where is it hosted
+is it java or python
+do you use react
+how is the backend made
+how do frontend and backend talk
+how many tests do you have
+show me the system design
+is the code tested
+how is the code organised
+enna technology use panninga
+code epadi work aaguthu
+backend la enna use panninga
+எந்த தொழில்நுட்பம்
+இது எப்படி உருவாக்கப்பட்டது
+எந்த மொழியில் எழுதப்பட்டது
+what did you use to develop this
+tell me about the technical architecture
+which server and database are behind it
+entha language la code panninga
+which server do you use
+what is behind the website technically
+what did you program it with
+how is the software structured
+tell me about the backend and the database
+which tools did you use to build it
+how many lines of code
+is it open source
+entha language la ezhuthirukinga
+[ai]
+do you use ai
+what does the ai do
+does the ai choose the students
+is artificial intelligence deciding
+are you chatgpt
+are you a real ai
+who are you
+are you a robot
+which ai model is this
+how does this chatbot work
+did you train the ai yourself
+does the ai see student data
+is my question saved
+can the ai make mistakes
+where does the ai run
+what is the role of ai here
+ai enna pannum
+nee yaaru
+ai thaan select pannutha
+நீ யார்
+ai என்ன செய்கிறது
+ai மாணவர்களை தேர்வு செய்கிறதா
+is a robot selecting the volunteers
+what can this ai do and what not
+are you a human
+will the ai store what i write
+is a machine choosing the volunteers
+can i trust this ai
+do you store what i write
+which company makes this ai
+is there artificial intelligence in the project
+what can you do
+ai enna help pannum
+இந்த ai யை யார் உருவாக்கியது
+[real]
+is this a real product
+does it really work
+is it live
+is this only a prototype
+is the data real
+are these real students
+is it just a demo
+has anybody used it
+is it ready to use
+is the website working now
+did you test it with real people
+what is working and what is a mock up
+are the names in the video real
+idhu unmaiyaave work aaguma
+data ellam real ah
+இது உண்மையாக வேலை செய்கிறதா
+இவர்கள் உண்மையான மாணவர்களா
+இது மாதிரி தரவா
+can maatram use this today or is it only an idea
+are the people in the demo made up
+is everything here already working
+can it be used today
+is it finished
+is it already used by maatram
+is this only an idea
+does everything here work already
+does this actually run
+ippo use panna mudiyuma
+[try]
+how can i try it
+can i test it myself
+where is the demo
+is there a demo login
+can i see it without an account
+give me the link
+how do i open the website
+can judges log in
+i want to try it on my phone
+demo account
+how to join the practice run
+show me a demo
+naan epadi try panrathu
+demo kaatunga
+link kudunga
+நானே முயன்று பார்க்கலாமா
+டெமோ எங்கே
+இணைப்பு கொடுங்கள்
+i am a judge how do i get in to have a look
+can i play with it for a while
+where do i click to test the site
+i am a judge and want to look inside
+where can i click around
+can i play with it
+how do i get into the demo
+is there a test account
+let me see the website
+where can i see it working
+naan paakalama
+[next]
+what comes next
+what are your future plans
+what is missing
+what are the limitations
+what are the weaknesses
+what would you improve
+what is not finished yet
+do you have whatsapp alerts
+what is your roadmap
+what do you need from maatram
+what is the next step
+any disadvantages
+drawbacks of this system
+next enna plan
+enna missing
+innum enna panna porenga
+அடுத்து என்ன
+குறைகள் என்ன
+எதிர்கால திட்டம் என்ன
+what do you still want to add
+which features are not ready
+is there anything bad about your solution
+what do you want to add
+which features are not ready yet
+what is bad about your solution
+what are you going to do after the hackathon
+what cannot it do
+where are the limits
+what still has to be done
+innum enna baaki
+[team]
+who made this
+who built it
+who are the team members
+which college are you from
+what is your team name
+who is behind this project
+who developed the website
+tell me about your team
+what is your problem statement number
+how can i contact the team
+yaar idha panninga
+unga team yaaru
+entha college
+இதை உருவாக்கியது யார்
+உங்கள் குழு யார்
+எந்த கல்லூரி
+who are the developers
+from which institute does the team come
+yaaru idha create panninga
+from which institute are you
+who programmed all this
+who are you people
+how many people are in the team
+yaaru create panninga
+[who]
+who uses it
+what are the roles
+what does an anchor do
+what does the zone in-charge do
+what does the office do
+what is an anchor
+what is a zone in-charge
+who is responsible for what
+what does a moderator do
+what is my job as a student
+which users are there
+types of users
+who can create a volunteering
+who verifies the students
+anchor na yaaru
+zone incharge enna pannuvanga
+yaar yaar use pannuvanga
+யார் பயன்படுத்துகிறார்கள்
+ஆங்கர் என்ன செய்வார்
+மண்டல பொறுப்பாளரின் வேலை என்ன
+what is the job of the anchor
+who plans a volunteering
+explain the different kinds of users
+zone in-charge வேலை என்ன
+what is the task of the anchor
+who plans the volunteering
+which kinds of users do you have
+who does what
+what can the office see
+who sends the volunteering to the students
+who checks new students
+anchor velai enna
+[solves]
+which problem does it solve
+why is it better than whatsapp
+why not just use google forms
+what is the problem with the current process
+how is it different from a spreadsheet
+what was the challenge
+what are the benefits
+why do we need this
+what is new about it
+what makes it different from other apps
+how does this help maatram
+how much time does it save
+advantages of the planner
+what is innovative here
+whatsapp la panna mudiyatha
+ithula enna pudhusu
+enna problem solve pannuthu
+எந்த பிரச்சினையை தீர்க்கிறது
+வாட்ஸ்அப்பை விட எப்படி சிறந்தது
+இதன் நன்மைகள் என்ன
+we already have whatsapp groups why this
+what is the benefit for maatram foundation
+what problem were you given
+we have whatsapp groups already why do we need this
+what was wrong before
+what do you do better
+what is the use for the foundation
+what problem did you get
+is this better than calling everybody
+why should maatram use it
+idhula enna benefit
+[join]
+how do i register
+how do i sign up
+how can a student join
+how do i become a volunteer
+create an account
+i am a new student what should i do
+how do i get verified
+how long does verification take
+who can join
+which colleges can join
+my account is not verified yet
+can students from other colleges join
+register epadi panrathu
+naan epadi join panrathu
+account epadi create panrathu
+எப்படி பதிவு செய்வது
+நான் எப்படி சேர்வது
+புதிய மாணவர் என்ன செய்ய வேண்டும்
+i want to volunteer where do i start
+how can i make an account
+who approves a new student
+i want to volunteer where do i begin
+how can i open an account
+who approves me
+i want to take part
+can i join with my college email
+what do i need to sign up
+naan volunteer aaganum
+[alerts]
+how do students hear about a volunteering
+how do i get notifications
+do you send messages
+do students get reminders
+is there a phone alert
+how are students informed
+will i get an email
+do you send sms
+how do i turn on alerts
+i did not get any message
+how do you inform everybody
+is there a reminder before the day
+how do i know about a new volunteering
+notification epadi varum
+message varuma
+students ku epadi theriyum
+மாணவர்களுக்கு எப்படி தெரியும்
+அறிவிப்பு எப்படி வரும்
+நினைவூட்டல் வருமா
+how will i come to know that something is planned
+do i get a reminder one day before
+alert varuma phone la
+how will i know that something is planned
+how do you tell the students
+do you call the students
+when do i get a message
+phone la alert varuma
+[autoyes]
+what is say yes for me
+can the planner say yes for me
+automatic yes
+auto join option
+i have no time to look every day
+can it join me automatically
+how do i switch off say yes for me
+it said yes without asking me
+why did the planner say yes for me
+can i say no after an automatic yes
+auto ah yes solluma
+enaku pathila yes solluma
+எனக்காக சம்மதம் சொல்லுமா
+தானாக சேர்க்குமா
+can you accept for me automatically when i am free
+how do i stop the automatic yes
+can you accept for me when i am free
+please answer for me
+i do not want it to say yes for me
+auto ah join pannuma
+[why]
+why did i not get a seat
+why was i not selected
+why am i on the waiting list
+i said yes but did not get a seat
+why did she get the seat and not me
+where can i see the reason
+why do i have to wait
+what does waiting mean
+how long do i have to wait
+will i get a seat next time
+when is my turn
+what is my position in the line
+enaku yen seat kidaikala
+en friend ku kidaichuthu enaku yen illa
+waiting list la yen iruken
+எனக்கு ஏன் இடம் கிடைக்கவில்லை
+நான் ஏன் காத்திருக்கிறேன்
+என் முறை எப்போது
+i was not chosen can you tell me why
+my friend got in and i did not
+enaku seat kidaikala yen
+i was not chosen tell me why
+my friend got in but i did not
+why was somebody else taken
+am i the next one
+how many are before me in the line
+naan yen select aagala
+[privacy]
+who can see my phone number
+who can see my data
+is my data safe
+how do you protect student data
+privacy policy
+can other students see my number
+is the website secure
+how do you handle security
+who has access to the data
+do you share my data
+is my personal information private
+can officials see everything
+en number yaaruku theriyum
+data safe ah
+என் தகவல் பாதுகாப்பானதா
+என் எண்ணை யார் பார்க்க முடியும்
+can everybody read my mobile number
+how secure is the personal data
+is my personal data secure
+where is my data stored
+can i delete my account and my data
+who reads my information
+en data yaaru paapanga
+[scale]
+can it handle thousands of students
+does it scale
+what if there are 10000 students
+can all zones use it
+does it work for bigger volunteering
+how many users can it support
+will it crash with many users
+is it fast with many students
+can other organisations use it
+can other foundations use this
+performance with many students
+neraya students irundha work aaguma
+ella zone kum use panna mudiyuma
+ஆயிரக்கணக்கான மாணவர்களுக்கு வேலை செய்யுமா
+எல்லா மண்டலங்களும் பயன்படுத்த முடியுமா
+would this still work with fifty thousand people
+can the other zones start using it too
+would it work with fifty thousand people
+can the other zones start with it too
+is the system stable with a big crowd
+can the whole foundation use it
+periya event ku work aaguma
+[cost]
+what does it cost
+is it free
+how much does it cost to run
+who pays for the server
+do students have to pay
+what is the monthly cost
+is hosting free
+what budget do you need
+evlo selavu aagum
+free ah kidaikuma
+idhuku kaasu venuma
+இதற்கு எவ்வளவு செலவு
+இது இலவசமா
+do we have to pay something for this
+how expensive is the hosting
+do we have to pay for this
+how expensive is it
+who pays
+is there a fee for students
+what is the price
+[language]
+does it work in tamil
+which languages are supported
+can i change the language
+is there a tamil version
+how do i switch to tamil
+i do not speak english
+is there hindi support
+tamil la iruka
+language maatha mudiyuma
+தமிழில் உள்ளதா
+மொழியை எப்படி மாற்றுவது
+can i read everything in tamil
+english theriyathu tamil iruka
+i only know tamil
+where do i change to english
+is the website in other languages too
+tamil la maathanum
+[hello]
+hi
+hello
+hey there
+good morning
+good evening
+vanakkam
+hai bro
+hello sir
+hi ai
+how are you
+hello can you help me
+i have a question
+வணக்கம்
+ஹலோ
+epadi iruka
+hello good afternoon
+hey
+hi there
+yo
+hello ai
+[thanks]
+thanks
+thank you
+thank you very much
+ok
+okay good
+bye
+super
+nice
+great work
+well done
+romba nandri
+super bro
+got it
+நன்றி
+அருமை
+சரி
+thank you so much
+very nice
+that helped me
+cool
+good answer
+[other]
+what is the capital of france
+who is the prime minister of india
+tell me a joke
+what is the weather today
+write a poem about the sea
+solve 25 times 4
+who won the cricket match
+how to cook biryani
+what time is it
+play a song
+which phone should i buy
+write python code for a calculator
+what is the meaning of life
+translate this sentence to german
+recommend a good movie
+who is elon musk
+what is the price of gold today
+how to lose weight fast
+book a train ticket to madurai
+what is quantum physics
+who is the best cricket player
+what is the distance to the moon
+how old is the president
+give me tomorrow's exam answers
+oru joke sollu
+weather epadi iruku inniku
+இன்று வானிலை எப்படி
+ஒரு கதை சொல்லு
+இந்தியாவின் தலைநகரம் எது
+asdf qwer zxcv
+blah blah blah
+who will win the election
+how do i make dosa
+what is the square root of 144
+sing a song for me
+இன்று என்ன கிழமை
+sing a song
+how is the traffic in chennai
+what is love
+who invented the telephone
+give me a recipe for sambar
+how do i fix my laptop
+which team won the ipl
+tell me something about space
+என்ன சமைக்கலாம்

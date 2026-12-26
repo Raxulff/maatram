@@ -28,7 +28,7 @@ services:
         sync: false
       - key: JWT_SECRET
         generateValue: true
-      # The AI for judges on /ask (Claude). Without it the page shows the prepared answers.
+      # Only for longer AI answers with Claude on /ask. Without it our own small AI answers in the browser.
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: MAATRAM_SEED_DIR
